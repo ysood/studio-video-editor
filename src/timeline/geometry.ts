@@ -12,6 +12,7 @@ import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
 import type { TrackKind } from "../bindings/TrackKind";
 import type { TrackId } from "../bindings/TrackId";
+import { timelineFrames } from "../clip";
 import { microsToFrames } from "../format";
 import type { Theme } from "../theme";
 
@@ -250,7 +251,9 @@ export function previewTrim(
     const others = track.clips.filter((c) => !members.has(c.id));
     if (edge === "start") {
       const neighbourEnd = Math.max(0, ...others.filter((c) => clipEnd(c) <= clip.start).map(clipEnd));
-      const mediaStart = clip.start - clip.source.sourceStart;
+      // At another speed the media before the head is not the same count of frames
+      // on the timeline as it is in the file.
+      const mediaStart = clip.start - timelineFrames(clip.source.sourceStart, clip.speed);
       lower = Math.max(lower, neighbourEnd, mediaStart, 0);
       upper = Math.min(upper, clipEnd(clip) - 1);
     } else {
@@ -259,7 +262,8 @@ export function previewTrim(
         ...others.filter((c) => c.start >= clipEnd(clip)).map((c) => c.start),
       );
       const total = mediaFrames(project, sequence, clip);
-      const mediaEnd = total === null ? Infinity : clip.start + total - clip.source.sourceStart;
+      const mediaEnd =
+        total === null ? Infinity : clip.start + timelineFrames(total - clip.source.sourceStart, clip.speed);
       lower = Math.max(lower, clip.start + 1);
       upper = Math.min(upper, neighbourStart, mediaEnd);
     }

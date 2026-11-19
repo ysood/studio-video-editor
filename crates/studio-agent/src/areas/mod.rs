@@ -39,7 +39,7 @@ pub(crate) const COMMAND_SPECS: &[&[Spec]] = &[
 ];
 
 /// Everything a tool may need to do its work.
-pub(crate) struct Context<'a> {
+pub struct Context<'a> {
     pub session: &'a mut dyn Session,
     pub host: &'a dyn Host,
     /// Carried so that a tool which runs other tools, the batch, cannot be used to

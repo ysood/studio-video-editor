@@ -66,6 +66,15 @@ describe("columnLevel", () => {
     expect(columnLevel(wave, 100, 0, 1, fps)).toBe(0);
   });
 
+  it("reads twice the media under each column of a clip at twice the speed", () => {
+    const wave = counting(400);
+    // One frame of timeline is two frames of media, so eight buckets rather than four.
+    expect(columnLevel(wave, 0, 0, 1, fps, 2)).toBe(7);
+    expect(columnLevel(wave, 0, 1, 1, fps, 2)).toBe(15);
+    // And half the media at half speed.
+    expect(columnLevel(wave, 0, 0, 1, fps, 0.5)).toBe(1);
+  });
+
   it("handles a frame rate that is not a whole number", () => {
     // 24000/1001 is 23.976: four buckets a frame would be wrong by a thousandth, and
     // the only thing that matters is that it does not land on a different bucket.

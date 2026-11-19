@@ -109,12 +109,13 @@ pub trait Host {
         false
     }
 
-    /// Run one analysis pass of FFmpeg over a file and hand back what it printed.
+    /// Run FFmpeg to completion with these arguments and hand back what it printed.
     ///
-    /// The arguments are a vector the catalogue built, and the output is text the
-    /// catalogue parses, so a host needs to know nothing about what is being measured.
-    fn analyse(&self, _args: &[String]) -> Result<String, ToolError> {
-        Err(unsupported("media analysis"))
+    /// For the short jobs: an analysis pass over one file, or writing one still. The
+    /// arguments are a vector the catalogue built and the output is text the catalogue
+    /// parses, so a host needs to know nothing about what is being done.
+    fn ffmpeg(&self, _args: &[String]) -> Result<String, ToolError> {
+        Err(unsupported("this"))
     }
 }
 

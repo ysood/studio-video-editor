@@ -2,13 +2,14 @@
 // behaviour. Every color, size, alpha, dash and font here comes from the theme, so the
 // timeline restyles with the rest of the app.
 
+import { PLAIN } from "../clip";
 import type { Clip } from "../bindings/Clip";
 import type { ClipId } from "../bindings/ClipId";
 import type { Project } from "../bindings/Project";
 import type { TrackId } from "../bindings/TrackId";
 import { timecode } from "../format";
 import { canvasFont, type ColorRoles, type Theme } from "../theme";
-import { IDENTITY } from "../transform";
+import { IDENTITY, units } from "../transform";
 import { clipEnd, frameToX, pendingRows, tickStep, type Row, type View } from "./geometry";
 import { columnLevel, type Waveform } from "./peaks";
 import type { Sequence } from "../bindings/Sequence";
@@ -112,6 +113,7 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene) {
       enabled: true,
       link: null,
       transform: IDENTITY,
+      ...PLAIN,
       source: { type: "media", mediaId: "", sourceStart: 0 },
     };
     drawClip(ctx, scene, row, fake, { ghost: true });
@@ -247,7 +249,7 @@ function drawWaveform(
   ctx.fillStyle = scene.colors.media.audioWave;
   ctx.beginPath();
   for (let x = from; x < to; x += 1) {
-    const loudest = columnLevel(wave, clip.source.sourceStart, x - x0, scene.view.zoom, fps);
+    const loudest = columnLevel(wave, clip.source.sourceStart, x - x0, scene.view.zoom, fps, units(clip.speed));
     // A hairline through silence, so the clip reads as sound that happens to be quiet
     // rather than as a clip whose waveform failed to load.
     const reach = Math.max((loudest / 255) * half, 0.5);

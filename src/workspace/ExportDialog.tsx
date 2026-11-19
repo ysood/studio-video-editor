@@ -42,7 +42,14 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
         const ext = codec === "h264" ? "mp4" : "mov";
         const path = await save({ defaultPath: `${name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
         if (!path) return;
-        await ipc.renderStart(sequenceId, path, { codec });
+        await ipc.renderStart(sequenceId, path, {
+          codec,
+          quality: "high",
+          encoder: "software",
+          range: null,
+          title: null,
+          startTimecode: null,
+        });
         setJob({ kind: "render", fraction: 0 });
         notify("info", `Rendering ${path}`);
       } else if (choice === "otio" || choice === "fcp7") {

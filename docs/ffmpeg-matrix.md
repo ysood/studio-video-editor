@@ -1,0 +1,75 @@
+# FFmpeg feature matrix
+
+Last verified: 2026-11-20
+
+What FFmpeg can do, whether Studio does it, and whether an agent can reach it. "Agent"
+means a tool in `crates/studio-agent`, callable through `studio_agent::call`. Kept in
+step with the code: a row changes in the commit that changes what it describes.
+
+Deliberately out of scope for now: `hflip` / `vflip` / `transpose`, `crop` / `pad`,
+output resolution override, and other containers, audio-only and image-sequence output.
+
+## Ingest and inspection
+
+| FFmpeg capability | Implemented | Agent tool |
+|---|---|---|
+| `ffprobe` streams, format, duration, frame rate | Yes | `media.import`, `query.media` |
+| Still-image and cover-art detection | Yes | implicit |
+| Offline / replaced-file detection (fingerprint) | Yes | `query.media` (`offlineOnly`) |
+| Audio peaks for the timeline waveform | Yes | not yet |
+| Silence detection (`silencedetect`) | Yes | `media.find_silence` |
+| Scene-cut detection (`select=gt(scene)`) | Yes | `media.find_cuts` |
+| Black detection (`blackdetect`) | Yes | `media.find_black` |
+| Loudness measurement (`loudnorm` analysis, EBU R128) | Yes | `media.measure_loudness` |
+| Thumbnails / poster frames for the bin | No | |
+| Proxy generation on import | Partly: ProRes 422 Proxy is a render codec | `export.render` |
+
+The four analysis tools take a **clip** and answer in **timeline frames**, mapped
+through the clip's position and speed, so an answer can be acted on as it stands.
+
+## The render graph
+
+| FFmpeg feature | Implemented | Agent tool |
+|---|---|---|
+| Canvas, silent bed, frame-rate conform, fit to frame | Yes | implicit |
+| Position, scale, rotation, anchor, opacity (`scale`, `rotate`, `colorchannelmixer`, `overlay`) | Yes | `clip.set_transform` |
+| Placement, trim, seek, stacking, enable/disable | Yes | `timeline.*`, `track.*`, `clip.set_enabled` |
+| Speed / retime (`setpts`, chained `atempo`, pitch kept) | Yes | `clip.set_speed` |
+| Fade in / out, picture on alpha (`fade`), sound (`afade`) | Yes | `clip.set_fade` |
+| Level (`volume`) | Yes | `clip.set_gain` |
+| Balance (`pan`) | Yes | `clip.set_effect` (`pan`) |
+| Loudness normalisation (`loudnorm`) | Yes | `clip.set_effect` (`loudness`) |
+| Colour: brightness, contrast, saturation, gamma (`eq`) | Yes | `clip.set_effect` (`color`) |
+| Lookup table (`lut3d`) | Yes | `clip.set_effect` (`lut`) |
+| Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
+| Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
+| Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
+| Cross dissolve between adjacent clips (`xfade`, `acrossfade`) | No: overlap two tracks and fade | |
+| Titles and subtitles (`drawtext`, `subtitles`) | No | |
+| Blend modes (`blend`), masks | No | |
+| Keyframed parameters | No: one value per clip | |
+| Curves, colour-space conversion | No | |
+
+Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). The native
+preview shows speed, fades and level but not picture effects; `export.still` shows any
+frame exactly as the render draws it (ADR-0007).
+
+## Encode, output and jobs
+
+| FFmpeg feature | Implemented | Agent tool |
+|---|---|---|
+| H.264 + AAC MP4 (`libx264`) | Yes | `export.render` |
+| H.265 + AAC MP4 (`libx265`, tagged `hvc1`) | Yes | `export.render` |
+| ProRes 422 HQ and Proxy + PCM MOV (`prores_ks`) | Yes | `export.render` |
+| Quality presets (CRF and preset; `-q:v` for hardware) | Yes: draft, standard, high | `export.render` (`quality`) |
+| Hardware encode (`h264_videotoolbox`, `hevc_videotoolbox`) | Yes, macOS | `export.render` (`encoder`) |
+| Range render (in and out) | Yes | `export.render` (`range`) |
+| Title metadata, start timecode | Yes | `export.render` (`title`, `startTimecode`) |
+| Single-frame export, PNG or JPEG | Yes | `export.still` |
+| Progress, cancel, partial-output cleanup | Yes | `export.status`, `export.cancel` |
+| Interchange: OpenTimelineIO, FCP7 XML, conform package | Yes | `export.interchange`, `export.package` |
+| Free bitrate / GOP control | No: presets only | |
+| Stream copy / smart render | No | |
+
+Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
+in FCP7 XML as Audio Levels. Fades and effects travel only as `metadata.studio`.

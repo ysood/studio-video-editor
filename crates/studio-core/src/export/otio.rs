@@ -7,7 +7,7 @@
 //! clip's transform goes there too, for the reason `transform_json` gives.
 
 use super::{file_url, sequence_items, Item};
-use crate::model::{Clip, Project, Sequence, Track, TrackKind, Transform};
+use crate::model::{units, Clip, Project, Sequence, Track, TrackKind, Transform, MILLI};
 use crate::time::Frame;
 use serde_json::{json, Value};
 
@@ -98,7 +98,10 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
     json!({
         "OTIO_SCHEMA": "Clip.2",
         "name": clip.name,
-        "source_range": range(clip.source.source_start(), clip.duration, rate),
+        // The stretch of media the clip reads, which at another speed is not the
+        // length it has on the timeline. OTIO works the timeline length out from this
+        // and the time warp below, the way it does for any retimed clip.
+        "source_range": range(clip.source.source_start(), clip.source_duration(), rate),
         "media_references": {
             "DEFAULT_MEDIA": {
                 "OTIO_SCHEMA": "ExternalReference.1",
@@ -110,7 +113,7 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
             }
         },
         "active_media_reference_key": "DEFAULT_MEDIA",
-        "effects": [],
+        "effects": time_warp(clip),
         "markers": [],
         "enabled": clip.enabled,
         "metadata": { "studio": studio_metadata(clip, media.id) },
@@ -128,7 +131,41 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if !clip.transform.is_identity() {
         studio["transform"] = transform_json(clip.transform);
     }
+    // The same rule for everything else done to a clip. None of it has an OTIO
+    // schema a reader would act on, apart from the speed, which is also written as a
+    // time warp; it is here so that a Studio importer gets the document back exactly.
+    if clip.speed != MILLI {
+        studio["speed"] = json!(clip.speed);
+    }
+    if clip.fade_in != 0 || clip.fade_out != 0 {
+        studio["fadeIn"] = json!(clip.fade_in);
+        studio["fadeOut"] = json!(clip.fade_out);
+    }
+    if clip.gain != 0 {
+        studio["gain"] = json!(clip.gain);
+    }
+    if !clip.effects.is_empty() {
+        studio["effects"] = serde_json::to_value(&clip.effects).expect("effects serialize");
+    }
     studio
+}
+
+/// A constant speed change, as the one retime every OTIO reader understands.
+///
+/// `LinearTimeWarp` is in the core schema, so unlike a transform this is not Studio's
+/// own invention carried as metadata: Resolve and anything built on OTIO will play the
+/// clip at this speed.
+fn time_warp(clip: &Clip) -> Value {
+    if clip.speed == MILLI {
+        return json!([]);
+    }
+    json!([{
+        "OTIO_SCHEMA": "LinearTimeWarp.1",
+        "name": "Speed",
+        "effect_name": "LinearTimeWarp",
+        "time_scalar": units(clip.speed),
+        "metadata": {},
+    }])
 }
 
 /// The transform, in the document's own units, under Studio's namespace.

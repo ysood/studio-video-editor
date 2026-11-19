@@ -3,4 +3,4 @@
 /**
  * How a clip that is still there differs from how it was.
  */
-export type Change = "moved" | "trimmed" | "reslipped" | "retracked" | "renamed" | "toggled" | "transformed" | "unlinked" | "linked";
+export type Change = "moved" | "trimmed" | "reslipped" | "retracked" | "renamed" | "toggled" | "transformed" | "retimed" | "faded" | "leveled" | "affected" | "unlinked" | "linked";

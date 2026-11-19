@@ -160,9 +160,7 @@ fn renders_sequence_with_gaps_and_linked_audio() {
     let render = plan(
         editor.project(),
         editor.project().first_sequence(),
-        RenderSettings {
-            codec: VideoCodec::H264,
-        },
+        &RenderSettings::new(VideoCodec::H264),
         &output,
     )
     .unwrap();
@@ -254,9 +252,7 @@ fn a_transformed_clip_on_v2_reveals_v1_underneath() {
     let render = plan(
         editor.project(),
         editor.project().first_sequence(),
-        RenderSettings {
-            codec: VideoCodec::H264,
-        },
+        &RenderSettings::new(VideoCodec::H264),
         &output,
     )
     .unwrap();

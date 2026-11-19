@@ -15,8 +15,9 @@
 //! caller, because only the shell knows, and keeping it out leaves these functions pure
 //! and testable.
 
+use crate::effect::EffectKind;
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
-use crate::model::{Clip, MediaKind, Project, Sequence, SequenceFormat, Track, TrackKind};
+use crate::model::{Clip, MediaKind, Milli, Project, Sequence, SequenceFormat, Track, TrackKind};
 use crate::select;
 use crate::time::{timecode, Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,17 @@ pub struct ClipSummary {
     /// Whether the picture is moved, scaled, turned or faded. The values themselves are
     /// left out: they are five more numbers and are rarely the question.
     pub has_transform: bool,
+    /// Thousandths of normal speed: 1000 plays the media at its own rate.
+    pub speed: Milli,
+    /// Frames the clip takes to come up from nothing, and to go back down to it.
+    #[ts(type = "number")]
+    pub fade_in: Frame,
+    #[ts(type = "number")]
+    pub fade_out: Frame,
+    /// Thousandths of a decibel from the level it was recorded at.
+    pub gain: Milli,
+    /// Which effects are on the clip, in the order they apply.
+    pub effects: Vec<EffectKind>,
 }
 
 /// One track and what is on it.
@@ -183,6 +195,11 @@ pub fn clip_summary(
         source_start: clip.source.source_start(),
         link_group: project.link_group(clip.id),
         has_transform: !clip.transform.is_identity(),
+        speed: clip.speed,
+        fade_in: clip.fade_in,
+        fade_out: clip.fade_out,
+        gain: clip.gain,
+        effects: clip.effects.iter().map(|e| e.kind()).collect(),
     }
 }
 
@@ -279,7 +296,7 @@ pub fn clips_at(project: &Project, sequence: &Sequence, frame: Frame) -> Stack {
                     .clips
                     .iter()
                     .find(|c| c.enabled && c.contains(frame))?;
-                let source_frame = clip.source.source_start() + frame - clip.start;
+                let source_frame = clip.source_frame_at(frame - clip.start);
                 Some(ActiveClip {
                     clip: clip_summary(project, sequence, track, clip),
                     source_frame,

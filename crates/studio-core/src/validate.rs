@@ -3,7 +3,8 @@
 
 use crate::ids::{ClipId, LinkId, MediaId};
 use crate::model::{
-    ClipSource, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MILLI, SCHEMA_VERSION,
+    Clip, ClipSource, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MAX_GAIN,
+    MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED, SCHEMA_VERSION,
 };
 use crate::time::Frame;
 use serde::Serialize;
@@ -54,6 +55,10 @@ pub enum ValidationError {
     SourceOutOfRange { clip: ClipId },
     #[error("clip {clip} has an invalid transform")]
     InvalidTransform { clip: ClipId },
+    #[error("clip {clip} has a speed, fade or level out of range")]
+    InvalidTiming { clip: ClipId },
+    #[error("clip {clip} has an effect it cannot have")]
+    InvalidEffects { clip: ClipId },
     #[error("link {link} is inconsistent")]
     InvalidLink { link: LinkId },
     #[error("media {media} has no usable stream")]
@@ -153,8 +158,11 @@ impl Project {
                 if source_start < 0 {
                     return Err(ValidationError::InvalidRange { clip: clip.id });
                 }
+                if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed) {
+                    return Err(ValidationError::InvalidTiming { clip: clip.id });
+                }
                 if let Some(available) = media.frames_at(rate) {
-                    if source_start + clip.duration > available {
+                    if clip.source_end() > available {
                         return Err(ValidationError::SourceOutOfRange { clip: clip.id });
                     }
                 }
@@ -167,6 +175,12 @@ impl Project {
                 };
                 if !transform_ok {
                     return Err(ValidationError::InvalidTransform { clip: clip.id });
+                }
+                if !timing_ok(clip, track.kind) {
+                    return Err(ValidationError::InvalidTiming { clip: clip.id });
+                }
+                if !effects_ok(clip, track.kind) {
+                    return Err(ValidationError::InvalidEffects { clip: clip.id });
                 }
             }
         }
@@ -197,6 +211,7 @@ impl Project {
                         && c.start == first.start
                         && c.duration == first.duration
                         && c.source == first.source
+                        && c.speed == first.speed
                 });
             if !consistent {
                 return Err(ValidationError::InvalidLink { link });
@@ -242,6 +257,30 @@ fn in_range(t: Transform) -> bool {
     scale_ok && offsets_ok && (0..=MILLI).contains(&t.opacity) && t.rotation.abs() <= MAX_ROTATION
 }
 
+/// Fades that fit inside the clip, and a level that is in range and only on sound.
+fn timing_ok(clip: &Clip, kind: TrackKind) -> bool {
+    let fades_ok =
+        clip.fade_in >= 0 && clip.fade_out >= 0 && clip.fade_in + clip.fade_out <= clip.duration;
+    let gain_ok = match kind {
+        TrackKind::Audio => (MIN_GAIN..=MAX_GAIN).contains(&clip.gain),
+        // A picture has no level. Kept at zero for the reason an audio clip's
+        // transform is kept at identity: nothing would ever apply it.
+        TrackKind::Video => clip.gain == 0,
+    };
+    fades_ok && gain_ok
+}
+
+/// At most one effect of each kind, in the order they apply, each in range and each
+/// of the kind its track takes.
+fn effects_ok(clip: &Clip, kind: TrackKind) -> bool {
+    let kinds: Vec<_> = clip.effects.iter().map(|e| e.kind()).collect();
+    let ordered = kinds.windows(2).all(|pair| pair[0] < pair[1]);
+    let right_kind = kinds
+        .iter()
+        .all(|k| k.is_audio() == (kind == TrackKind::Audio));
+    ordered && right_kind && clip.effects.iter().all(|e| e.is_valid() && !e.is_neutral())
+}
+
 fn check_name(name: &str) -> Result<(), ValidationError> {
     if name.chars().count() > MAX_NAME_LEN {
         Err(ValidationError::NameTooLong)
@@ -258,19 +297,16 @@ mod tests {
 
     fn clip_on(project: &mut Project, track_index: usize, start: Frame, duration: Frame) -> ClipId {
         let media_id = project.media[0].id;
-        let clip = Clip {
-            id: ClipId::new(),
-            name: "c".into(),
+        let clip = Clip::placed(
+            "c",
             start,
             duration,
-            enabled: true,
-            link: None,
-            transform: Transform::IDENTITY,
-            source: ClipSource::Media {
+            None,
+            ClipSource::Media {
                 media_id,
                 source_start: 0,
             },
-        };
+        );
         let id = clip.id;
         let clips = &mut project.first_sequence_mut().tracks[track_index].clips;
         clips.push(clip);

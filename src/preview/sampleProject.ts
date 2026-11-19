@@ -1,6 +1,7 @@
 // A fixed sample project for the browser preview and the design gallery. Shaped exactly
 // like a real Snapshot from Rust, so the UI renders it with no special cases.
 
+import { PLAIN } from "../clip";
 import type { Clip } from "../bindings/Clip";
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { Snapshot } from "../bindings/Snapshot";
@@ -97,6 +98,7 @@ function clip(m: MediaAsset, start: number, duration: number, sourceStart: numbe
     enabled: true,
     link,
     transform: IDENTITY,
+    ...PLAIN,
     source: { type: "media", mediaId: m.id, sourceStart },
   };
 }

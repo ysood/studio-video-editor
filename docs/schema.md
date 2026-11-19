@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **3**
+Current `SCHEMA_VERSION`: **4**
 
 ## Shape
 
@@ -27,6 +27,8 @@ Project
                   id, name, start, duration, enabled, link?,
                   transform { position: Offset, scale: Scale, rotation,
                               anchor: Offset, opacity }
+                  speed, fadeIn, fadeOut, gain,
+                  effects: Effect[]   (tagged by type; see "Effects")
                   source: ClipSource
                         { type: "media", mediaId, sourceStart }
 ```
@@ -67,6 +69,36 @@ opaque it is. It is the document's half of compositing; the other half is track 
 - `scale` is always positive: a flip is a separate effect, not a negative scale, because
   FFmpeg's `scale` filter needs positive dimensions.
 
+## Speed, fades and level
+
+- `speed` is thousandths of the media's own rate: `MILLI` is normal, 2000 twice as fast.
+  `duration` is always the length on the timeline, so a clip reads
+  `source_frames(duration, speed)` frames of media, rounded **up**, and a stretch of
+  media fills `timeline_frames(source, speed)` frames of timeline, rounded **down**. The
+  two roundings are chosen so they can never disagree about whether a clip fits inside
+  its media. Every place that used to add `duration` to `sourceStart` now goes through
+  `Clip::source_end` or `Clip::source_frame_at`. The sound of a retimed clip keeps its
+  pitch.
+- `fadeIn` and `fadeOut` are frames over which the clip comes up from nothing at its
+  head and goes down to nothing at its tail: the picture on its alpha, so what is under
+  it shows through, and the sound on its level. `normalize_fades` runs after every edit
+  and keeps them inside the clip, the fade in winning when both no longer fit. A fade
+  belongs to its edge: a split or an overwrite that cuts an edge away takes that edge's
+  fade with it.
+- `gain` is thousandths of a decibel from the level as recorded. It is zero on a clip on
+  a video track for the same reason an audio clip's transform is the identity.
+
+## Effects
+
+`effects` holds at most one `Effect` of each `EffectKind`, **sorted by kind**, which is
+also the order they apply in: `deinterlace`, `denoise`, `stabilize`, `color`, `lut`,
+`blur`, `sharpen`, `chromaKey` on a picture; `pan`, `loudness` on a sound. The order is
+fixed rather than editable: clean up before grading, grade before softening, key last.
+An effect whose numbers change nothing is not stored, so a clip with a blur of zero and
+a clip with no blur are the same document. Every number is thousandths of its unit and
+is clamped, not refused, when set. A `lut` names an absolute `.cube` or `.3dl` path and
+may not contain the characters that would end a filter option.
+
 ## Invariants
 
 | Rule | Why |
@@ -79,10 +111,13 @@ opaque it is. It is the document's half of compositing; the other half is track 
 | `start >= 0`, `duration >= 1`, `sourceStart >= 0` | No negative time |
 | A clip's media exists, and has a video stream on a video track or an audio stream on an audio track | Render and export can trust every reference |
 | `sourceStart + duration` fits inside the media, except for still images | No reading past the end of a file |
-| A link group has at least two clips on distinct tracks of one sequence, all with equal `start`, `duration` and `source` | Linked video and audio stay in sync through every edit. Clips in different sequences cannot move together, and their frames are counted at different rates |
+| A link group has at least two clips on distinct tracks of one sequence, all with equal `start`, `duration`, `source` and `speed` | Linked video and audio stay in sync through every edit. Clips in different sequences cannot move together, and their frames are counted at different rates |
 | Names are at most 256 characters | Bounded input from the UI and from project files |
 | A clip's `scale` is positive and at most 100x, `opacity` is 0 to 1x, `rotation` is within one turn, and `position` and `anchor` stay within four frame widths of centre | Values every backend can actually draw, and two documents showing the same picture hold the same numbers |
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
+| `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |
+| `effects` are sorted by kind with no kind twice, each in range and not neutral, and each of the kind its track takes | One canonical document per picture; a sound effect on a picture would never be applied |
+| `sourceStart + source_frames(duration, speed)` fits inside the media | No reading past the end of a file at any speed |
 
 Because every member of a link group shares its timing, an edit either reaches the whole
 group or the group has to give up its link. Move, trim, split and delete always apply to

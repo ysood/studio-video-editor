@@ -8,7 +8,9 @@ import type { MediaAsset } from "../bindings/MediaAsset";
 import type { Project } from "../bindings/Project";
 import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
+import { fadeLevel, gainFactor, sourceFrameAt } from "../clip";
 import { framesToSeconds } from "../format";
+import { units } from "../transform";
 import type { Rational } from "../bindings/Rational";
 
 export interface ActiveClip {
@@ -17,6 +19,12 @@ export interface ActiveClip {
   media: MediaAsset;
   /** Position inside the media file, in seconds. */
   sourceSeconds: number;
+  /** How fast the media plays: 1 is its own speed. */
+  rate: number;
+  /** How far up its fades the clip is here, 0 to 1. Scales opacity and loudness alike. */
+  level: number;
+  /** The clip's own loudness as a multiplier, before the fade. */
+  volume: number;
 }
 
 function active(project: Project, rate: Rational, track: Track, frame: number): ActiveClip | null {
@@ -29,7 +37,10 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
     clip,
     track,
     media,
-    sourceSeconds: framesToSeconds(clip.source.sourceStart + frame - clip.start, rate),
+    sourceSeconds: framesToSeconds(sourceFrameAt(clip, frame - clip.start), rate),
+    rate: units(clip.speed),
+    level: fadeLevel(clip, frame),
+    volume: gainFactor(clip.gain),
   };
 }
 

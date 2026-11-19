@@ -1,3 +1,4 @@
+import { PLAIN } from "../clip";
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../bindings/Clip";
 import type { Project } from "../bindings/Project";
@@ -21,7 +22,7 @@ const m = studioTheme.timeline;
 const MEDIA = "m-1";
 
 function clip(id: string, start: number, duration: number, sourceStart = 0, link: string | null = null): Clip {
-  return { id, name: id, start, duration, enabled: true, link, transform: IDENTITY, source: { type: "media", mediaId: MEDIA, sourceStart } };
+  return { id, name: id, start, duration, enabled: true, link, transform: IDENTITY, ...PLAIN, source: { type: "media", mediaId: MEDIA, sourceStart } };
 }
 
 function track(id: string, kind: "video" | "audio", clips: Clip[]): Track {

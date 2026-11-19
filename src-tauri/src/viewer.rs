@@ -29,8 +29,9 @@ use objc2_app_kit::{
     NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowOrderingMode,
 };
 use objc2_av_foundation::{
-    AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo, AVMutableComposition,
-    AVMutableCompositionTrack, AVMutableVideoComposition, AVMutableVideoCompositionInstruction,
+    AVAudioMixInputParameters, AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo, AVMutableAudioMix,
+    AVMutableAudioMixInputParameters, AVMutableComposition, AVMutableCompositionTrack,
+    AVMutableVideoComposition, AVMutableVideoCompositionInstruction,
     AVMutableVideoCompositionLayerInstruction, AVPlayer, AVPlayerItem, AVPlayerLayer, AVURLAsset,
     AVVideoCompositionLayerInstruction,
 };
@@ -62,6 +63,15 @@ pub struct Segment {
     pub duration_us: i64,
     /// Offset into the source file.
     pub source_start_us: i64,
+    /// How much of the source file plays in `duration_us`. The same as the duration
+    /// unless the clip is retimed, and then the composition stretches or squeezes
+    /// the one into the other.
+    pub source_duration_us: i64,
+    /// How long the clip takes to come up from nothing, and to go back down.
+    pub fade_in_us: i64,
+    pub fade_out_us: i64,
+    /// The clip's own loudness as a multiplier. One for a picture, which has none.
+    pub volume: f32,
     pub audio: bool,
     /// Which composition track this goes on: one per track of the sequence, counting
     /// from the bottom of its kind, so lane 0 is V1 or A1. Clips never overlap within a
@@ -136,6 +146,16 @@ pub fn segments(project: &Project, sequence: &Sequence) -> Vec<Segment> {
                     start_us: start,
                     duration_us: end - start,
                     source_start_us: rate.frames_to_micros(clip.source.source_start()),
+                    // Exactly the timeline length at normal speed, so an ordinary clip
+                    // is never scaled at all, not even by a rounding error.
+                    source_duration_us: if clip.speed == studio_core::model::MILLI {
+                        end - start
+                    } else {
+                        rate.frames_to_micros(clip.source_duration())
+                    },
+                    fade_in_us: rate.frames_to_micros(clip.fade_in),
+                    fade_out_us: rate.frames_to_micros(clip.fade_out),
+                    volume: 10f32.powf(studio_core::model::units(clip.gain) as f32 / 20.0),
                     audio,
                     lane,
                     transform: clip.transform,
@@ -389,6 +409,7 @@ impl Surface {
                     index,
                     track: add_track(&composition, audio),
                     keys: Vec::new(),
+                    spans: Vec::new(),
                 })
                 .collect::<Vec<_>>()
         };
@@ -419,12 +440,35 @@ impl Surface {
             };
             let range = CMTimeRange {
                 start: time(segment.source_start_us),
-                duration: time(segment.duration_us),
+                duration: time(segment.source_duration_us),
             };
             // A failed insert leaves a gap rather than killing the whole preview.
-            let _ = unsafe {
+            let inserted = unsafe {
                 track.insertTimeRange_ofTrack_atTime_error(range, &source, time(segment.start_us))
             };
+            // A retimed clip goes in at the length of its media and is then stretched or
+            // squeezed to the length it has on the timeline, which is how a composition
+            // plays something faster or slower. Segments arrive in timeline order within
+            // a lane, so a clip that goes in long is squeezed back before the next one
+            // is placed after it.
+            if inserted.is_ok() && segment.source_duration_us != segment.duration_us {
+                unsafe {
+                    track.scaleTimeRange_toDuration(
+                        CMTimeRange {
+                            start: time(segment.start_us),
+                            duration: time(segment.source_duration_us),
+                        },
+                        time(segment.duration_us),
+                    )
+                };
+            }
+            lanes[at].spans.push(Span {
+                start_us: segment.start_us,
+                duration_us: segment.duration_us,
+                fade_in_us: segment.fade_in_us,
+                fade_out_us: segment.fade_out_us,
+                volume: segment.volume,
+            });
             if !segment.audio {
                 // The fit needs the source size, which is only known now that the
                 // track has been read, so the keyframe is gathered here.
@@ -448,6 +492,9 @@ impl Surface {
                 .unwrap_or(0);
             let rendered = render_into_canvas(&mut video, canvas, end);
             unsafe { item.setVideoComposition(Some(&rendered)) };
+        }
+        if let Some(mix) = mix_of(&mut audio) {
+            unsafe { item.setAudioMix(Some(&mix)) };
         }
         unsafe { self.player.replaceCurrentItemWithPlayerItem(Some(&item)) };
         // Replacing the item rewinds the player to zero. Put it back under the playhead,
@@ -504,6 +551,85 @@ struct Lane {
     index: usize,
     track: Option<Retained<AVMutableCompositionTrack>>,
     keys: Vec<Keyframe>,
+    spans: Vec<Span>,
+}
+
+/// One clip's stretch of a lane, and how it comes and goes: its fades, and for sound
+/// its level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Span {
+    start_us: i64,
+    duration_us: i64,
+    fade_in_us: i64,
+    fade_out_us: i64,
+    volume: f32,
+}
+
+impl Span {
+    /// The fades as time ranges, each `None` when the clip has none there.
+    fn ramps(&self) -> (Option<CMTimeRange>, Option<CMTimeRange>) {
+        let fade_in = (self.fade_in_us > 0).then(|| CMTimeRange {
+            start: time(self.start_us),
+            duration: time(self.fade_in_us),
+        });
+        let fade_out = (self.fade_out_us > 0).then(|| CMTimeRange {
+            start: time(self.start_us + self.duration_us - self.fade_out_us),
+            duration: time(self.fade_out_us),
+        });
+        (fade_in, fade_out)
+    }
+}
+
+/// The levels and fades of the audio lanes, or `None` when every clip plays as it was
+/// recorded and there is nothing to say.
+///
+/// AVFoundation documents a volume from nothing to one. A clip turned up past its
+/// recorded level is asked for anyway, because the player honours it in practice, but
+/// the render is where a boost is certain: `export::render` applies it as a filter.
+fn mix_of(lanes: &mut [Lane]) -> Option<Retained<AVMutableAudioMix>> {
+    let plain = lanes.iter().all(|lane| {
+        lane.spans
+            .iter()
+            .all(|s| s.volume == 1.0 && s.fade_in_us == 0 && s.fade_out_us == 0)
+    });
+    if plain {
+        return None;
+    }
+    let mut inputs: Vec<Retained<AVAudioMixInputParameters>> = Vec::new();
+    for lane in lanes.iter_mut() {
+        let Some(track) = lane.track.as_ref() else {
+            continue;
+        };
+        let parameters = unsafe {
+            AVMutableAudioMixInputParameters::audioMixInputParametersWithTrack(Some(track))
+        };
+        // Both calls need their times in order.
+        lane.spans.sort_by_key(|s| s.start_us);
+        for span in &lane.spans {
+            let (fade_in, fade_out) = span.ramps();
+            unsafe {
+                parameters.setVolume_atTime(span.volume, time(span.start_us));
+                if let Some(range) = fade_in {
+                    parameters.setVolumeRampFromStartVolume_toEndVolume_timeRange(
+                        0.0,
+                        span.volume,
+                        range,
+                    );
+                }
+                if let Some(range) = fade_out {
+                    parameters.setVolumeRampFromStartVolume_toEndVolume_timeRange(
+                        span.volume,
+                        0.0,
+                        range,
+                    );
+                }
+            }
+        }
+        inputs.push(Retained::into_super(parameters));
+    }
+    let mix = unsafe { AVMutableAudioMix::audioMix() };
+    unsafe { mix.setInputParameters(&NSArray::from_retained_slice(&inputs)) };
+    Some(mix)
 }
 
 /// Apply `first`, then `second`.
@@ -615,10 +741,29 @@ fn render_into_canvas(
             )
         };
         lane.keys.sort_by_key(|k| k.at_us);
+        lane.spans.sort_by_key(|s| s.start_us);
         for key in &lane.keys {
             unsafe {
                 layer.setTransform_atTime(key.transform, time(key.at_us));
                 layer.setOpacity_atTime(key.opacity as f32, time(key.at_us));
+            }
+            // The fades of the clip this key belongs to, as ramps to and from the
+            // opacity its transform gives it. On the layer's opacity, so a fade shows
+            // what is under the clip, the same as the alpha fade in the render.
+            let Some(span) = lane.spans.iter().find(|s| s.start_us == key.at_us) else {
+                continue;
+            };
+            let opacity = key.opacity as f32;
+            let (fade_in, fade_out) = span.ramps();
+            unsafe {
+                if let Some(range) = fade_in {
+                    layer
+                        .setOpacityRampFromStartOpacity_toEndOpacity_timeRange(0.0, opacity, range);
+                }
+                if let Some(range) = fade_out {
+                    layer
+                        .setOpacityRampFromStartOpacity_toEndOpacity_timeRange(opacity, 0.0, range);
+                }
             }
         }
         instructions.push(Retained::into_super(layer));
@@ -849,7 +994,6 @@ pub fn seek(ns_window: *mut c_void, us: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::ids::ClipId;
     use studio_core::model::{Clip, ClipSource, Offset, Scale, Track, Transform, MILLI};
     use studio_core::testing::sample_edit;
 
@@ -879,19 +1023,16 @@ mod tests {
     fn with_a_track_on_top(project: &mut Project) {
         let media_id = project.media[0].id;
         let mut over = Track::new(studio_core::model::TrackKind::Video, "V2");
-        over.clips.push(Clip {
-            id: ClipId::new(),
-            name: "over".into(),
-            start: 12,
-            duration: 48,
-            enabled: true,
-            link: None,
-            transform: Transform::IDENTITY,
-            source: ClipSource::Media {
+        over.clips.push(Clip::placed(
+            "over",
+            12,
+            48,
+            None,
+            ClipSource::Media {
                 media_id,
                 source_start: 0,
             },
-        });
+        ));
         // Video tracks are stored bottom to top, before the audio tracks.
         project.first_sequence_mut().tracks.insert(1, over);
     }

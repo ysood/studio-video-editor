@@ -1,3 +1,4 @@
+import { previewFilter } from "../clip";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { MediaAsset } from "../bindings/MediaAsset";
@@ -169,7 +170,10 @@ export function ViewerPanel() {
         element.style.zIndex = String(stack.indexOf(layer));
         element.style.transformOrigin = style.transformOrigin as string;
         element.style.transform = style.transform as string;
-        element.style.opacity = String(style.opacity);
+        // The fade multiplies whatever opacity the transform already set, as it does
+        // in the render, where both land on the same alpha channel.
+        element.style.opacity = String(Number(style.opacity) * layer.level);
+        element.style.filter = previewFilter(layer.clip);
       }
       if (!(element instanceof HTMLVideoElement)) continue;
       if (!layer) {
@@ -177,6 +181,7 @@ export function ViewerPanel() {
         continue;
       }
       const target = layer.sourceSeconds;
+      if (element.playbackRate !== layer.rate) element.playbackRate = layer.rate;
       if (playing) {
         if (Math.abs(element.currentTime - target) > DRIFT_SECONDS) element.currentTime = target;
         if (element.paused) void element.play().catch(() => {});
@@ -208,6 +213,10 @@ export function ViewerPanel() {
         sounds.current.set(a.clip.id, element);
       }
       if (Math.abs(element.currentTime - a.sourceSeconds) > DRIFT_SECONDS) element.currentTime = a.sourceSeconds;
+      if (element.playbackRate !== a.rate) element.playbackRate = a.rate;
+      // An element cannot be louder than its file, so a boost is heard only in the
+      // native preview and the render; a cut and a fade are heard here too.
+      element.volume = Math.max(0, Math.min(1, a.volume * a.level));
       if (element.paused) void element.play().catch(() => {});
     }
   });

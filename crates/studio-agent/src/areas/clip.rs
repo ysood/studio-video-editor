@@ -44,4 +44,55 @@ pub(crate) const SPECS: &[Spec] = &[
         default: false,
         names: &[("clipIds", Names::Clips)],
     },
+    Spec {
+        variant: "SetClipsSpeed",
+        name: "clip.set_speed",
+        area: Area::Clip,
+        title: "Speed a clip up or slow it down",
+        // The clip changes length, and one that grows stops at its neighbour, so what
+        // it showed past that point is no longer shown. Nothing is removed, and the
+        // speed can be put back.
+        annotations: Annotations::SETS,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
+        variant: "SetClipsFade",
+        name: "clip.set_fade",
+        area: Area::Clip,
+        title: "Fade a clip in or out",
+        annotations: Annotations::SETS,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
+        variant: "SetClipsGain",
+        name: "clip.set_gain",
+        area: Area::Clip,
+        title: "Make a clip louder or quieter",
+        annotations: Annotations::SETS,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
+        variant: "SetClipsEffect",
+        name: "clip.set_effect",
+        area: Area::Clip,
+        title: "Put an effect on a clip",
+        // Replaces the effect of that kind if there is one, to values that could be
+        // read first, which is a setter and not a loss.
+        annotations: Annotations::SETS,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
+        variant: "RemoveClipsEffect",
+        name: "clip.remove_effect",
+        area: Area::Clip,
+        title: "Take an effect off a clip",
+        // The settings of the effect go with it.
+        annotations: Annotations::REMOVES,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
 ];

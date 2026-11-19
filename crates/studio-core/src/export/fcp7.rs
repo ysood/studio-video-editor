@@ -12,8 +12,8 @@
 use super::{file_url, sequence_items, Item};
 use crate::ids::{ClipId, MediaId};
 use crate::model::{
-    Clip, MediaAsset, MediaKind, Project, Sequence, SequenceFormat, Track, TrackKind, Transform,
-    MILLI,
+    units, Clip, MediaAsset, MediaKind, Project, Sequence, SequenceFormat, Track, TrackKind,
+    Transform, MILLI,
 };
 use crate::time::{timecode, Frame, Rational};
 use std::collections::{HashMap, HashSet};
@@ -143,7 +143,11 @@ impl<'a> Writer<'a> {
             .expect("validated project references existing media");
         let position = self.positions[&clip.id];
         let source_in = clip.source.source_start();
-        let media_frames = media_duration(media, rate, source_in + clip.duration);
+        // What the clip reads of its media, which at another speed is not its length
+        // on the timeline. `in` and `out` are in media frames; `start` and `end` are
+        // on the timeline; the Time Remap filter below is what reconciles the two.
+        let source_out = clip.source_end();
+        let media_frames = media_duration(media, rate, source_out);
 
         self.open(&format!("clipitem id=\"clipitem-{}\"", position.item));
         self.text("name", &clip.name);
@@ -153,7 +157,7 @@ impl<'a> Writer<'a> {
         self.text("start", &clip.start.to_string());
         self.text("end", &clip.end().to_string());
         self.text("in", &source_in.to_string());
-        self.text("out", &(source_in + clip.duration).to_string());
+        self.text("out", &source_out.to_string());
         self.file(media, media_frames);
         self.open("sourcetrack");
         match kind {
@@ -166,6 +170,10 @@ impl<'a> Writer<'a> {
         self.close("sourcetrack");
         if kind == TrackKind::Video {
             self.motion(clip.transform);
+        }
+        self.retime(kind, clip);
+        if kind == TrackKind::Audio {
+            self.level(clip);
         }
         if clip.link.is_some() {
             for member in p.link_group(clip.id) {
@@ -185,6 +193,60 @@ impl<'a> Writer<'a> {
             }
         }
         self.close("clipitem");
+    }
+
+    /// A constant speed change, as the Time Remap filter Premiere and Resolve read.
+    ///
+    /// Written only for a clip that is retimed, so a cut that never used a speed
+    /// change exports exactly the file it always did.
+    fn retime(&mut self, kind: TrackKind, clip: &Clip) {
+        if clip.speed == MILLI {
+            return;
+        }
+        self.open("filter");
+        self.open("effect");
+        self.text("name", "Time Remap");
+        self.text("effectid", "timeremap");
+        self.text("effectcategory", "motion");
+        self.text("effecttype", "motion");
+        self.text(
+            "mediatype",
+            match kind {
+                TrackKind::Video => "video",
+                TrackKind::Audio => "audio",
+            },
+        );
+        self.parameter(
+            "speed",
+            "speed",
+            Some((-100_000.0, 100_000.0)),
+            units(clip.speed) * 100.0,
+        );
+        self.close("effect");
+        self.close("filter");
+    }
+
+    /// The clip's level, as the Audio Levels filter, whose value is a plain
+    /// multiplier rather than decibels.
+    fn level(&mut self, clip: &Clip) {
+        if clip.gain == 0 {
+            return;
+        }
+        self.open("filter");
+        self.open("effect");
+        self.text("name", "Audio Levels");
+        self.text("effectid", "audiolevels");
+        self.text("effectcategory", "audiolevels");
+        self.text("effecttype", "audiolevels");
+        self.text("mediatype", "audio");
+        self.parameter(
+            "level",
+            "Level",
+            Some((0.0, 3.98109)),
+            10f64.powf(units(clip.gain) / 20.0),
+        );
+        self.close("effect");
+        self.close("filter");
     }
 
     /// The clip's transform, as the Motion settings Premiere and Resolve read.

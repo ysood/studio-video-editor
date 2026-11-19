@@ -1,0 +1,49 @@
+# ADR-0007: Effects are what the render says; previews approximate
+
+Date: 2026-11-20
+Status: accepted
+
+## Context
+
+ADR-0005 made three backends agree on a clip's transform: the FFmpeg render, the
+AVFoundation preview and the browser preview draw the same picture from the same
+numbers, and a test asserts the anchor invariant in each.
+
+Schema version 4 adds speed, fades, a level and a list of effects. They do not all fit
+that rule equally well.
+
+- Speed, fades and level are things a compositor does natively. AVFoundation scales a
+  time range, ramps a layer's opacity and ramps a track's volume. CSS has a playback
+  rate and an opacity.
+- Picture effects are filters. AVFoundation applies one either through layer
+  instructions, which is what the preview is built on (one instruction per track, with
+  a transform and an opacity), or through a Core Image handler for the whole frame. The
+  two cannot be combined, and a custom compositor that did both would be a second
+  renderer to keep in step with the first. CSS has a brightness, a contrast, a
+  saturation and a blur that are near FFmpeg's but not the same arithmetic, and nothing
+  at all for a lookup table, a key, a denoise or a stabiliser.
+
+## Decision
+
+The render is the definition of every effect. `export/render.rs` is where an effect
+becomes a filter, and nothing else is allowed to disagree with it by claiming to be
+exact.
+
+- **Speed, fades and level are in all three backends** and are held to the transform's
+  standard: the same clip plays at the same speed, fades over the same frames and sits
+  at the same level everywhere. The one stated gap is a boost: AVFoundation documents
+  volume only up to one, and a browser element cannot exceed its file, so a clip turned
+  up past its recorded level is certain only in the render.
+- **Picture effects are in the render, approximated in the browser preview, and absent
+  from the native preview.** `previewFilter` in `src/clip.ts` maps colour and blur to
+  CSS and is named as an approximation. The native preview draws the clip without them.
+- **The way to see an effect exactly is `export.still`**, which runs the render graph
+  over one frame. It is the same code path as the export, so it cannot drift from it.
+
+## Consequences
+
+- The Inspector says, on a clip with picture effects, that the viewer is showing it
+  without them. Silence here would be read as the effect not working.
+- A caller driving the document as an agent has a truthful way to look: a still.
+- If the native preview ever grows a custom compositor, this ADR is the thing to
+  revisit, not the render.

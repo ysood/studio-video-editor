@@ -1,0 +1,95 @@
+// What a clip does beyond sitting on the timeline, mirrored for the UI: its speed, its
+// fades, its level and its effects.
+//
+// These are the same rules as `Clip` in crates/studio-core/src/model.rs and the render
+// graph in export/render.rs. The core decides; this exists so that a drag preview, the
+// browser preview and the timeline canvas can show what the core will say without
+// asking it on every pointer move. Each function here names the one it mirrors, and the
+// tests hold the two to the same numbers.
+
+import type { Clip } from "./bindings/Clip";
+import type { Effect } from "./bindings/Effect";
+import type { EffectKind } from "./bindings/EffectKind";
+import { MILLI, units } from "./transform";
+
+/** A clip as it is first placed: its own speed and level, no fades, no effects. */
+export const PLAIN = {
+  speed: MILLI,
+  fadeIn: 0,
+  fadeOut: 0,
+  gain: 0,
+  effects: [] as Effect[],
+} satisfies Pick<Clip, "speed" | "fadeIn" | "fadeOut" | "gain" | "effects">;
+
+/** Limits, as `MIN_SPEED` and friends in the core. */
+export const SPEED_RANGE = { min: 100, max: 16000 } as const;
+export const GAIN_RANGE = { min: -60000, max: 24000 } as const;
+
+/** Frames of media a stretch of timeline reads. Mirrors `source_frames`: rounds up. */
+export function sourceFrames(timeline: number, speed: number): number {
+  return Math.ceil((timeline * speed) / MILLI);
+}
+
+/** Frames of timeline a stretch of media fills. Mirrors `timeline_frames`: rounds down. */
+export function timelineFrames(source: number, speed: number): number {
+  return Math.floor((source * MILLI) / Math.max(1, speed));
+}
+
+/** Which frame of its media shows `offset` frames into the clip. Mirrors `source_frame_at`. */
+export function sourceFrameAt(clip: Clip, offset: number): number {
+  return clip.source.sourceStart + Math.floor((offset * clip.speed) / MILLI);
+}
+
+/**
+ * How far up a fade the clip is at a timeline frame, from 0 (nothing) to 1 (all there).
+ * The picture's opacity and the sound's level are both multiplied by this, which is
+ * what `fade` and `afade` do in the render.
+ */
+export function fadeLevel(clip: Clip, frame: number): number {
+  const into = frame - clip.start;
+  const left = clip.start + clip.duration - frame;
+  let level = 1;
+  if (clip.fadeIn > 0 && into < clip.fadeIn) level = Math.min(level, into / clip.fadeIn);
+  if (clip.fadeOut > 0 && left <= clip.fadeOut) level = Math.min(level, left / clip.fadeOut);
+  return Math.max(0, Math.min(1, level));
+}
+
+/** Decibels, as the document holds them in thousandths, to a plain multiplier. */
+export function gainFactor(gain: number): number {
+  return 10 ** (units(gain) / 20);
+}
+
+export function effectOf<K extends EffectKind>(clip: Clip, kind: K): Extract<Effect, { type: K }> | undefined {
+  return clip.effects.find((e): e is Extract<Effect, { type: K }> => e.type === kind);
+}
+
+/**
+ * The CSS filter that approximates a clip's picture effects in the browser preview.
+ *
+ * An approximation on purpose. CSS has a brightness, a contrast, a saturation and a
+ * blur, and they are close to FFmpeg's `eq` and `gblur` without being the same
+ * arithmetic; it has nothing for a lookup table, a key, a denoise or a stabiliser. So
+ * this shows the direction of a grade while it is being dialled in, and the render,
+ * which `export.still` will show one frame of, is the truth.
+ */
+export function previewFilter(clip: Clip): string {
+  const parts: string[] = [];
+  for (const effect of clip.effects) {
+    if (effect.type === "color") {
+      // `eq` adds brightness to the signal; CSS multiplies it. Close enough near zero.
+      parts.push(`brightness(${(1 + units(effect.brightness)).toFixed(3)})`);
+      parts.push(`contrast(${units(effect.contrast).toFixed(3)})`);
+      parts.push(`saturate(${units(effect.saturation).toFixed(3)})`);
+    } else if (effect.type === "blur") {
+      parts.push(`blur(${units(effect.radius).toFixed(2)}px)`);
+    }
+  }
+  return parts.join(" ");
+}
+
+/** Whether anything at all has been done to the clip beyond placing it. */
+export function isPlain(clip: Clip): boolean {
+  return (
+    clip.speed === MILLI && clip.fadeIn === 0 && clip.fadeOut === 0 && clip.gain === 0 && clip.effects.length === 0
+  );
+}

@@ -198,7 +198,7 @@ impl Host for Shell<'_> {
         jobs::cancel(self.state)
     }
 
-    fn analyse(&self, args: &[String]) -> Result<String, ToolError> {
+    fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
         let ffmpeg = self.state.ffmpeg().ok_or_else(|| {
             ToolError::host(
                 "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",

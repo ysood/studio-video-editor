@@ -243,7 +243,7 @@ fn the_default_surface_stays_short_enough_to_read() {
     for surface in [Surface::InApp, Surface::External] {
         let offered = studio_agent::surface(&Policy::new(surface));
         assert!(
-            offered.len() <= 14,
+            offered.len() <= 21,
             "{} tools are offered by default; every one costs a caller on every turn",
             offered.len()
         );

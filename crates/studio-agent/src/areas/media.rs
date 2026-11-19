@@ -29,29 +29,84 @@ pub struct ImportArgs {
     pub paths: Vec<String>,
 }
 
+fn looks(name: &str, title: &str, description: &str, schema: Value, default: bool) -> Tool {
+    Tool {
+        name: name.into(),
+        area: Area::Media,
+        title: title.into(),
+        description: description.into(),
+        input_schema: schema,
+        // Reads a file, which is outside the document, and changes nothing.
+        annotations: Annotations::READ.reaching_outside(),
+        surfaces: vec![Surface::InApp, Surface::External],
+        in_default_surface: default,
+    }
+}
+
 /// The tools here that are not commands, because they have to read a file first.
 pub(crate) fn tools() -> Vec<Tool> {
-    vec![Tool {
-        name: "media.import".into(),
-        area: Area::Media,
-        title: "Bring media into the bin".into(),
-        description: "Read these files and add what is usable to the bin. A file that \
-            cannot be read is reported and the rest are still added. A path already in \
-            the bin is skipped rather than added twice, so running this again after a \
-            failure is safe. The answer gives each new asset's id, which is what \
-            timeline.insert_media takes."
-            .into(),
-        input_schema: crate::schema_of::<ImportArgs>(),
-        // Idempotent by path, which is worth advertising: a caller retrying after a
-        // partial failure does not end up with the bin twice over.
-        annotations: Annotations::SETS.reaching_outside(),
-        surfaces: vec![Surface::InApp, Surface::External],
-        in_default_surface: true,
-    }]
+    vec![
+        Tool {
+            name: "media.import".into(),
+            area: Area::Media,
+            title: "Bring media into the bin".into(),
+            description: "Read these files and add what is usable to the bin. A file that \
+                cannot be read is reported and the rest are still added. A path already in \
+                the bin is skipped rather than added twice, so running this again after a \
+                failure is safe. The answer gives each new asset's id, which is what \
+                timeline.insert_media takes."
+                .into(),
+            input_schema: crate::schema_of::<ImportArgs>(),
+            // Idempotent by path, which is worth advertising: a caller retrying after a
+            // partial failure does not end up with the bin twice over.
+            annotations: Annotations::SETS.reaching_outside(),
+            surfaces: vec![Surface::InApp, Surface::External],
+            in_default_surface: true,
+        },
+        looks(
+            "media.find_silence",
+            "Find the silences in a clip",
+            "Listens to the sound under one clip and says where it is silent, in \
+             timeline frames and timecodes, so each silence can be cut out by splitting \
+             at its two ends. Listens to the media as recorded: the clip's own level and \
+             fades are not counted.",
+            crate::schema_of::<crate::analyse::SilenceArgs>(),
+            true,
+        ),
+        looks(
+            "media.find_cuts",
+            "Find the cuts in a clip",
+            "Looks through the picture under one clip and says where it cuts from one \
+             shot to another, in timeline frames and timecodes. For breaking a clip that \
+             is already an edit, such as a screen recording or an exported cut, back \
+             into its shots.",
+            crate::schema_of::<crate::analyse::CutsArgs>(),
+            false,
+        ),
+        looks(
+            "media.find_black",
+            "Find the black in a clip",
+            "Looks through the picture under one clip and says where it is black, in \
+             timeline frames and timecodes: leader, slates that were faded out, a lens \
+             cap left on.",
+            crate::schema_of::<crate::analyse::BlackArgs>(),
+            false,
+        ),
+        looks(
+            "media.measure_loudness",
+            "Measure how loud a clip is",
+            "Measures the sound under one clip to the broadcast standard: integrated \
+             loudness in LUFS, true peak, and loudness range. Measures the media as \
+             recorded and reports the level the clip adds separately. Streaming \
+             platforms ask for about -14 LUFS and broadcast for -23.",
+            crate::schema_of::<crate::analyse::LoudnessArgs>(),
+            false,
+        ),
+    ]
 }
 
 pub(crate) fn is_host_tool(name: &str) -> bool {
-    name == "media.import"
+    tools().iter().any(|tool| tool.name == name)
 }
 
 pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result<Value, ToolError> {
@@ -61,6 +116,10 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             let args: ImportArgs = crate::parse(arguments, revision)?;
             crate::import(ctx.session, ctx.host, &args.paths, None).and_then(crate::to_value)
         }
+        "media.find_silence" => crate::analyse::silence(ctx, arguments),
+        "media.find_cuts" => crate::analyse::cuts(ctx, arguments),
+        "media.find_black" => crate::analyse::black(ctx, arguments),
+        "media.measure_loudness" => crate::analyse::loudness(ctx, arguments),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
 }

@@ -58,6 +58,21 @@ pub struct RenderArgs {
     pub overwrite: bool,
 }
 
+/// One frame of a sequence as an image.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StillArgs {
+    /// The sequence to take the frame from, by id or by name.
+    pub sequence: Selector,
+    /// Which frame: a frame number, a timecode, or `start`.
+    pub at: Selector,
+    /// Where to write it: an absolute path ending in .png or .jpg.
+    pub path: String,
+    /// Replace a file already at the path. Left out, an existing file is a refusal.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
 /// A timeline file for another editor.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -118,6 +133,16 @@ pub(crate) fn tools() -> Vec<Tool> {
              export is running, when the sequence is empty, and when a file is already at \
              the path unless overwrite is set.",
             crate::schema_of::<RenderArgs>(),
+            writes,
+            true,
+        ),
+        export(
+            "export.still",
+            "Save one frame as an image",
+            "Writes one frame of a sequence to a PNG or JPEG, exactly as the render \
+             would draw it: every layer, transform, effect and fade. The way to look at \
+             what an edit did to the picture. Done by the time it answers.",
+            crate::schema_of::<StillArgs>(),
             writes,
             true,
         ),
@@ -239,7 +264,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             )?;
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;
-            let plan = render::plan(session.project(), sequence, args.settings, &output)
+            let plan = render::plan(session.project(), sequence, &args.settings, &output)
                 .map_err(|e| render_refusal(e, revision))?;
             let frames = plan.duration_frames;
             let length = timecode(frames, sequence.format.frame_rate);
@@ -250,6 +275,27 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 "durationFrames": frames,
                 "durationTimecode": length,
                 "next": "export.status says how far along it is and how it ended",
+            }))
+        }
+        "export.still" => {
+            let args: StillArgs = crate::parse(arguments, revision)?;
+            let extension = if args.path.to_ascii_lowercase().ends_with(".png") {
+                "png"
+            } else {
+                "jpg"
+            };
+            let output = destination(ctx, &args.path, Some(extension), args.overwrite)?;
+            let session: &dyn crate::Session = ctx.session;
+            let sequence = sequence_of(session, Some(&args.sequence))?;
+            let frame = studio_core::select::time(sequence, &args.at.as_text())
+                .map_err(|e| ToolError::from_select(e, revision))?;
+            let plan = render::still_plan(session.project(), sequence, frame, &output)
+                .map_err(|e| render_refusal(e, revision))?;
+            ctx.host.ffmpeg(&plan)?;
+            Ok(json!({
+                "written": output.display().to_string(),
+                "frame": frame,
+                "timecode": timecode(frame, sequence.format.frame_rate),
             }))
         }
         "export.interchange" => {

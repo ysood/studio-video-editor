@@ -1,13 +1,14 @@
 //! The project document. `docs/schema.md` describes these types and their invariants;
 //! keep the two in step.
 
+use crate::effect::Effect;
 use crate::ids::{ClipId, LinkId, MediaId, ProjectId, SequenceId, TrackId};
 use crate::time::{Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -334,13 +335,101 @@ pub struct Clip {
     pub link: Option<LinkId>,
     /// Where the picture sits in the frame. Identity on an audio clip.
     pub transform: Transform,
+    /// How fast the media plays, in thousandths: `MILLI` is its own speed, 2000 twice
+    /// as fast. `duration` is always the length on the timeline, so a faster clip
+    /// reads more of its media in the same number of frames.
+    pub speed: Milli,
+    /// Frames over which the clip comes up from nothing at its head: the picture from
+    /// transparent, the sound from silence. Zero is a cut.
+    #[ts(type = "number")]
+    pub fade_in: Frame,
+    /// Frames over which it goes down to nothing at its tail.
+    #[ts(type = "number")]
+    pub fade_out: Frame,
+    /// How loud the sound is, in thousandths of a decibel from unchanged. Zero on a
+    /// video-track clip, which has no sound of its own.
+    pub gain: Milli,
+    /// What is done to the picture or the sound: at most one of each kind, held in
+    /// the order they apply (see [`crate::effect`]).
+    pub effects: Vec<Effect>,
     pub source: ClipSource,
 }
 
+/// Slowest and fastest a clip may play: a tenth of its speed to sixteen times it.
+pub const MIN_SPEED: Milli = MILLI / 10;
+pub const MAX_SPEED: Milli = 16 * MILLI;
+/// Quietest and loudest a clip may be set: 60 dB down, which is silence for every
+/// practical purpose, to 24 dB up.
+pub const MIN_GAIN: Milli = -60 * MILLI;
+pub const MAX_GAIN: Milli = 24 * MILLI;
+
+/// How many frames of media a stretch of timeline reads at a given speed.
+///
+/// Rounded up, so a clip never claims fewer source frames than it will show: the
+/// check that a clip stays inside its media has to hold for the last frame too.
+pub fn source_frames(timeline: Frame, speed: Milli) -> Frame {
+    let (speed, unit) = (Frame::from(speed), Frame::from(MILLI));
+    (timeline * speed + unit - 1).div_euclid(unit)
+}
+
+/// How many frames of timeline a stretch of media fills at a given speed. Rounded
+/// down, the inverse of [`source_frames`], so the two never disagree about whether a
+/// clip fits.
+pub fn timeline_frames(source: Frame, speed: Milli) -> Frame {
+    (source * Frame::from(MILLI)).div_euclid(Frame::from(speed.max(1)))
+}
+
 impl Clip {
+    /// A clip as it is first placed: at the media's own speed and level, with no fades
+    /// and no effects.
+    pub fn placed(
+        name: impl Into<String>,
+        start: Frame,
+        duration: Frame,
+        link: Option<LinkId>,
+        source: ClipSource,
+    ) -> Self {
+        Self {
+            id: ClipId::new(),
+            name: name.into(),
+            start,
+            duration,
+            enabled: true,
+            link,
+            transform: Transform::IDENTITY,
+            speed: MILLI,
+            fade_in: 0,
+            fade_out: 0,
+            gain: 0,
+            effects: Vec::new(),
+            source,
+        }
+    }
+
     /// Frame after the clip's last frame.
     pub fn end(&self) -> Frame {
         self.start + self.duration
+    }
+
+    /// How many frames of its media the clip reads, in sequence frames.
+    pub fn source_duration(&self) -> Frame {
+        source_frames(self.duration, self.speed)
+    }
+
+    /// The first frame of media the clip does not read.
+    pub fn source_end(&self) -> Frame {
+        self.source.source_start() + self.source_duration()
+    }
+
+    /// Which frame of its media is showing `offset` frames into the clip.
+    pub fn source_frame_at(&self, offset: Frame) -> Frame {
+        self.source.source_start()
+            + (offset * Frame::from(self.speed)).div_euclid(Frame::from(MILLI))
+    }
+
+    /// The effect of one kind, when the clip has it.
+    pub fn effect(&self, kind: crate::effect::EffectKind) -> Option<&Effect> {
+        self.effects.iter().find(|e| e.kind() == kind)
     }
 
     pub fn contains(&self, frame: Frame) -> bool {

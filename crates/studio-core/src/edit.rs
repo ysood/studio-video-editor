@@ -10,10 +10,11 @@
 //! pair underneath is overwritten whole and stays linked, unless part of it sits on a
 //! track the edit does not touch.
 
+use crate::effect::{Effect, EffectKind};
 use crate::ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use crate::model::{
-    Clip, ClipSource, MediaAsset, Milli, Offset, Project, Scale, Sequence, SequenceFormat, Track,
-    TrackKind, Transform, MILLI,
+    timeline_frames, Clip, ClipSource, MediaAsset, Milli, Offset, Project, Scale, Sequence,
+    SequenceFormat, Track, TrackKind, MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
 };
 use crate::time::Frame;
 use crate::validate::{ValidationError, MAX_NAME_LEN, MAX_OFFSET, MAX_ROTATION, MAX_SCALE};
@@ -237,6 +238,58 @@ pub enum EditCommand {
         /// 1000 is opaque and 0 is invisible.
         opacity: Option<Milli>,
     },
+    /// Makes clips play faster or slower. Each clip keeps the stretch of media it was
+    /// showing and changes length on the timeline to fit: twice as fast is half as
+    /// long. A clip that would grow into the one after it stops there instead, and
+    /// shows less. Reaches the whole link group, so a picture and its sound stay in
+    /// step, and the pitch of the sound is kept.
+    SetClipsSpeed {
+        /// The clips to retime.
+        clip_ids: Vec<ClipId>,
+        /// Thousandths of normal speed: 1000 is unchanged, 2000 twice as fast, 500
+        /// half speed. From 100 to 16000.
+        speed: Milli,
+    },
+    /// Brings clips up from nothing at their head, or down to nothing at their tail:
+    /// the picture from or to transparent, the sound from or to silence. A field left
+    /// out keeps the value it had. Reaches the whole link group. The two fades
+    /// together are never longer than the clip.
+    SetClipsFade {
+        /// The clips to fade.
+        clip_ids: Vec<ClipId>,
+        /// Frames the fade in lasts. Zero is a cut.
+        #[ts(type = "number | null")]
+        fade_in: Option<Frame>,
+        /// Frames the fade out lasts. Zero is a cut.
+        #[ts(type = "number | null")]
+        fade_out: Option<Frame>,
+    },
+    /// Makes the sound of clips louder or quieter. The clips have to be on audio
+    /// tracks. Does not reach the link group: the level belongs to the sound.
+    SetClipsGain {
+        /// The clips to change. They have to be on audio tracks.
+        clip_ids: Vec<ClipId>,
+        /// Thousandths of a decibel from unchanged: 0 is as recorded, -6000 is 6 dB
+        /// quieter, 6000 is 6 dB louder. From -60000 to 24000.
+        gain: Milli,
+    },
+    /// Puts an effect on clips, or changes the one of that kind they already have: a
+    /// clip has at most one of each. Picture effects go on clips on video tracks and
+    /// sound effects on clips on audio tracks. Numbers out of range are clamped.
+    /// Effects are applied in a fixed order whatever order they are set in.
+    SetClipsEffect {
+        /// The clips to affect.
+        clip_ids: Vec<ClipId>,
+        /// The effect and its settings.
+        effect: Effect,
+    },
+    /// Takes one kind of effect off clips. A clip that does not have it is left alone.
+    RemoveClipsEffect {
+        /// The clips to take it off.
+        clip_ids: Vec<ClipId>,
+        /// Which effect to remove.
+        kind: EffectKind,
+    },
     /// Breaks the link between a picture and its sound so that each can then be moved,
     /// trimmed and deleted on its own. Unlinking any clip unlinks the whole group it
     /// belonged to.
@@ -270,6 +323,11 @@ impl EditCommand {
             EditCommand::SetClipsEnabled { .. } => "SetClipsEnabled",
             EditCommand::RenameClip { .. } => "RenameClip",
             EditCommand::SetClipsTransform { .. } => "SetClipsTransform",
+            EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
+            EditCommand::SetClipsFade { .. } => "SetClipsFade",
+            EditCommand::SetClipsGain { .. } => "SetClipsGain",
+            EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
+            EditCommand::RemoveClipsEffect { .. } => "RemoveClipsEffect",
             EditCommand::UnlinkClips { .. } => "UnlinkClips",
         }
     }
@@ -295,6 +353,11 @@ impl EditCommand {
             EditCommand::SetClipsEnabled { .. } => "Enable or disable clips",
             EditCommand::RenameClip { .. } => "Rename clip",
             EditCommand::SetClipsTransform { .. } => "Change transform",
+            EditCommand::SetClipsSpeed { .. } => "Change speed",
+            EditCommand::SetClipsFade { .. } => "Change fade",
+            EditCommand::SetClipsGain { .. } => "Change level",
+            EditCommand::SetClipsEffect { .. } => "Change effect",
+            EditCommand::RemoveClipsEffect { .. } => "Remove effect",
             EditCommand::UnlinkClips { .. } => "Unlink",
         }
     }
@@ -359,6 +422,7 @@ pub fn apply(project: &Project, command: &EditCommand) -> Result<(Project, EditR
     let mut next = project.clone();
     let report = apply_in_place(&mut next, command)?;
     normalize_links(&mut next);
+    normalize_fades(&mut next);
     next.validate()?;
     Ok((next, report))
 }
@@ -516,6 +580,64 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             anchor,
             opacity,
         } => set_clips_transform(p, clip_ids, *position, *scale, *rotation, *anchor, *opacity)?,
+        EditCommand::SetClipsSpeed { clip_ids, speed } => set_clips_speed(p, clip_ids, *speed)?,
+        EditCommand::SetClipsFade {
+            clip_ids,
+            fade_in,
+            fade_out,
+        } => {
+            let ids = expand_groups(p, clip_ids)?;
+            ensure_clips_unlocked(p, &ids)?;
+            if fade_in.is_some_and(|f| f < 0) || fade_out.is_some_and(|f| f < 0) {
+                return Err(invalid("a fade cannot be shorter than nothing"));
+            }
+            // Longer than the clip is clamped by `normalize_fades`, with the fade in
+            // taking precedence, the same as for a clip trimmed under its fades.
+            for_each_clip_mut(p, &ids, |c| {
+                if let Some(frames) = fade_in {
+                    c.fade_in = *frames;
+                }
+                if let Some(frames) = fade_out {
+                    c.fade_out = *frames;
+                }
+            });
+        }
+        EditCommand::SetClipsGain { clip_ids, gain } => {
+            ensure_kind(p, clip_ids, TrackKind::Audio)?;
+            ensure_clips_unlocked(p, clip_ids)?;
+            let gain = (*gain).clamp(MIN_GAIN, MAX_GAIN);
+            for_each_clip_mut(p, clip_ids, |c| c.gain = gain);
+        }
+        EditCommand::SetClipsEffect { clip_ids, effect } => {
+            let kind = effect.kind();
+            ensure_kind(p, clip_ids, effect_track(kind))?;
+            ensure_clips_unlocked(p, clip_ids)?;
+            let effect = effect.clone().clamped();
+            if !effect.is_valid() {
+                return Err(invalid(
+                    "a lookup table is an absolute path to a .cube or .3dl file, without quotes, colons or commas in it",
+                ));
+            }
+            for_each_clip_mut(p, clip_ids, |c| {
+                c.effects.retain(|e| e.kind() != kind);
+                // One that changes nothing is not kept: a clip with a blur of zero
+                // and a clip with no blur are the same picture and should be the
+                // same document.
+                if !effect.is_neutral() {
+                    c.effects.push(effect.clone());
+                    c.effects.sort_by_key(Effect::kind);
+                }
+            });
+        }
+        EditCommand::RemoveClipsEffect { clip_ids, kind } => {
+            for id in clip_ids {
+                if p.find_clip(*id).is_none() {
+                    return Err(not_found("clip", id));
+                }
+            }
+            ensure_clips_unlocked(p, clip_ids)?;
+            for_each_clip_mut(p, clip_ids, |c| c.effects.retain(|e| e.kind() != *kind));
+        }
         EditCommand::UnlinkClips { clip_ids } => {
             let ids = expand_groups(p, clip_ids)?;
             for_each_clip_mut(p, &ids, |c| c.link = None);
@@ -540,14 +662,9 @@ fn set_clips_transform(
     anchor: Option<Offset>,
     opacity: Option<Milli>,
 ) -> Result<(), EditError> {
-    for id in ids {
-        let (track, _) = p.find_clip(*id).ok_or_else(|| not_found("clip", id))?;
-        // Not silently ignored: asking to transform a sound is a mistake worth hearing
-        // about, and the document forbids the result anyway.
-        if track.kind != TrackKind::Video {
-            return Err(EditError::WrongTrackKind);
-        }
-    }
+    // Not silently ignored: asking to transform a sound is a mistake worth hearing
+    // about, and the document forbids the result anyway.
+    ensure_kind(p, ids, TrackKind::Video)?;
     ensure_clips_unlocked(p, ids)?;
     for_each_clip_mut(p, ids, |c| {
         let t = &mut c.transform;
@@ -567,6 +684,71 @@ fn set_clips_transform(
             t.opacity = opacity.clamp(0, MILLI);
         }
     });
+    Ok(())
+}
+
+/// Every listed clip exists and sits on a track of this kind.
+fn ensure_kind(p: &Project, ids: &[ClipId], kind: TrackKind) -> Result<(), EditError> {
+    for id in ids {
+        let (track, _) = p.find_clip(*id).ok_or_else(|| not_found("clip", id))?;
+        if track.kind != kind {
+            return Err(EditError::WrongTrackKind);
+        }
+    }
+    Ok(())
+}
+
+/// Which kind of track an effect belongs on.
+fn effect_track(kind: EffectKind) -> TrackKind {
+    if kind.is_audio() {
+        TrackKind::Audio
+    } else {
+        TrackKind::Video
+    }
+}
+
+/// Retime clips, keeping the media each was showing and changing its length to fit.
+///
+/// A group is retimed together and to one length, the shortest any member allows, so
+/// a picture and its sound stay the same length as the document requires of a link.
+fn set_clips_speed(p: &mut Project, clip_ids: &[ClipId], speed: Milli) -> Result<(), EditError> {
+    let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+    let ids = expand_groups(p, clip_ids)?;
+    ensure_clips_unlocked(p, &ids)?;
+    let mut done = HashSet::new();
+    for id in &ids {
+        if done.contains(id) {
+            continue;
+        }
+        let group = p.link_group(*id);
+        let members: HashSet<_> = group.iter().copied().collect();
+        let mut duration = Frame::MAX;
+        for member in &group {
+            let (track, clip) = p.find_clip(*member).expect("group members exist");
+            // A still has no rate of its own to change, so its length is left alone.
+            let still = p
+                .media(clip.source.media_id())
+                .is_some_and(|m| m.frames_at(crate::time::Rational::new(1, 1)).is_none());
+            let wanted = if still {
+                clip.duration
+            } else {
+                timeline_frames(clip.source_duration(), speed).max(1)
+            };
+            let room = track
+                .clips
+                .iter()
+                .filter(|c| !members.contains(&c.id) && c.start >= clip.end())
+                .map(|c| c.start - clip.start)
+                .min()
+                .unwrap_or(Frame::MAX);
+            duration = duration.min(wanted).min(room);
+        }
+        for_each_clip_mut(p, &group, |c| {
+            c.speed = speed;
+            c.duration = duration.max(1);
+        });
+        done.extend(group);
+    }
     Ok(())
 }
 
@@ -726,17 +908,20 @@ fn clear_range(
             let covers_end = clip.end() > end;
             match (covers_start, covers_end) {
                 (false, false) => {} // fully inside: removed
+                // A fade belongs to the edge it was on. An edge that has been cut
+                // away takes its fade with it, rather than the fade reappearing on
+                // whatever edge the cut left behind.
                 (true, false) => {
                     clip.duration = start - clip.start;
+                    clip.fade_out = 0;
                     kept.push(clip);
                 }
                 (false, true) => {
                     let cut = end - clip.start;
-                    clip.source = clip
-                        .source
-                        .with_source_start(clip.source.source_start() + cut);
+                    clip.source = clip.source.with_source_start(clip.source_frame_at(cut));
                     clip.start = end;
                     clip.duration -= cut;
+                    clip.fade_in = 0;
                     kept.push(clip);
                 }
                 (true, true) => {
@@ -744,12 +929,12 @@ fn clear_range(
                     right.id = ClipId::new();
                     right.link = clip.link.map(|l| *split_links.entry(l).or_default());
                     let cut = end - clip.start;
-                    right.source = clip
-                        .source
-                        .with_source_start(clip.source.source_start() + cut);
+                    right.source = clip.source.with_source_start(clip.source_frame_at(cut));
                     right.start = end;
                     right.duration = clip.end() - end;
+                    right.fade_in = 0;
                     clip.duration = start - clip.start;
+                    clip.fade_out = 0;
                     kept.push(clip);
                     kept.push(right);
                 }
@@ -805,6 +990,20 @@ fn normalize_links(p: &mut Project) {
         .map(|(l, _)| l)
         .collect();
     dissolve_links(p, &lonely);
+}
+
+/// Keep each clip's fades inside the clip.
+///
+/// Run after every edit rather than in each command that shortens a clip, so that a
+/// trim, a split, an overwrite and a retime cannot each forget. The fade in wins when
+/// the two no longer both fit: it is the one the eye meets first.
+fn normalize_fades(p: &mut Project) {
+    for track in p.tracks_mut() {
+        for clip in &mut track.clips {
+            clip.fade_in = clip.fade_in.clamp(0, clip.duration);
+            clip.fade_out = clip.fade_out.clamp(0, clip.duration - clip.fade_in);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -883,19 +1082,16 @@ fn insert_media(
     // One call for every target track, so a linked clip underneath is overwritten whole.
     clear_range(p, &destinations, start, start + duration)?;
     for track_id in destinations {
-        let clip = Clip {
-            id: ClipId::new(),
-            name: name.clone(),
+        let clip = Clip::placed(
+            name.clone(),
             start,
             duration,
-            enabled: true,
             link,
-            transform: Transform::IDENTITY,
-            source: ClipSource::Media {
+            ClipSource::Media {
                 media_id,
                 source_start,
             },
-        };
+        );
         created.push(clip.id);
         insert_sorted(p.track_mut(track_id).expect("checked"), clip);
     }
@@ -984,7 +1180,10 @@ fn trim_clip(
                     .map(Clip::end)
                     .max()
                     .unwrap_or(0);
-                let media_start = clip.start - clip.source.source_start();
+                // How far left the head can go before the media runs out, which at
+                // another speed is not the same count of frames as the media has.
+                let media_start =
+                    clip.start - timeline_frames(clip.source.source_start(), clip.speed);
                 lower = lower.max(neighbour_end).max(media_start).max(0);
                 upper = upper.min(clip.end() - 1);
             }
@@ -995,7 +1194,7 @@ fn trim_clip(
                     .min()
                     .unwrap_or(Frame::MAX);
                 let media_end = media.frames_at(rate).map_or(Frame::MAX, |total| {
-                    clip.start + total - clip.source.source_start()
+                    clip.start + timeline_frames(total - clip.source.source_start(), clip.speed)
                 });
                 lower = lower.max(clip.start + 1);
                 upper = upper.min(neighbour_start).min(media_end);
@@ -1010,11 +1209,11 @@ fn trim_clip(
     for_each_clip_mut(p, &ids, |clip| match edge {
         ClipEdge::Start => {
             let delta = target - clip.start;
+            // Read before the clip moves: where in the media the new first frame is.
+            let source = clip.source_frame_at(delta).max(0);
             clip.start = target;
             clip.duration -= delta;
-            clip.source = clip
-                .source
-                .with_source_start(clip.source.source_start() + delta);
+            clip.source = clip.source.with_source_start(source);
         }
         ClipEdge::End => clip.duration = target - clip.start,
     });
@@ -1044,9 +1243,10 @@ fn split_clips(p: &mut Project, clip_ids: &[ClipId], at: Frame) -> Result<Vec<Cl
         let cut = at - left.start;
         right.start = at;
         right.duration = left.duration - cut;
-        right.source = left
-            .source
-            .with_source_start(left.source.source_start() + cut);
+        right.source = left.source.with_source_start(left.source_frame_at(cut));
+        // Each half keeps the fade on the edge it kept; the cut itself is a cut.
+        right.fade_in = 0;
+        left.fade_out = 0;
         left.duration = cut;
         created.push(right.id);
         let track = p.track_mut(track_id).expect("exists");
@@ -1059,6 +1259,7 @@ fn split_clips(p: &mut Project, clip_ids: &[ClipId], at: Frame) -> Result<Vec<Cl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Transform;
     use crate::testing::{media_with_av, project_with, still_image};
 
     struct Fixture {

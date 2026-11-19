@@ -79,8 +79,16 @@ pub enum Change {
     Renamed,
     /// Turned on or off.
     Toggled,
-    /// Moved, scaled, turned or faded.
+    /// Moved, scaled, turned or made more or less opaque.
     Transformed,
+    /// Plays faster or slower.
+    Retimed,
+    /// Fades in or out differently.
+    Faded,
+    /// Louder or quieter.
+    Leveled,
+    /// Has an effect it did not have, has lost one, or has one set differently.
+    Affected,
     /// No longer tied to the clip it moved with. Worth its own name because nothing
     /// undoes it except undo.
     Unlinked,
@@ -183,6 +191,18 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         }
         if old.transform != clip.transform {
             changes.push(Change::Transformed);
+        }
+        if old.speed != clip.speed {
+            changes.push(Change::Retimed);
+        }
+        if (old.fade_in, old.fade_out) != (clip.fade_in, clip.fade_out) {
+            changes.push(Change::Faded);
+        }
+        if old.gain != clip.gain {
+            changes.push(Change::Leveled);
+        }
+        if old.effects != clip.effects {
+            changes.push(Change::Affected);
         }
         match (old.link, clip.link) {
             (Some(_), None) => changes.push(Change::Unlinked),

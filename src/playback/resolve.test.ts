@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Clip } from "../bindings/Clip";
 import type { Project } from "../bindings/Project";
 import type { Track } from "../bindings/Track";
+import { PLAIN } from "../clip";
 import { IDENTITY } from "../transform";
 import { audioAt, sequenceEnd, videoAt, videoStackAt } from "./resolve";
 
@@ -13,6 +14,7 @@ const clip = (id: string, start: number, duration: number, sourceStart = 0): Cli
   enabled: true,
   link: null,
   transform: IDENTITY,
+  ...PLAIN,
   source: { type: "media", mediaId: "m", sourceStart },
 });
 

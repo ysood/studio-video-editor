@@ -102,6 +102,22 @@ fn shape(clip: Value, detail: Detail) -> Value {
             out.insert(key.to_string(), value.clone());
         }
     }
+    // What has been done to a clip is said only where something has: most clips play
+    // at their own speed and level with nothing on them, and saying so on each is
+    // noise, while leaving it out where it is true would hide the one thing a caller
+    // about to change a clip most needs to know.
+    for (key, ordinary) in [
+        ("speed", json!(1000)),
+        ("fadeIn", json!(0)),
+        ("fadeOut", json!(0)),
+        ("gain", json!(0)),
+        ("effects", json!([])),
+        ("hasTransform", json!(false)),
+    ] {
+        if let Some(value) = full.get(key).filter(|v| **v != ordinary) {
+            out.insert(key.to_string(), value.clone());
+        }
+    }
     // Only the clips that move with something say so, by the names of what they move
     // with rather than by ids nobody was given.
     if full

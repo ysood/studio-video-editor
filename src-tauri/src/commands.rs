@@ -445,7 +445,7 @@ pub fn render_start(
         let sequence = project.sequence(sequence_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
         })?;
-        render::plan(project, sequence, settings, &output)?
+        render::plan(project, sequence, &settings, &output)?
     };
     jobs::start_render(&app, &state, plan, output)
 }

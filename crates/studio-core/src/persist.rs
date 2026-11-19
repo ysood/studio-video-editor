@@ -4,7 +4,7 @@
 //! first, migrates it forward one schema version at a time, then deserializes and
 //! validates, so an old or hand-edited file can never enter the editor in a bad state.
 
-use crate::model::{Project, Transform, SCHEMA_VERSION};
+use crate::model::{Project, Transform, MILLI, SCHEMA_VERSION};
 use crate::validate::ValidationError;
 use serde_json::Value;
 use std::fs;
@@ -65,16 +65,30 @@ fn migrate(value: &mut Value, from: u32) {
         if version == 2 {
             migrate_v2_to_v3(value);
         }
+        if version == 3 {
+            migrate_v3_to_v4(value);
+        }
         version += 1;
     }
     value["schemaVersion"] = Value::from(SCHEMA_VERSION);
 }
 
-/// v3 gave every clip a transform. Written out rather than left to a serde default, so a
-/// document in the editor is always in the current shape and a v3 file missing the field
-/// is a real error rather than a silent identity.
-fn migrate_v2_to_v3(value: &mut Value) {
-    let identity = serde_json::to_value(Transform::IDENTITY).expect("a transform serializes");
+/// v4 gave every clip a speed, two fades, a level and a list of effects. Written out
+/// with the values a clip had before any of them existed (its own speed, no fades,
+/// unchanged level, nothing applied), so an old project plays exactly as it did.
+fn migrate_v3_to_v4(value: &mut Value) {
+    for_each_clip(value, |clip| {
+        clip.entry("speed").or_insert_with(|| Value::from(MILLI));
+        clip.entry("fadeIn").or_insert_with(|| Value::from(0));
+        clip.entry("fadeOut").or_insert_with(|| Value::from(0));
+        clip.entry("gain").or_insert_with(|| Value::from(0));
+        clip.entry("effects")
+            .or_insert_with(|| Value::Array(Vec::new()));
+    });
+}
+
+/// Every clip object in a project document, whatever version it is.
+fn for_each_clip(value: &mut Value, mut f: impl FnMut(&mut serde_json::Map<String, Value>)) {
     let sequences = value
         .get_mut("sequences")
         .and_then(Value::as_array_mut)
@@ -94,13 +108,23 @@ fn migrate_v2_to_v3(value: &mut Value) {
                 .flatten();
             for clip in clips {
                 if let Some(clip) = clip.as_object_mut() {
-                    // A v1 file arrives here having already been through v2, where the
-                    // test fixture may have supplied a transform; do not overwrite it.
-                    clip.entry("transform").or_insert_with(|| identity.clone());
+                    f(clip);
                 }
             }
         }
     }
+}
+
+/// v3 gave every clip a transform. Written out rather than left to a serde default, so a
+/// document in the editor is always in the current shape and a v3 file missing the field
+/// is a real error rather than a silent identity.
+fn migrate_v2_to_v3(value: &mut Value) {
+    let identity = serde_json::to_value(Transform::IDENTITY).expect("a transform serializes");
+    for_each_clip(value, |clip| {
+        // A v1 file arrives here having already been through v2, where the test
+        // fixture may have supplied a transform; do not overwrite it.
+        clip.entry("transform").or_insert_with(|| identity.clone());
+    });
 }
 
 /// v1 held one `sequence`; v2 holds a list of them (ADR-0004). The single sequence

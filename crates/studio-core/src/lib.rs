@@ -3,7 +3,9 @@
 //! The Tauri app, tests and future automation all go through this crate, so the
 //! document has one definition and one set of rules.
 
+pub mod analysis;
 pub mod edit;
+pub mod effect;
 pub mod export;
 pub mod history;
 pub mod ids;
@@ -21,6 +23,7 @@ pub mod validate;
 pub mod testing;
 
 pub use edit::{apply, ClipEdge, EditCommand, EditError, EditReport, TrackChoice};
+pub use effect::{Effect, EffectKind, Rgb};
 pub use history::{Editor, HistoryState};
 pub use ids::*;
 pub use model::*;

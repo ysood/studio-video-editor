@@ -33,6 +33,8 @@ export interface Waveform {
  * out.
  *
  * `offsetPx` is how far into the clip the column is, and `zoom` is pixels per frame.
+ * `speed` is the clip's, as a plain factor: a clip at twice the speed reads twice the
+ * media under every column, so its waveform is the same sound drawn half as wide.
  */
 export function columnLevel(
   wave: Waveform,
@@ -40,12 +42,14 @@ export function columnLevel(
   offsetPx: number,
   zoom: number,
   fps: number,
+  speed = 1,
 ): number {
   const bucketsPerFrame = wave.bucketsPerSecond / fps;
-  const first = Math.max(0, Math.floor((sourceStart + offsetPx / zoom) * bucketsPerFrame));
+  const mediaFrame = (px: number) => sourceStart + (px / zoom) * speed;
+  const first = Math.max(0, Math.floor(mediaFrame(offsetPx) * bucketsPerFrame));
   const last = Math.min(
     wave.levels.length,
-    Math.max(first + 1, Math.ceil((sourceStart + (offsetPx + 1) / zoom) * bucketsPerFrame)),
+    Math.max(first + 1, Math.ceil(mediaFrame(offsetPx + 1) * bucketsPerFrame)),
   );
   let loudest = 0;
   for (let b = first; b < last; b += 1) loudest = Math.max(loudest, wave.levels[b] ?? 0);
