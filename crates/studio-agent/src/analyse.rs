@@ -381,9 +381,16 @@ pub(crate) fn contact_sheet(ctx: &Context<'_>, arguments: Value) -> Result<Value
     let (columns, rows) = analysis::sheet_grid(frames);
     // Where on the timeline each frame of the sheet is, in reading order, so that
     // "the third one along" can be turned into a place to cut.
-    let length = window.duration_us.unwrap_or(0);
+    // Counted in frames of the clip and not in the microseconds the sheet was cut at:
+    // a third of five seconds is not a whole number of microseconds, and rounding it
+    // down named the frame before the one shown.
+    let rate = target.sequence.format.frame_rate;
     let shown: Vec<Value> = (0..frames)
-        .map(|index| target.point(length * Micros::from(index) / Micros::from(frames)))
+        .map(|index| {
+            let frame =
+                target.clip.start + target.clip.duration * Frame::from(index) / Frame::from(frames);
+            json!({ "frame": frame, "timecode": timecode(frame, rate) })
+        })
         .collect();
     Ok(json!({
         "clip": target.address,

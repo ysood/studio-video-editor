@@ -2120,6 +2120,22 @@ fn a_contact_sheet_covers_the_clips_stretch_and_says_where_each_frame_is() {
         .map(|p| p["frame"].as_i64().unwrap())
         .collect();
     assert_eq!(frames, [12, 24, 36, 48]);
+
+    // Six frames of a 48 frame clip are eight apart, which is a third of a second:
+    // not a whole number of microseconds, and still the right frames.
+    let out = ok_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        json!({ "clip": "V1#1", "path": "/out/six.jpg", "frames": 6 }),
+    );
+    let frames: Vec<i64> = out["shown"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["frame"].as_i64().unwrap())
+        .collect();
+    assert_eq!(frames, [12, 20, 28, 36, 44, 52]);
 }
 
 #[test]
