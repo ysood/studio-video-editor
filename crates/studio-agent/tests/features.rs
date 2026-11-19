@@ -2240,3 +2240,40 @@ fn a_blend_mode_is_set_on_a_picture_reads_back_and_is_refused_on_sound() {
         json!({ "clipIds": ["V1#1"], "mode": "dissolve" }),
     );
 }
+
+// --------------------------------------------------------------------------- subtitles
+
+#[test]
+fn subtitles_ride_along_with_a_render_and_a_missing_file_is_said_before_it_starts() {
+    let mut session = session();
+    let render = |burn: bool| {
+        json!({
+            "sequence": "Sequence 1", "path": "/out/cut.mp4",
+            "settings": { "codec": "h264", "subtitles": { "path": "/subs/cut.srt", "burn": burn } }
+        })
+    };
+    // Not there: refused, and nothing was started.
+    let host = Fake::saying("");
+    let why = refused_on(&mut session, &host, "export.render", render(true));
+    assert!(why.message.contains("no subtitle file"), "{}", why.message);
+    assert!(host.renders.borrow().is_empty());
+
+    let host = Fake {
+        existing: vec![PathBuf::from("/subs/cut.srt")],
+        ..Fake::default()
+    };
+    ok_on(&mut session, &host, "export.render", render(true));
+    let args = host.renders.borrow()[0].0.args.clone();
+    let graph = value_after(&args, "-filter_complex");
+    assert!(
+        graph.contains("subtitles=filename=/subs/cut.srt"),
+        "{graph}"
+    );
+    assert!(!args.contains(&"mov_text".to_string()));
+
+    ok_on(&mut session, &host, "export.render", render(false));
+    let args = host.renders.borrow()[1].0.args.clone();
+    assert!(args.contains(&"file:/subs/cut.srt".to_string()));
+    assert_eq!(value_after(&args, "-c:s"), "mov_text");
+    assert!(!value_after(&args, "-filter_complex").contains("subtitles="));
+}

@@ -141,6 +141,36 @@ pub struct RenderSettings {
     /// chooses.
     #[serde(default)]
     pub keyframe_interval: Option<u32>,
+    /// A subtitle file to go out with the picture. Left out, none.
+    #[serde(default)]
+    pub subtitles: Option<Subtitles>,
+}
+
+/// A subtitle file and what to do with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Subtitles {
+    /// Absolute path to an .srt, .vtt or .ass file, timed against the timeline: a
+    /// line at 00:00:10 shows ten seconds into the sequence.
+    pub path: String,
+    /// True draws the words into the picture, where every player shows them and
+    /// nobody can turn them off. False, or left out, carries them as a track of their
+    /// own that a player can show or hide; an .ass file's styling is lost that way.
+    #[serde(default)]
+    pub burn: bool,
+}
+
+/// A subtitle path a renderer can be handed: absolute, of a kind FFmpeg reads, and of
+/// a sane length. What is in the path is not restricted; it is escaped where it is
+/// used.
+fn subtitle_path_ok(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    path.starts_with('/')
+        && path.len() <= crate::effect::MAX_PATH_LEN
+        && [".srt", ".vtt", ".ass"].iter().any(|e| lower.ends_with(e))
+        && !path.chars().any(char::is_control)
 }
 
 pub const MIN_VIDEO_KBPS: u32 = 100;
@@ -162,6 +192,7 @@ impl RenderSettings {
             video_kbps: None,
             audio_kbps: None,
             keyframe_interval: None,
+            subtitles: None,
         }
     }
 }
@@ -1063,11 +1094,45 @@ pub fn plan(
     let length_s = seconds(rate, window.len());
     let fps = format!("{}/{}", rate.num, rate.den);
     let Graph {
-        inputs,
+        mut inputs,
         mut filters,
-        video,
+        mut video,
         audio,
     } = build(project, sequence, window, true)?;
+
+    let subtitles = match &settings.subtitles {
+        Some(subtitles) if !subtitle_path_ok(&subtitles.path) => {
+            return Err(invalid(
+                "subtitles are an absolute path to an .srt, .vtt or .ass file",
+            ));
+        }
+        other => other.as_ref(),
+    };
+    // The subtitle file's times are the timeline's. A range starts its output at
+    // zero, so what is `start` frames into the timeline is at zero there.
+    let offset = seconds(rate, window.start);
+    let mut soft = None;
+    match subtitles {
+        Some(Subtitles { path, burn: true }) => {
+            // Drawn on the finished picture, over every layer. The picture is put on
+            // the timeline's clock for as long as it takes to find the right line,
+            // and back on the output's straight after.
+            let _ = write!(
+                filters,
+                "[{video}]setpts=PTS+{offset}/TB,subtitles=filename={},setpts=PTS-{offset}/TB[subbed];",
+                filter_value(path)
+            );
+            video = "subbed".to_string();
+        }
+        Some(Subtitles { path, burn: false }) => {
+            // One more input, read from where the range starts, and mapped below as
+            // a stream of its own.
+            soft = Some(inputs.iter().filter(|a| *a == "-i").count());
+            inputs.extend(strings(&["-ss", &offset, "-t", &length_s, "-i"]));
+            inputs.push(format!("file:{path}"));
+        }
+        None => {}
+    }
 
     let pix_fmt = if settings.codec.is_prores() {
         "yuv422p10le"
@@ -1086,9 +1151,18 @@ pub fn plan(
     args.extend(strings(&["-progress", "pipe:1", "-nostats"]));
     args.extend(inputs);
     args.extend(strings(&["-filter_complex", &filters]));
-    args.extend(strings(&[
-        "-map", "[vout]", "-map", "[aout]", "-r", &fps, "-t", &length_s,
-    ]));
+    args.extend(strings(&["-map", "[vout]", "-map", "[aout]"]));
+    if let Some(index) = soft {
+        // mov_text is the one kind of subtitle MP4 and MOV both carry, and every
+        // codec here is written to one of the two.
+        args.extend(strings(&[
+            "-map",
+            &format!("{index}:s:0"),
+            "-c:s",
+            "mov_text",
+        ]));
+    }
+    args.extend(strings(&["-r", &fps, "-t", &length_s]));
     args.extend(encode);
     args.extend(tags);
     args.push(format!("file:{}", output.display()));

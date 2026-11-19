@@ -1455,6 +1455,18 @@
                   "null"
                 ]
               },
+              "subtitles": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Subtitles"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A subtitle file to go out with the picture. Left out, none."
+              },
               "title": {
                 "default": null,
                 "description": "A title to write into the file, where players and asset managers show it.",
@@ -1490,6 +1502,25 @@
               }
             ],
             "description": "Something named in text: an id, a name such as `V1`, a timecode, or a frame.\n\nA frame may be written either way. A caller that has just read `start: 100` out of a\ntimeline will send `100`, not `\"100\"`, and refusing that would be a trap of our own\nmaking: the grammar says a frame number is a way of naming a time, so both forms are\nthe same way."
+          },
+          "Subtitles": {
+            "additionalProperties": false,
+            "description": "A subtitle file and what to do with it.",
+            "properties": {
+              "burn": {
+                "default": false,
+                "description": "True draws the words into the picture, where every player shows them and\nnobody can turn them off. False, or left out, carries them as a track of their\nown that a player can show or hide; an .ass file's styling is lost that way.",
+                "type": "boolean"
+              },
+              "path": {
+                "description": "Absolute path to an .srt, .vtt or .ass file, timed against the timeline: a\nline at 00:00:10 shows ten seconds into the sequence.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
           },
           "VideoCodec": {
             "oneOf": [
@@ -3278,5 +3309,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.6.0"
+  "version": "2.7.0"
 }

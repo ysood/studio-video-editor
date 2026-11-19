@@ -46,7 +46,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
 | Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
 | Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour and a plate behind; one font | `clip.set_effect` (`text`) |
-| Subtitle files burned in or muxed (`subtitles`, `mov_text`) | No | |
+| Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
 | Masks: rectangle or ellipse, feathered, inverted (`geq` on the alpha) | Yes. Drawn bezier masks: No | `clip.set_effect` (`mask`) |
 | Keyframed parameters | No: one value per clip | |

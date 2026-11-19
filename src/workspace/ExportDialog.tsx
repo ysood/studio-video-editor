@@ -5,7 +5,7 @@ import type { Quality } from "../bindings/Quality";
 import type { VideoCodec } from "../bindings/VideoCodec";
 import { ipc } from "../ipc";
 import { useEditor } from "../store";
-import { Actions, Button, Dialog, Field, NumberInput, RadioGroup, Select, Switch, type RadioOption, type SelectOption } from "../ui";
+import { Actions, Button, Dialog, Field, NumberInput, RadioGroup, Select, Switch, Value, type RadioOption, type SelectOption } from "../ui";
 import "./export-dialog.css";
 import { useActiveSequence } from "../store";
 
@@ -46,6 +46,17 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
   const [codec, setCodec] = useState<VideoCodec>("h264");
   const [quality, setQuality] = useState<Quality | "bitrate">("high");
   const [mbps, setMbps] = useState(DEFAULT_MBPS);
+  const [subtitles, setSubtitles] = useState<string | null>(null);
+  const [burn, setBurn] = useState(false);
+  const chooseSubtitles = async () => {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      title: "Choose a subtitle file",
+      filters: [{ name: "Subtitles", extensions: ["srt", "vtt", "ass"] }],
+    });
+    if (typeof path === "string") setSubtitles(path);
+  };
   const [encoder, setEncoder] = useState<Encoder>("software");
   const job = useEditor((s) => s.job);
   const sequence = useActiveSequence();
@@ -73,6 +84,7 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
           videoKbps: format.lossy && quality === "bitrate" ? Math.round(mbps * 1000) : null,
           audioKbps: null,
           keyframeInterval: null,
+          subtitles: subtitles ? { path: subtitles, burn } : null,
           // ProRes has no quality to choose and is always made in software; what the
           // switches were left at for another format does not apply to it.
           encoder: format.lossy ? encoder : "software",
@@ -134,6 +146,30 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
                 />
               </Field>
             </>
+          )}
+          <Field label="Subtitles">
+            <div className="export-file">
+              <Value truncate="start" title={subtitles ?? undefined}>
+                {subtitles ?? "None"}
+              </Value>
+              {subtitles && (
+                <Button size="small" onClick={() => setSubtitles(null)}>
+                  Remove
+                </Button>
+              )}
+              <Button size="small" onClick={() => void chooseSubtitles()}>
+                Choose
+              </Button>
+            </div>
+          </Field>
+          {subtitles && (
+            <Field label="Burn into picture">
+              <Switch
+                checked={burn}
+                ariaLabel="Draw the subtitles into the picture, rather than carrying them as a track a player can hide"
+                onChange={setBurn}
+              />
+            </Field>
           )}
         </div>
       )}

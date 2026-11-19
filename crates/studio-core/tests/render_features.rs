@@ -2039,3 +2039,74 @@ fn a_blended_clip_changes_only_what_it_covers_and_only_while_it_plays() {
     assert!(r < 45, "darkened where the clip is: {r}");
     assert!(is_red(rgb_at(&out, 1.5, 20, 20)), "untouched outside it");
 }
+
+// ---- subtitles ----
+
+fn subtitle_file(dir: &Path) -> PathBuf {
+    // A folder and a name with everything in them a filter graph gives a meaning to.
+    let folder = dir.join("it's [sub], dir");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("lines: one; two.srt");
+    std::fs::write(
+        &path,
+        "1\n00:00:00,000 --> 00:00:01,000\nFIRST\n\n2\n00:00:02,000 --> 00:00:03,000\nSECOND\n",
+    )
+    .unwrap();
+    path
+}
+
+fn subtitled(burn: bool, range: Option<FrameRange>, dir: &Path, name: &str) -> PathBuf {
+    let black = colour(dir, "black.mp4", "black", 4);
+    let mut s = scene();
+    let media = s.import(&black);
+    s.picture(media, s.v1, 0, 96);
+    let settings = RenderSettings {
+        range,
+        subtitles: Some(studio_core::export::render::Subtitles {
+            path: subtitle_file(dir).to_str().unwrap().to_string(),
+            burn,
+        }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let out = dir.join(name);
+    s.render(&settings, &out);
+    out
+}
+
+/// How many pixels of the frame at `seconds` are lit, which on black is the lettering.
+fn lit(path: &Path, seconds: f64) -> usize {
+    frame_bytes(path, seconds, "format=gray", "gray")
+        .iter()
+        .filter(|&&p| p > 120)
+        .count()
+}
+
+#[test]
+fn burnt_in_subtitles_are_in_the_picture_when_their_lines_are_due() {
+    require_ffmpeg!();
+    if !run("ffmpeg", &["-hide_banner", "-filters"]).contains(" subtitles ") {
+        eprintln!("skipping: this ffmpeg has no libass");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out = subtitled(true, None, dir.path(), "burnt.mp4");
+    assert!(lit(&out, 0.5) > 20, "the first line is showing");
+    assert_eq!(lit(&out, 1.5), 0, "nothing between the two lines");
+    assert!(lit(&out, 2.5) > 20, "the second line is showing");
+
+    // A range from two seconds in opens on the second line, not on the first.
+    let range = Some(FrameRange { start: 48, end: 96 });
+    let out = subtitled(true, range, dir.path(), "ranged.mp4");
+    assert!(lit(&out, 0.5) > 20, "the line due two seconds in");
+    assert_eq!(lit(&out, 1.5), 0, "and nothing after it");
+}
+
+#[test]
+fn soft_subtitles_are_a_stream_of_their_own_and_leave_the_picture_alone() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let out = subtitled(false, None, dir.path(), "soft.mp4");
+    let json = probe_json(&out);
+    assert_eq!(stream_of(&json, "subtitle")["codec_name"], "mov_text");
+    assert_eq!(lit(&out, 0.5), 0, "nothing is drawn into the picture");
+}

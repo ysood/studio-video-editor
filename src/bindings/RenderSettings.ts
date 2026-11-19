@@ -2,6 +2,7 @@
 import type { Encoder } from "./Encoder";
 import type { FrameRange } from "./FrameRange";
 import type { Quality } from "./Quality";
+import type { Subtitles } from "./Subtitles";
 import type { VideoCodec } from "./VideoCodec";
 
 export type RenderSettings = { 
@@ -47,4 +48,8 @@ audioKbps: number | null,
  * seconds; 1 makes every frame one. H.264 and H.265 only. Left out, the encoder
  * chooses.
  */
-keyframeInterval: number | null, };
+keyframeInterval: number | null, 
+/**
+ * A subtitle file to go out with the picture. Left out, none.
+ */
+subtitles: Subtitles | null, };

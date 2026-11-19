@@ -268,6 +268,18 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 Some(args.settings.codec.extension()),
                 args.overwrite,
             )?;
+            if let Some(subtitles) = &args.settings.subtitles {
+                // Found out now, while there is somebody to tell, rather than by the
+                // render failing a moment after it was said to have started.
+                if !ctx.host.exists(Path::new(&subtitles.path)) {
+                    return Err(ToolError::new(
+                        ToolErrorCode::NotFound,
+                        format!("there is no subtitle file at {}", subtitles.path),
+                        revision,
+                    )
+                    .with_remedy("give the absolute path of an .srt, .vtt or .ass file"));
+                }
+            }
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;
             let plan = render::plan(session.project(), sequence, &args.settings, &output)
