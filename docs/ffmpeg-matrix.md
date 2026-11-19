@@ -44,7 +44,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
 | Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
-| Cross dissolve between adjacent clips (`xfade`, `acrossfade`) | No: overlap two tracks and fade | |
+| Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
 | Titles and subtitles (`drawtext`, `subtitles`) | No | |
 | Blend modes (`blend`), masks | No | |
 | Keyframed parameters | No: one value per clip | |
@@ -71,5 +71,5 @@ frame exactly as the render draws it (ADR-0007).
 | Free bitrate / GOP control | No: presets only | |
 | Stream copy / smart render | No | |
 
-Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
+A dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`). Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
 in FCP7 XML as Audio Levels. Fades and effects travel only as `metadata.studio`.

@@ -62,7 +62,11 @@ export function ClipVideoBody() {
           must not carry over from the last one, where it might have been the other way. */}
       <TransformSection key={chosen.clip.id} {...chosen} />
       <CompositeSection {...chosen} />
-      <FadeSection {...chosen} rate={sequence.format.frameRate} />
+      <FadeSection
+        {...chosen}
+        rate={sequence.format.frameRate}
+        follows={video[0]!.track.clips.some((c) => c.start + c.duration === chosen.clip.start)}
+      />
       <SpeedSection {...chosen} />
       <ColorSection {...chosen} />
       <DetailSection {...chosen} />

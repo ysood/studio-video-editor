@@ -152,6 +152,11 @@ export function setFade(clipIds: string[], patch: { fadeIn?: number; fadeOut?: n
   return { type: "SetClipsFade", clipIds, fadeIn: patch.fadeIn ?? null, fadeOut: patch.fadeOut ?? null };
 }
 
+/** A dissolve into these clips from the clip before each. Zero frames puts the cut back. */
+export function setDissolve(clipIds: string[], frames: number): EditCommand {
+  return { type: "SetClipsDissolve", clipIds, frames };
+}
+
 export function setGain(clipIds: string[], gain: number): EditCommand {
   return { type: "SetClipsGain", clipIds, gain };
 }

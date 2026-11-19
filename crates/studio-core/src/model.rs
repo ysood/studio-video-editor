@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -343,6 +343,12 @@ pub struct Clip {
     /// transparent, the sound from silence. Zero is a cut.
     #[ts(type = "number")]
     pub fade_in: Frame,
+    /// Whether the fade in is a dissolve from the clip before it on the same track,
+    /// rather than a fade up from nothing. The clip before keeps playing underneath
+    /// for as long as the fade in lasts, from media past its own end, so the two are
+    /// mixed across the cut. Only ever true on a clip that begins exactly where another
+    /// ends and has a fade in.
+    pub dissolve_in: bool,
     /// Frames over which it goes down to nothing at its tail.
     #[ts(type = "number")]
     pub fade_out: Frame,
@@ -406,6 +412,7 @@ impl Clip {
             transform: Transform::IDENTITY,
             speed: MILLI,
             fade_in: 0,
+            dissolve_in: false,
             fade_out: 0,
             gain: 0,
             effects: Vec::new(),

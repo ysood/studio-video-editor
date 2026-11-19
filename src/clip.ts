@@ -16,10 +16,11 @@ import { MILLI, units } from "./transform";
 export const PLAIN = {
   speed: MILLI,
   fadeIn: 0,
+  dissolveIn: false,
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
-} satisfies Pick<Clip, "speed" | "fadeIn" | "fadeOut" | "gain" | "effects">;
+} satisfies Pick<Clip, "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;

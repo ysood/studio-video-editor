@@ -205,7 +205,15 @@ fadeIn: number | null,
 /**
  * Frames the fade out lasts. Zero is a cut.
  */
-fadeOut: number | null, } | { "type": "SetClipsGain", 
+fadeOut: number | null, } | { "type": "SetClipsDissolve", 
+/**
+ * The clips to dissolve into: the later clip of each pair.
+ */
+clipIds: Array<ClipId>, 
+/**
+ * How many frames the dissolve lasts. Zero removes it.
+ */
+frames: number, } | { "type": "SetClipsGain", 
 /**
  * The clips to change. They have to be on audio tracks.
  */

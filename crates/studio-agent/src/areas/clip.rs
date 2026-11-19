@@ -66,6 +66,15 @@ pub(crate) const SPECS: &[Spec] = &[
         names: &[("clipIds", Names::Clips)],
     },
     Spec {
+        variant: "SetClipsDissolve",
+        name: "clip.set_dissolve",
+        area: Area::Clip,
+        title: "Dissolve into a clip from the one before",
+        annotations: Annotations::SETS,
+        default: true,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
         variant: "SetClipsGain",
         name: "clip.set_gain",
         area: Area::Clip,

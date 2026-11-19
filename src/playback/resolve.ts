@@ -27,21 +27,39 @@ export interface ActiveClip {
   volume: number;
 }
 
-function active(project: Project, rate: Rational, track: Track, frame: number): ActiveClip | null {
-  if (!track.enabled) return null;
-  const clip = track.clips.find((c) => c.enabled && frame >= c.start && frame < c.start + c.duration);
-  if (!clip) return null;
-  const media = project.media.find((m) => m.id === clip.source.mediaId);
-  if (!media) return null;
-  return {
-    clip,
-    track,
-    media,
-    sourceSeconds: framesToSeconds(sourceFrameAt(clip, frame - clip.start), rate),
-    rate: units(clip.speed),
-    level: fadeLevel(clip, frame),
-    volume: gainFactor(clip.gain),
+/**
+ * What one track plays at a frame: usually one clip, and two while one is dissolving
+ * in, when the clip before it is held on underneath from media past its own end. That
+ * is the rule `held_for` applies in the render, and the held clip comes first here for
+ * the reason it is drawn first there: it is the one underneath.
+ */
+function active(project: Project, rate: Rational, track: Track, frame: number): ActiveClip[] {
+  if (!track.enabled) return [];
+  const playing = track.clips.filter((c) => c.enabled);
+  const clip = playing.find((c) => frame >= c.start && frame < c.start + c.duration);
+  if (!clip) return [];
+  const of = (c: Clip, level: number): ActiveClip | null => {
+    const media = project.media.find((m) => m.id === c.source.mediaId);
+    if (!media) return null;
+    return {
+      clip: c,
+      track,
+      media,
+      sourceSeconds: framesToSeconds(sourceFrameAt(c, frame - c.start), rate),
+      rate: units(c.speed),
+      level,
+      volume: gainFactor(c.gain),
+    };
   };
+  const out: (ActiveClip | null)[] = [];
+  if (clip.dissolveIn && frame < clip.start + clip.fadeIn) {
+    const before = playing.find((c) => c.start + c.duration === clip.start);
+    // The picture underneath is whole, since the one above covers it as it comes up.
+    // The sound goes down as the other comes up, or the two would simply be added.
+    if (before) out.push(of(before, track.kind === "audio" ? 1 - fadeLevel(clip, frame) : 1));
+  }
+  out.push(of(clip, fadeLevel(clip, frame)));
+  return out.filter((a): a is ActiveClip => a !== null);
 }
 
 /**
@@ -53,8 +71,7 @@ export function videoStackAt(project: Project, sequence: Sequence, frame: number
   const rate = sequence.format.frameRate;
   return sequence.tracks
     .filter((t) => t.kind === "video")
-    .map((t) => active(project, rate, t, frame))
-    .filter((a): a is ActiveClip => a !== null);
+    .flatMap((t) => active(project, rate, t, frame));
 }
 
 /** The frontmost video clip under the playhead, or null when nothing is there. */
@@ -67,8 +84,7 @@ export function audioAt(project: Project, sequence: Sequence, frame: number): Ac
   const rate = sequence.format.frameRate;
   return sequence.tracks
     .filter((t) => t.kind === "audio")
-    .map((t) => active(project, rate, t, frame))
-    .filter((a): a is ActiveClip => a !== null);
+    .flatMap((t) => active(project, rate, t, frame));
 }
 
 export function sequenceEnd(sequence: Sequence): number {

@@ -115,3 +115,29 @@ describe("sequenceEnd", () => {
     expect(sequenceEnd(project([]).sequences[0]!)).toBe(0);
   });
 });
+
+describe("a dissolve", () => {
+  const cut = (dissolveIn: boolean): Project =>
+    project([track("v1", "video", [clip("a", 0, 48), { ...clip("b", 48, 48), fadeIn: 24, dissolveIn }])]);
+
+  it("holds the clip before on underneath while the next comes up", () => {
+    const p = cut(true);
+    const stack = videoStackAt(p, p.sequences[0]!, 60);
+    expect(stack.map((a) => a.clip.id)).toEqual(["a", "b"]);
+    // The held clip is reading media past its own end, and is whole; the one coming
+    // up is half way.
+    expect(stack[0]!.sourceSeconds).toBeCloseTo(60 / 24);
+    expect(stack[0]!.level).toBe(1);
+    expect(stack[1]!.level).toBe(0.5);
+  });
+
+  it("is over once the fade is", () => {
+    const p = cut(true);
+    expect(videoStackAt(p, p.sequences[0]!, 72).map((a) => a.clip.id)).toEqual(["b"]);
+  });
+
+  it("is a plain fade when the clip is not marked as dissolving", () => {
+    const p = cut(false);
+    expect(videoStackAt(p, p.sequences[0]!, 60).map((a) => a.clip.id)).toEqual(["b"]);
+  });
+});

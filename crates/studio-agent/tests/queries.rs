@@ -59,7 +59,7 @@ fn the_default_surface_is_short() {
     // rise it should be because someone decided to, not because tools accumulated.
     let offered = surface(&Policy::new(Surface::External));
     assert!(
-        offered.len() <= 21,
+        offered.len() <= 22,
         "the default surface has grown to {}: {:?}",
         offered.len(),
         offered.iter().map(|t| &t.name).collect::<Vec<_>>()

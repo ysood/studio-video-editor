@@ -211,17 +211,24 @@ struct Piece<'a> {
     length: Frame,
     /// Frames from the start of the output at which it begins.
     at: Frame,
+    /// Frames at the end of the stretch that are past the clip's own end: the clip
+    /// held on underneath the next one while that one dissolves in. Counted in
+    /// `length`.
+    held: Frame,
 }
 
 impl<'a> Piece<'a> {
-    fn of(clip: &'a Clip, window: Window) -> Option<Self> {
+    /// `hold` is how far past its own end the clip keeps playing, for the clip after
+    /// it to dissolve in over.
+    fn of(clip: &'a Clip, window: Window, hold: Frame) -> Option<Self> {
         let begin = clip.start.max(window.start);
-        let end = clip.end().min(window.end);
+        let end = (clip.end() + hold).min(window.end);
         (end > begin).then(|| Self {
             clip,
             into: begin - clip.start,
             length: end - begin,
             at: begin - window.start,
+            held: (end - clip.end().max(begin)).max(0),
         })
     }
 
@@ -241,8 +248,25 @@ impl<'a> Piece<'a> {
     /// [`Piece::clock`] says how far into the clip the first frame of the stretch is.
     /// Timing the fade against the stretch instead would start it again from nothing at
     /// the first frame, which for a still is the whole picture.
-    fn fades(&self) -> Fades {
+    fn fades(&self, sound: bool) -> Fades {
         let clip = self.clip;
+        if self.held > 0 {
+            // Dissolving out, under the clip that is dissolving in. The picture needs
+            // nothing done to it: the next clip comes up over it and covers it. The
+            // sound does, or the two would simply be added together, so it goes down
+            // over the stretch it is held for while the next comes up. That takes the
+            // place of the clip's own fade out, which was a fade to nothing at a point
+            // where there is now something to go to.
+            return Fades {
+                fade_in: if self.into < clip.fade_in {
+                    clip.fade_in
+                } else {
+                    0
+                },
+                fade_out: if sound { self.held } else { 0 },
+                fade_out_from: self.into + self.length - self.held,
+            };
+        }
         let fade_out_from = clip.duration - clip.fade_out;
         Fades {
             fade_in: if self.into < clip.fade_in {
@@ -303,6 +327,27 @@ fn window_of(sequence: &Sequence, range: Option<FrameRange>) -> Result<Window, R
     })
 }
 
+/// How far past its own end a clip keeps playing, for the clip after it to dissolve in
+/// over: the length of that clip's dissolve, or as much media as this one has left.
+///
+/// Drawn in track order, the earlier clip is under the later one, and the later one
+/// fades in on its alpha. So holding the earlier clip on for those frames is all a
+/// cross dissolve of the picture takes: no filter of its own, and nothing in the
+/// document overlaps.
+fn held_for(project: &Project, rate: Rational, clip: &Clip, next: Option<&Clip>) -> Frame {
+    let Some(next) = next.filter(|n| n.dissolve_in && n.start == clip.end()) else {
+        return 0;
+    };
+    let left = project
+        .media(clip.source.media_id())
+        .and_then(|media| media.frames_at(rate))
+        // A still has no end to run out at.
+        .map_or(Frame::MAX, |total| {
+            crate::model::timeline_frames((total - clip.source_end()).max(0), clip.speed)
+        });
+    next.fade_in.min(left).max(0)
+}
+
 /// The inputs and the filter graph for the window, without an encoder.
 struct Graph {
     inputs: Vec<String>,
@@ -343,8 +388,10 @@ fn build(
         if track.kind == TrackKind::Audio && !with_audio {
             continue;
         }
-        for clip in track.clips.iter().filter(|c| c.enabled) {
-            let Some(piece) = Piece::of(clip, window) else {
+        let playing: Vec<&Clip> = track.clips.iter().filter(|c| c.enabled).collect();
+        for (index, clip) in playing.iter().copied().enumerate() {
+            let hold = held_for(project, rate, clip, playing.get(index + 1).copied());
+            let Some(piece) = Piece::of(clip, window, hold) else {
                 continue;
             };
             let media = project
@@ -543,7 +590,7 @@ fn video_chain(
     }
     // On the alpha channel, so a fade reveals what is under the clip rather than
     // passing through black on the way.
-    let fades = piece.fades();
+    let fades = piece.fades(false);
     if let Some(clock) = piece.clock(&fades, rate) {
         chain.push(format!("setpts={clock}"));
     }
@@ -612,7 +659,7 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
             | Effect::ChromaKey { .. } => {}
         }
     }
-    let fades = piece.fades();
+    let fades = piece.fades(true);
     let clock = piece.clock(&fades, rate);
     if let Some(clock) = &clock {
         chain.push(format!("asetpts={clock}"));

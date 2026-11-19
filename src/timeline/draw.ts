@@ -255,6 +255,19 @@ function drawFades(
     ctx.lineTo(x0, bottom);
     ctx.closePath();
     ctx.fill();
+    if (clip.dissolveIn) {
+      // A dissolve is a fade in from the clip before, so it is the same corner with
+      // its other diagonal drawn too: the two shots crossing, which is the mark every
+      // editor uses for it.
+      ctx.globalAlpha = baseAlpha;
+      ctx.strokeStyle = tone;
+      ctx.lineWidth = scene.theme.border.width;
+      ctx.beginPath();
+      ctx.moveTo(x0, top);
+      ctx.lineTo(x0 + reach, bottom);
+      ctx.stroke();
+      ctx.globalAlpha = baseAlpha * m.alpha.fade;
+    }
   }
   if (clip.fadeOut > 0) {
     const reach = Math.min(w, clip.fadeOut * scene.view.zoom);

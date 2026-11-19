@@ -34,6 +34,10 @@ exact.
   at the same level everywhere. The one stated gap is a boost: AVFoundation documents
   volume only up to one, and a browser element cannot exceed its file, so a clip turned
   up past its recorded level is certain only in the render.
+- **A dissolve is in the render and the browser preview**, which both hold the earlier
+  clip on underneath. The native preview shows it as a fade in: a composition track
+  cannot hold two clips at once, and giving every dissolve a lane of its own is a
+  change to how the preview is built rather than an addition to it.
 - **Picture effects are in the render, approximated in the browser preview, and absent
   from the native preview.** `previewFilter` in `src/clip.ts` maps colour and blur to
   CSS and is named as an approximation. The native preview draws the clip without them.

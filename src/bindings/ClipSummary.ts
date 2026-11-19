@@ -46,6 +46,10 @@ speed: number,
  */
 fadeIn: number, fadeOut: number, 
 /**
+ * Whether the fade in is a dissolve from the clip before it.
+ */
+dissolveIn: boolean, 
+/**
  * Thousandths of a decibel from the level it was recorded at.
  */
 gain: number, 

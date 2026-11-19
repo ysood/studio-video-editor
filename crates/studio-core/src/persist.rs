@@ -68,6 +68,13 @@ fn migrate(value: &mut Value, from: u32) {
         if version == 3 {
             migrate_v3_to_v4(value);
         }
+        if version == 4 {
+            for_each_clip(value, |clip| {
+                // v5 lets a fade in be a dissolve from the clip before. Every fade
+                // made before that was a fade up from nothing.
+                clip.entry("dissolveIn").or_insert(Value::Bool(false));
+            });
+        }
         version += 1;
     }
     value["schemaVersion"] = Value::from(SCHEMA_VERSION);

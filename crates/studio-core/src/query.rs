@@ -96,6 +96,8 @@ pub struct ClipSummary {
     pub fade_in: Frame,
     #[ts(type = "number")]
     pub fade_out: Frame,
+    /// Whether the fade in is a dissolve from the clip before it.
+    pub dissolve_in: bool,
     /// Thousandths of a decibel from the level it was recorded at.
     pub gain: Milli,
     /// The effects on the clip and what each is set to, in the order they apply.
@@ -198,6 +200,7 @@ pub fn clip_summary(
         speed: clip.speed,
         fade_in: clip.fade_in,
         fade_out: clip.fade_out,
+        dissolve_in: clip.dissolve_in,
         gain: clip.gain,
         effects: clip.effects.clone(),
     }

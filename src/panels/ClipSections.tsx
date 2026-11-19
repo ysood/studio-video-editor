@@ -5,10 +5,10 @@
 import type { Clip } from "../bindings/Clip";
 import type { Rational } from "../bindings/Rational";
 import { SPEED_RANGE } from "../clip";
-import { setFade, setSpeed } from "../edits";
+import { setDissolve, setFade, setSpeed } from "../edits";
 import { useEditor } from "../store";
 import { MILLI, milli, units } from "../transform";
-import { IconButton, Note, Param, Section } from "../ui";
+import { Field, IconButton, Note, Param, Section, Switch } from "../ui";
 
 /** What every section here is told: which clips, and whether they may be changed. */
 export interface Selected {
@@ -57,8 +57,13 @@ export function SpeedSection({ clip, ids, locked }: Selected) {
   );
 }
 
-export function FadeSection({ clip, ids, locked, rate }: Selected & { rate: Rational }) {
+export function FadeSection({ clip, ids, locked, rate, follows }: Selected & {
+  rate: Rational;
+  /** Whether a clip on the same track ends exactly where this one begins. */
+  follows: boolean;
+}) {
   const edit = useEditor((s) => s.edit);
+  const second = Math.max(1, Math.round(rate.num / rate.den));
   // A fade longer than two seconds is rare, and a slider the length of the clip would
   // put every useful value in its first few pixels.
   const reach = Math.max(1, Math.min(clip.duration, Math.round((2 * rate.num) / rate.den)));
@@ -84,6 +89,19 @@ export function FadeSection({ clip, ids, locked, rate }: Selected & { rate: Rati
         disabled={locked}
         onCommit={(fadeIn) => void edit(setFade(ids, { fadeIn }))}
       />
+      {/* Offered only where it can be had: on a clip that begins where another ends. */}
+      {(clip.dissolveIn || follows) && (
+        <Field label="Dissolve">
+          <Switch
+            checked={clip.dissolveIn}
+            disabled={locked}
+            ariaLabel="Dissolve in from the clip before"
+            onChange={(on) =>
+              void edit(on ? setDissolve(ids, clip.fadeIn > 0 ? clip.fadeIn : second) : setFade(ids, { fadeIn: 0 }))
+            }
+          />
+        </Field>
+      )}
       <Param
         label="Fade out"
         value={clip.fadeOut}

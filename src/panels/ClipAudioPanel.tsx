@@ -42,7 +42,11 @@ export function ClipAudioBody() {
   return (
     <>
       <LevelSection {...chosen} />
-      <FadeSection {...chosen} rate={sequence.format.frameRate} />
+      <FadeSection
+        {...chosen}
+        rate={sequence.format.frameRate}
+        follows={audio[0]!.track.clips.some((c) => c.start + c.duration === chosen.clip.start)}
+      />
       <SpeedSection {...chosen} />
       <LoudnessSection {...chosen} />
       {audio.length > 1 && <Note>{audio.length} clips selected. Changes apply to all of them.</Note>}

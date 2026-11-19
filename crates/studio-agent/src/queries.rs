@@ -110,6 +110,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
         ("speed", json!(1000)),
         ("fadeIn", json!(0)),
         ("fadeOut", json!(0)),
+        ("dissolveIn", json!(false)),
         ("gain", json!(0)),
         ("effects", json!([])),
         ("hasTransform", json!(false)),

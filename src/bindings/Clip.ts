@@ -36,6 +36,14 @@ speed: number,
  */
 fadeIn: number, 
 /**
+ * Whether the fade in is a dissolve from the clip before it on the same track,
+ * rather than a fade up from nothing. The clip before keeps playing underneath
+ * for as long as the fade in lasts, from media past its own end, so the two are
+ * mixed across the cut. Only ever true on a clip that begins exactly where another
+ * ends and has a fade in.
+ */
+dissolveIn: boolean, 
+/**
  * Frames over which it goes down to nothing at its tail.
  */
 fadeOut: number, 

@@ -186,7 +186,7 @@ copies used media next to both files plus a provenance manifest.
   reported frame skips one between updates. Raise `OBSERVE_HZ` if that shows.
 - Still images are skipped by the macOS preview; only clips with a decodable video or
   audio track reach the composition.
-- No ripple edits, cross dissolves between adjacent clips, markers or keyframes: speed,
+- No ripple edits, markers or keyframes: speed,
   fades, level and effects each hold one value for the whole clip.
 - Picture effects are defined by the render. The browser preview approximates colour and
   blur and the native preview shows none of them (ADR-0007); `export.still` shows a frame

@@ -233,7 +233,9 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         if old.speed != clip.speed {
             changes.push(Change::Retimed);
         }
-        if (old.fade_in, old.fade_out) != (clip.fade_in, clip.fade_out) {
+        if (old.fade_in, old.fade_out, old.dissolve_in)
+            != (clip.fade_in, clip.fade_out, clip.dissolve_in)
+        {
             changes.push(Change::Faded);
         }
         if old.gain != clip.gain {

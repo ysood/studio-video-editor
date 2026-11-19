@@ -264,6 +264,21 @@ pub enum EditCommand {
         #[ts(type = "number | null")]
         fade_out: Option<Frame>,
     },
+    /// Dissolves into clips from the clip before each one on its track: over the given
+    /// number of frames the earlier clip keeps playing underneath, from media past its
+    /// own end, while the later one comes up over it, so picture and sound are mixed
+    /// across the cut instead of cutting. Each clip has to begin exactly where another
+    /// ends. Zero frames puts the cut back. Reaches the whole link group. The dissolve
+    /// is as long as asked only if the earlier clip has that much media left after its
+    /// end; with less, the earlier clip runs out part way through and the rest of the
+    /// dissolve is over whatever is under it.
+    SetClipsDissolve {
+        /// The clips to dissolve into: the later clip of each pair.
+        clip_ids: Vec<ClipId>,
+        /// How many frames the dissolve lasts. Zero removes it.
+        #[ts(type = "number")]
+        frames: Frame,
+    },
     /// Makes the sound of clips louder or quieter. The clips have to be on audio
     /// tracks. Does not reach the link group: the level belongs to the sound.
     SetClipsGain {
@@ -325,6 +340,7 @@ impl EditCommand {
             EditCommand::SetClipsTransform { .. } => "SetClipsTransform",
             EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
             EditCommand::SetClipsFade { .. } => "SetClipsFade",
+            EditCommand::SetClipsDissolve { .. } => "SetClipsDissolve",
             EditCommand::SetClipsGain { .. } => "SetClipsGain",
             EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
             EditCommand::RemoveClipsEffect { .. } => "RemoveClipsEffect",
@@ -355,6 +371,7 @@ impl EditCommand {
             EditCommand::SetClipsTransform { .. } => "Change transform",
             EditCommand::SetClipsSpeed { .. } => "Change speed",
             EditCommand::SetClipsFade { .. } => "Change fade",
+            EditCommand::SetClipsDissolve { .. } => "Change dissolve",
             EditCommand::SetClipsGain { .. } => "Change level",
             EditCommand::SetClipsEffect { .. } => "Change effect",
             EditCommand::RemoveClipsEffect { .. } => "Remove effect",
@@ -600,6 +617,28 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 if let Some(frames) = fade_out {
                     c.fade_out = *frames;
                 }
+            });
+        }
+        EditCommand::SetClipsDissolve { clip_ids, frames } => {
+            let ids = expand_groups(p, clip_ids)?;
+            ensure_clips_unlocked(p, &ids)?;
+            if *frames < 0 {
+                return Err(invalid("a dissolve cannot be shorter than nothing"));
+            }
+            if *frames > 0 {
+                for id in &ids {
+                    let (track, clip) = p.find_clip(*id).expect("expanded ids exist");
+                    if !track.clips.iter().any(|c| c.end() == clip.start) {
+                        return Err(invalid(
+                            "there is no clip ending where this one begins to dissolve from; \
+                             move the two together first",
+                        ));
+                    }
+                }
+            }
+            for_each_clip_mut(p, &ids, |c| {
+                c.fade_in = *frames;
+                c.dissolve_in = *frames > 0;
             });
         }
         EditCommand::SetClipsGain { clip_ids, gain } => {
@@ -933,6 +972,7 @@ fn clear_range(
                     clip.start = end;
                     clip.duration -= cut;
                     clip.fade_in = 0;
+                    clip.dissolve_in = false;
                     kept.push(clip);
                 }
                 (true, true) => {
@@ -944,6 +984,7 @@ fn clear_range(
                     right.start = end;
                     right.duration = clip.end() - end;
                     right.fade_in = 0;
+                    right.dissolve_in = false;
                     clip.duration = start - clip.start;
                     clip.fade_out = 0;
                     kept.push(clip);
@@ -1010,9 +1051,16 @@ fn normalize_links(p: &mut Project) {
 /// the two no longer both fit: it is the one the eye meets first.
 fn normalize_fades(p: &mut Project) {
     for track in p.tracks_mut() {
+        // Where clips on this track end, for telling whether a dissolve still has a
+        // clip to come from.
+        let ends: HashSet<Frame> = track.clips.iter().map(Clip::end).collect();
         for clip in &mut track.clips {
             clip.fade_in = clip.fade_in.clamp(0, clip.duration);
             clip.fade_out = clip.fade_out.clamp(0, clip.duration - clip.fade_in);
+            // A dissolve is a fade in from the clip before. With no fade in, or with
+            // the clip before moved or deleted, it is a plain fade again, quietly:
+            // refusing the move that parted them would be the wrong thing to refuse.
+            clip.dissolve_in &= clip.fade_in > 0 && ends.contains(&clip.start);
         }
     }
 }
@@ -1257,6 +1305,7 @@ fn split_clips(p: &mut Project, clip_ids: &[ClipId], at: Frame) -> Result<Vec<Cl
         right.source = left.source.with_source_start(left.source_frame_at(cut));
         // Each half keeps the fade on the edge it kept; the cut itself is a cut.
         right.fade_in = 0;
+        right.dissolve_in = false;
         left.fade_out = 0;
         left.duration = cut;
         created.push(right.id);

@@ -261,7 +261,11 @@ fn in_range(t: Transform) -> bool {
 fn timing_ok(clip: &Clip, kind: TrackKind) -> bool {
     // Checked, because a file can claim any number: two fades that overflow when added
     // must read as too long, not wrap round to something that fits.
-    let fades_ok = clip.fade_in >= 0
+    // A dissolve is a kind of fade in, so it cannot be there without one. Whether a clip
+    // still ends where this one begins is kept true by the edits, not checked here.
+    let dissolve_ok = !clip.dissolve_in || clip.fade_in > 0;
+    let fades_ok = dissolve_ok
+        && clip.fade_in >= 0
         && clip.fade_out >= 0
         && clip
             .fade_in

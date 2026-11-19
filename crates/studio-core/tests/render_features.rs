@@ -1402,3 +1402,103 @@ fn a_slowed_clip_does_not_run_on_past_its_own_end() {
         "the slowed clip ran on into the gap after it"
     );
 }
+
+/// Two shots from one file of red then blue, cut together and dissolved across the cut.
+fn dissolved(dir: &Path, frames: Frame) -> (Editor, PathBuf) {
+    let red = colour(dir, "red.mp4", "red", 4);
+    let blue = colour(dir, "blue.mp4", "blue", 4);
+    let format = SequenceFormat {
+        width: 320,
+        height: 180,
+        ..SequenceFormat::default()
+    };
+    let mut editor = Editor::new(Project::new("Dissolve", format));
+    let (red, blue) = (probe(&red), probe(&blue));
+    let (red_id, blue_id) = (red.id, blue.id);
+    editor
+        .apply(&EditCommand::ImportMedia {
+            assets: vec![red, blue],
+        })
+        .unwrap();
+    let sequence_id = editor.project().first_sequence().id;
+    let v1 = editor.project().first_sequence().tracks[0].id;
+    // Each shot uses the first two seconds of four, so the red one has media left
+    // after its end to be held on.
+    for (media_id, start) in [(red_id, 0), (blue_id, 48)] {
+        editor
+            .apply(&EditCommand::InsertMedia {
+                sequence_id,
+                media_id,
+                start,
+                source_start: 0,
+                duration: Some(48),
+                video_track: TrackChoice::Track(v1),
+                audio_track: TrackChoice::Skip,
+            })
+            .unwrap();
+    }
+    let incoming = editor.project().first_sequence().tracks[0].clips[1].id;
+    editor
+        .apply(&EditCommand::SetClipsDissolve {
+            clip_ids: vec![incoming],
+            frames,
+        })
+        .unwrap();
+    let output = dir.join("out.mp4");
+    let render = plan(
+        editor.project(),
+        editor.project().first_sequence(),
+        &RenderSettings::new(VideoCodec::H264),
+        &output,
+    )
+    .unwrap();
+    let args: Vec<&str> = render.args.iter().map(String::as_str).collect();
+    run("ffmpeg", &args);
+    (editor, output)
+}
+
+#[test]
+fn a_dissolve_mixes_the_two_shots_across_the_cut_rather_than_fading_through_black() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_, output) = dissolved(dir.path(), 24);
+    let at = |frame: f64| rgb_at(&output, frame / 24.0, 160, 90);
+
+    // Before the cut, the first shot alone.
+    let [r, _, b] = at(40.5);
+    assert!(r > 180 && b < 60, "still red before the cut: {r} {b}");
+    // Half way through the dissolve, both at once. A fade through black would have
+    // almost nothing of either here; a cut would have none of the red.
+    let [r, _, b] = at(60.5);
+    assert!(
+        r > 70 && b > 70,
+        "a mix of red and blue mid dissolve: {r} {b}"
+    );
+    // After it, the second shot alone.
+    let [r, _, b] = at(80.5);
+    assert!(r < 60 && b > 180, "blue once the dissolve is done: {r} {b}");
+}
+
+#[test]
+fn moving_the_clips_apart_turns_a_dissolve_back_into_a_fade() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, _) = dissolved(dir.path(), 24);
+    let incoming = editor.project().first_sequence().tracks[0].clips[1].id;
+    editor
+        .apply(&EditCommand::MoveClip {
+            clip_id: incoming,
+            start: 96,
+            track_id: None,
+        })
+        .unwrap();
+    let clip = &editor.project().first_sequence().tracks[0].clips[1];
+    assert!(!clip.dissolve_in, "nothing ends where it begins any more");
+    assert_eq!(clip.fade_in, 24, "the fade itself is kept");
+}

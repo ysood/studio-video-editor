@@ -59,8 +59,8 @@ fn ordered_tracks(sequence: &Sequence) -> impl Iterator<Item = &Track> {
 fn track_json(project: &Project, sequence: &Sequence, track: &Track, rate: f64) -> Value {
     let children: Vec<Value> = sequence_items(track)
         .into_iter()
-        .map(|item| match item {
-            Item::Gap(duration) => json!({
+        .flat_map(|item| match item {
+            Item::Gap(duration) => vec![json!({
                 "OTIO_SCHEMA": "Gap.1",
                 "name": "",
                 "source_range": range(0, duration, rate),
@@ -68,8 +68,15 @@ fn track_json(project: &Project, sequence: &Sequence, track: &Track, rate: f64) 
                 "markers": [],
                 "enabled": true,
                 "metadata": {},
-            }),
-            Item::Clip(clip) => clip_json(project, sequence, clip, rate),
+            })],
+            Item::Clip(clip) => {
+                let mut items = Vec::new();
+                if clip.dissolve_in {
+                    items.push(dissolve_json(clip.fade_in, rate));
+                }
+                items.push(clip_json(project, sequence, clip, rate));
+                items
+            }
         })
         .collect();
     json!({
@@ -120,6 +127,22 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
     })
 }
 
+/// A dissolve into the clip that follows it in the track, as OTIO's own transition.
+///
+/// It sits between the two clips. `in_offset` is how much of it falls before the cut
+/// and `out_offset` how much after; Studio's begins at the cut, with the outgoing clip
+/// held on past its end, so all of it is after.
+fn dissolve_json(frames: Frame, rate: f64) -> Value {
+    json!({
+        "OTIO_SCHEMA": "Transition.1",
+        "name": "Dissolve",
+        "transition_type": "SMPTE_Dissolve",
+        "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": 0.0 },
+        "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": frames as f64 },
+        "metadata": {},
+    })
+}
+
 fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     let mut studio = json!({
         "clipId": clip.id,
@@ -140,6 +163,7 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if clip.fade_in != 0 || clip.fade_out != 0 {
         studio["fadeIn"] = json!(clip.fade_in);
         studio["fadeOut"] = json!(clip.fade_out);
+        studio["dissolveIn"] = json!(clip.dissolve_in);
     }
     if clip.gain != 0 {
         studio["gain"] = json!(clip.gain);

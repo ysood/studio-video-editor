@@ -114,6 +114,53 @@
         "readOnly": false
       },
       "default": true,
+      "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
+        "properties": {
+          "clipIds": {
+            "description": "The clips to dissolve into: the later clip of each pair. Clips, each named as a selector.",
+            "items": {
+              "description": "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
+              "type": [
+                "string"
+              ]
+            },
+            "type": "array"
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames": {
+            "description": "How many frames the dissolve lasts. Zero removes it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clipIds",
+          "frames"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_dissolve",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Dissolve into a clip from the one before"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": true,
       "description": "Puts an effect on clips, or changes the one of that kind they already have: a\nclip has at most one of each. Picture effects go on clips on video tracks and\nsound effects on clips on audio tracks. Numbers out of range are clamped.\nEffects are applied in a fixed order whatever order they are set in.",
       "inputSchema": {
         "$defs": {
@@ -2750,5 +2797,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.2.0"
+  "version": "2.3.0"
 }

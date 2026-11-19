@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **4**
+Current `SCHEMA_VERSION`: **5**
 
 ## Shape
 
@@ -27,7 +27,7 @@ Project
                   id, name, start, duration, enabled, link?,
                   transform { position: Offset, scale: Scale, rotation,
                               anchor: Offset, opacity }
-                  speed, fadeIn, fadeOut, gain,
+                  speed, fadeIn, dissolveIn, fadeOut, gain,
                   effects: Effect[]   (tagged by type; see "Effects")
                   source: ClipSource
                         { type: "media", mediaId, sourceStart }
@@ -85,6 +85,15 @@ opaque it is. It is the document's half of compositing; the other half is track 
   and keeps them inside the clip, the fade in winning when both no longer fit. A fade
   belongs to its edge: a split or an overwrite that cuts an edge away takes that edge's
   fade with it.
+- `dissolveIn` says the fade in is a dissolve from the clip before it on the same track
+  rather than a fade up from nothing. Nothing in the document overlaps to make one: the
+  renderer holds the earlier clip on past its own end, from its unused media, for as
+  long as the later clip's fade in lasts, underneath it. Because the later clip fades in
+  on its alpha and is drawn over the earlier one, that is a cross dissolve of the
+  picture with no filter of its own; the earlier clip's sound is taken down over the
+  same stretch. It is only ever true on a clip that has a fade in and begins exactly
+  where another ends, and `normalize_fades` turns it back into a plain fade when an
+  edit parts the two, rather than refusing the edit.
 - `gain` is thousandths of a decibel from the level as recorded. It is zero on a clip on
   a video track for the same reason an audio clip's transform is the identity.
 
@@ -115,6 +124,7 @@ may not contain the characters that would end a filter option.
 | Names are at most 256 characters | Bounded input from the UI and from project files |
 | A clip's `scale` is positive and at most 100x, `opacity` is 0 to 1x, `rotation` is within one turn, and `position` and `anchor` stay within four frame widths of centre | Values every backend can actually draw, and two documents showing the same picture hold the same numbers |
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
+| `dissolveIn` implies `fadeIn > 0` | A dissolve is a kind of fade in |
 | `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |
 | `effects` are sorted by kind with no kind twice, each in range and not neutral, and each of the kind its track takes | One canonical document per picture; a sound effect on a picture would never be applied |
 | `sourceStart + source_frames(duration, speed)` fits inside the media | No reading past the end of a file at any speed |
