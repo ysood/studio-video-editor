@@ -2,7 +2,7 @@
 // behaviour. Every color, size, alpha, dash and font here comes from the theme, so the
 // timeline restyles with the rest of the app.
 
-import { PLAIN } from "../clip";
+import { PLAIN, gainFactor } from "../clip";
 import type { Clip } from "../bindings/Clip";
 import type { ClipId } from "../bindings/ClipId";
 import type { Project } from "../bindings/Project";
@@ -290,6 +290,7 @@ function drawWaveform(
 
   const rate = scene.sequence.format.frameRate;
   const fps = rate.num / rate.den;
+  const level = gainFactor(clip.gain);
   const middle = y + m.clipBand + body / 2;
   // Only the columns on screen: a clip can be far wider than the canvas.
   const from = Math.max(0, Math.floor(x0));
@@ -303,9 +304,12 @@ function drawWaveform(
   ctx.beginPath();
   for (let x = from; x < to; x += 1) {
     const loudest = columnLevel(wave, clip.source.sourceStart, x - x0, scene.view.zoom, fps, units(clip.speed));
+    // Drawn at the level the clip plays at, not the level it was recorded at, so
+    // turning a clip down is something you can see happen. Stopped at the top of the
+    // row: a boost past full scale is clipped in the drawing as it would be in the ear.
     // A hairline through silence, so the clip reads as sound that happens to be quiet
     // rather than as a clip whose waveform failed to load.
-    const reach = Math.max((loudest / 255) * half, 0.5);
+    const reach = Math.max(Math.min(1, (loudest / 255) * level) * half, 0.5);
     ctx.rect(x, middle - reach, 1, reach * 2);
   }
   ctx.fill();

@@ -193,7 +193,6 @@ copies used media next to both files plus a provenance manifest.
   exactly.
 - A clip turned up past its recorded level is certain only in the render: AVFoundation
   documents volume up to one, and a browser element cannot exceed its file.
-- The waveform is drawn from the media as recorded, not scaled by the clip's level.
 - A flip is not a negative scale: scale stays positive because FFmpeg's `scale` filter
   needs positive dimensions. A flip will be its own effect.
 - FCP7 XML writes `in` and `out` at the sequence rate; mixed-rate footage may need conform.
