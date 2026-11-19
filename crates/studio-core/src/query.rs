@@ -18,7 +18,8 @@
 use crate::effect::Effect;
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
 use crate::model::{
-    BlendMode, Clip, MediaKind, Milli, Project, Sequence, SequenceFormat, Track, TrackKind,
+    BlendMode, Clip, Keyframe, MediaKind, Milli, Project, Sequence, SequenceFormat, Track,
+    TrackKind,
 };
 use crate::select;
 use crate::time::{timecode, Frame, Micros, Rational};
@@ -102,6 +103,9 @@ pub struct ClipSummary {
     pub dissolve_in: bool,
     /// How the picture is combined with the layers under it.
     pub blend: BlendMode,
+    /// The transform at chosen frames of the clip, when it changes over the clip.
+    /// `at` is frames from the clip's first frame.
+    pub keyframes: Vec<Keyframe>,
     /// Thousandths of a decibel from the level it was recorded at.
     pub gain: Milli,
     /// The effects on the clip and what each is set to, in the order they apply.
@@ -206,6 +210,7 @@ pub fn clip_summary(
         fade_out: clip.fade_out,
         dissolve_in: clip.dissolve_in,
         blend: clip.blend,
+        keyframes: clip.keyframes.clone(),
         gain: clip.gain,
         effects: clip.effects.clone(),
     }

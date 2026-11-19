@@ -166,7 +166,7 @@ export function ViewerPanel() {
       if (layer) {
         // Painting order comes from the stack, not from the order elements happened to
         // be created in, so a clip that starts later still sits on its own track.
-        const style = layerStyle(layer.clip.transform, format.width, format.height);
+        const style = layerStyle(layer.transform, format.width, format.height);
         element.style.zIndex = String(stack.indexOf(layer));
         element.style.transformOrigin = style.transformOrigin as string;
         element.style.transform = style.transform as string;

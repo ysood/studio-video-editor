@@ -2277,3 +2277,66 @@ fn subtitles_ride_along_with_a_render_and_a_missing_file_is_said_before_it_start
     assert_eq!(value_after(&args, "-c:s"), "mov_text");
     assert!(!value_after(&args, "-filter_complex").contains("subtitles="));
 }
+
+// --------------------------------------------------------------------------- keyframes
+
+#[test]
+fn keyframes_are_set_by_timeline_time_read_back_and_removed() {
+    let mut session = session();
+    // V1#1 runs from frame 12 to 60. A timecode names a frame as well as a number does.
+    ok(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": 12, "position": { "x": 0, "y": 0 } }),
+    );
+    let out = ok(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": "00:00:02:11", "position": { "x": 470000, "y": 0 }, "opacity": 0 }),
+    );
+    assert_eq!(changes_of(&out, "V1#1"), ["transformed"]);
+    let keys = &clip_of(&session, 0, 0).keyframes;
+    assert_eq!(keys.iter().map(|k| k.at).collect::<Vec<_>>(), [0, 47]);
+    assert_eq!(keys[1].transform.opacity, 0);
+
+    // In full, every keyframe; briefly, how many.
+    let full = clip_in(&timeline(&mut session, "full"), "V1#1");
+    assert_eq!(full["keyframes"].as_array().map(Vec::len), Some(2));
+    let brief = clip_in(&timeline(&mut session, "concise"), "V1#1");
+    assert_eq!(brief["keyframes"], json!(2));
+    assert!(clip_in(&timeline(&mut session, "concise"), "V1#2")
+        .get("keyframes")
+        .is_none());
+
+    // One transform for the whole clip no longer means anything, and says what does.
+    let why = refused(
+        &mut session,
+        "clip.set_transform",
+        json!({ "clipIds": ["V1#1"], "opacity": 500 }),
+    );
+    assert!(why.message.contains("keyframes"), "{}", why.message);
+    // Outside the clip there is nothing to set it on.
+    refused(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": 80, "opacity": 500 }),
+    );
+
+    ok(
+        &mut session,
+        "clip.remove_keyframes",
+        json!({ "clipId": "V1#1", "frame": 59 }),
+    );
+    assert_eq!(clip_of(&session, 0, 0).keyframes.len(), 1);
+    ok(
+        &mut session,
+        "clip.remove_keyframes",
+        json!({ "clipId": "V1#1" }),
+    );
+    assert!(clip_of(&session, 0, 0).keyframes.is_empty());
+    ok(
+        &mut session,
+        "clip.set_transform",
+        json!({ "clipIds": ["V1#1"], "opacity": 500 }),
+    );
+}

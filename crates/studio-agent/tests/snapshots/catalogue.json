@@ -70,6 +70,50 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Takes keyframes off a clip: the one at a frame, or all of them. With none left\nthe clip sits still again, where its first keyframe had it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Takes keyframes off a clip: the one at a frame, or all of them. With none left\nthe clip sits still again, where its first keyframe had it.",
+        "properties": {
+          "clipId": {
+            "description": "The clip. A clip, by id, by the track and time it covers such as V1@00:00:12:00, or by its position along a track such as V1#3.",
+            "type": [
+              "string"
+            ]
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frame": {
+            "description": "The frame of the timeline whose keyframe to remove. Left out, every one. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "clipId"
+        ],
+        "type": "object"
+      },
+      "name": "clip.remove_keyframes",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Take keyframes off a clip"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "openWorld": false,
@@ -894,6 +938,142 @@
         "external"
       ],
       "title": "Make a clip louder or quieter"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nThe first keyframe on a clip starts from its present transform. Once a clip\nhas keyframes, clip.set_transform no longer applies to it; this does.",
+      "inputSchema": {
+        "$defs": {
+          "Offset": {
+            "additionalProperties": false,
+            "description": "A point in the frame, as an offset from its centre in thousandths of a pixel.\n\nCentre relative rather than absolute, which is how Resolve measures pan and tilt and\nunlike Premiere's Position. Two reasons: the identity transform is then all zeros, and\na centred clip stays centred when the sequence is resized, so no default has to be\nrecomputed when the format changes.",
+            "properties": {
+              "x": {
+                "description": "Positive is right.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "y": {
+                "description": "Positive is down.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "Scale": {
+            "additionalProperties": false,
+            "description": "Horizontal and vertical size as thousandths of the fitted picture.\n\nIts own type rather than an `Offset`: the unit is a factor, not a pixel, and one is\nthe identity rather than zero.",
+            "properties": {
+              "x": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "y": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nThe first keyframe on a clip starts from its present transform. Once a clip\nhas keyframes, clip.set_transform no longer applies to it; this does.",
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Offset"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The point the picture scales and turns about, in thousandths of a pixel\nfrom the centre of the picture."
+          },
+          "clipId": {
+            "description": "The clip. It has to be on a video track. A clip, by id, by the track and time it covers such as V1@00:00:12:00, or by its position along a track such as V1#3.",
+            "type": [
+              "string"
+            ]
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frame": {
+            "description": "The frame of the timeline to set it at, inside the clip. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "opacity": {
+            "description": "1000 is opaque and 0 is invisible.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Offset"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the picture sits, as x and y in thousandths of a pixel right and down\nfrom the centre of the frame."
+          },
+          "rotation": {
+            "description": "Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at\nthe next is one whole turn between them.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scale"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size, as x and y in thousandths of the fitted size: 1000 is unchanged."
+          }
+        },
+        "required": [
+          "clipId",
+          "frame"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_keyframe",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Set what a clip's picture is doing at a frame"
     },
     {
       "annotations": {
@@ -3309,5 +3489,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.7.0"
+  "version": "2.8.0"
 }

@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **7**
+Current `SCHEMA_VERSION`: **8**
 
 ## Shape
 
@@ -113,6 +113,32 @@ tone mapped. `curves` moves the shadows, midtones and highlights separately, eac
 ellipse of the picture, placed and sized in thousandths of the picture, with a feather
 and an invert.
 
+## Keyframes
+
+`keyframes` (version 8) is the transform at chosen frames of a clip, for a picture that
+moves, grows, turns or fades over time. Each is `{ at, transform }`, with `at` counted
+in frames from the clip's first. Between two keyframes every number of the transform
+goes from one to the other in a straight line at a steady rate; before the first and
+after the last it holds. `Clip::transform_at` is that rule, in whole thousandths like
+everything else, and the frontend's `transformAt` is the same arithmetic.
+
+- Empty on a clip that sits still, which is most clips; then `transform` is the whole
+  story. Otherwise `transform` is kept equal to the first keyframe's, so a reader that
+  knows nothing of keyframes (FCP7 XML, an older tool) draws the clip where it starts.
+- It is the whole transform that is keyed, not each number separately. A keyframe set
+  with only one number given takes the others from where the clip already is at that
+  frame, so they are not disturbed, and there is one list to keep in order rather
+  than five.
+- `SetClipsTransform` is refused on a keyframed clip: one value for the whole clip has
+  no meaning there, and guessing which of three things was meant is worse than saying
+  so. `SetClipKeyframe` and `RemoveClipKeyframes` are what apply.
+- A keyframe stays at the frame of the **timeline** it was set at when the clip is
+  trimmed, and a cut puts a keyframe on each side of itself, so both halves move as
+  the whole did. A retime keeps each keyframe at its share of the clip.
+- At most 32 set by commands; validation allows two more, for the pair a cut adds.
+- A turn goes the way the numbers say: 0 to 720000 is two whole turns, not none.
+- Effects are not keyed. Their numbers are one value for the clip.
+
 ## Blend
 
 `blend` (version 7) is how a clip's picture is combined with the layers under it:
@@ -161,6 +187,8 @@ yet arrange.
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
 | `dissolveIn` implies `fadeIn > 0` | A dissolve is a kind of fade in |
 | An audio clip's `blend` is `normal` | It has no picture to combine |
+| `keyframes` are in order, one to a frame, inside the clip, each in range, and `transform` equals the first | One rule for what the clip does at any frame, and a sensible reading for a tool that ignores them |
+| An audio clip has no `keyframes` | It has no picture to move |
 | `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |
 | `effects` are sorted by kind with no kind twice, each in range and not neutral, and each of the kind its track takes | One canonical document per picture; a sound effect on a picture would never be applied |
 | `sourceStart + source_frames(duration, speed)` fits inside the media | No reading past the end of a file at any speed |

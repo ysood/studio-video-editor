@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -315,6 +315,59 @@ impl Track {
     }
 }
 
+/// The transform a clip has at one of its frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Keyframe {
+    /// Frames from the clip's first frame.
+    #[ts(type = "number")]
+    pub at: Frame,
+    /// Where the picture is, how large, how turned and how opaque at that frame.
+    pub transform: Transform,
+}
+
+/// More than anybody sets by hand, and few enough that the expressions a renderer
+/// builds from them stay a size it will read.
+pub const MAX_KEYFRAMES: usize = 32;
+
+/// A value part of the way from `a` to `b`, to the nearest whole thousandth.
+fn between(a: Milli, b: Milli, done: Frame, of: Frame) -> Milli {
+    let (a, b) = (i128::from(a), i128::from(b));
+    let (done, of) = (i128::from(done), i128::from(of.max(1)));
+    let travelled = (b - a) * done;
+    // Rounded half away from zero, so going from a to b and from b to a pass
+    // through the same values.
+    let step = (2 * travelled.abs() + of) / (2 * of) * travelled.signum();
+    Milli::try_from(a + step).unwrap_or(if b > a { Milli::MAX } else { Milli::MIN })
+}
+
+impl Transform {
+    /// The transform part of the way from this one to `to`: every number moved the
+    /// same share of its own distance. A turn goes the way the numbers say, so 0 to
+    /// 720 degrees is two whole turns and not none.
+    pub fn toward(self, to: Transform, done: Frame, of: Frame) -> Transform {
+        let mix = |a, b| between(a, b, done, of);
+        Transform {
+            position: Offset {
+                x: mix(self.position.x, to.position.x),
+                y: mix(self.position.y, to.position.y),
+            },
+            scale: Scale {
+                x: mix(self.scale.x, to.scale.x),
+                y: mix(self.scale.y, to.scale.y),
+            },
+            rotation: mix(self.rotation, to.rotation),
+            anchor: Offset {
+                x: mix(self.anchor.x, to.anchor.x),
+                y: mix(self.anchor.y, to.anchor.y),
+            },
+            opacity: mix(self.opacity, to.opacity),
+        }
+    }
+}
+
 /// How a clip's picture is combined with what is under it.
 ///
 /// Each mode but `normal` works on the colours of the two pictures, channel by
@@ -372,6 +425,12 @@ pub struct Clip {
     /// How the picture is combined with the layers under it. `normal` on an audio
     /// clip, which has no picture to combine.
     pub blend: BlendMode,
+    /// The transform at chosen frames of the clip, for a picture that moves, grows,
+    /// turns or fades over time. Empty for a clip that sits still, which is most of
+    /// them; then `transform` is the whole story. Otherwise sorted by frame, and
+    /// `transform` is kept equal to the first, so that a reader who knows nothing of
+    /// keyframes still draws the clip where it starts.
+    pub keyframes: Vec<Keyframe>,
     /// How fast the media plays, in thousandths: `MILLI` is its own speed, 2000 twice
     /// as fast. `duration` is always the length on the timeline, so a faster clip
     /// reads more of its media in the same number of frames.
@@ -430,6 +489,59 @@ pub fn timeline_frames(source: Frame, speed: Milli) -> Frame {
 }
 
 impl Clip {
+    /// The transform the clip has `into` frames from its first: the one transform it
+    /// has, or the one its keyframes give at that frame. Between two keyframes the
+    /// picture moves in a straight line at a steady rate; before the first and after
+    /// the last it holds.
+    pub fn transform_at(&self, into: Frame) -> Transform {
+        let keys = &self.keyframes;
+        let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+            return self.transform;
+        };
+        if into <= first.at {
+            return first.transform;
+        }
+        if into >= last.at {
+            return last.transform;
+        }
+        let next = keys.partition_point(|k| k.at <= into);
+        let (a, b) = (keys[next - 1], keys[next]);
+        a.transform.toward(b.transform, into - a.at, b.at - a.at)
+    }
+
+    /// The keyframes of the stretch of this clip that starts `from` frames in and
+    /// lasts `length`, counted from that stretch's own first frame: what a clip made
+    /// by cutting this one down to that stretch has to have to move as this one did.
+    ///
+    /// A key is put on each end of the stretch, at whatever the clip was doing there,
+    /// so a cut through the middle of a move leaves both halves moving as before.
+    pub fn keyframes_within(&self, from: Frame, length: Frame) -> Vec<Keyframe> {
+        if self.keyframes.is_empty() || length < 1 {
+            return Vec::new();
+        }
+        let last = length - 1;
+        let mut out = vec![Keyframe {
+            at: 0,
+            transform: self.transform_at(from),
+        }];
+        out.extend(
+            self.keyframes
+                .iter()
+                .filter(|k| k.at > from && k.at < from + last)
+                .map(|k| Keyframe {
+                    at: k.at - from,
+                    transform: k.transform,
+                }),
+        );
+        if last > 0 {
+            out.push(Keyframe {
+                at: last,
+                transform: self.transform_at(from + last),
+            });
+        }
+        out
+    }
+
     /// A clip as it is first placed: at the media's own speed and level, with no fades
     /// and no effects.
     pub fn placed(
@@ -448,6 +560,7 @@ impl Clip {
             link,
             transform: Transform::IDENTITY,
             blend: BlendMode::Normal,
+            keyframes: Vec::new(),
             speed: MILLI,
             fade_in: 0,
             dissolve_in: false,

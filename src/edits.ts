@@ -2,6 +2,8 @@
 // linking) live in Rust; these only pick sensible targets.
 
 import type { BlendMode } from "./bindings/BlendMode";
+import type { Clip } from "./bindings/Clip";
+import { frameInClip } from "./clip";
 import type { EditCommand } from "./bindings/EditCommand";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
@@ -156,6 +158,38 @@ export function setFade(clipIds: string[], patch: { fadeIn?: number; fadeOut?: n
 /** A dissolve into these clips from the clip before each. Zero frames puts the cut back. */
 export function setDissolve(clipIds: string[], frames: number): EditCommand {
   return { type: "SetClipsDissolve", clipIds, frames };
+}
+
+/** Set part of the transform at one frame of a clip, making a keyframe there. */
+export function setKeyframe(clipId: string, frame: number, patch: TransformPatch): EditCommand {
+  return {
+    type: "SetClipKeyframe",
+    clipId,
+    frame,
+    position: null,
+    scale: null,
+    rotation: null,
+    anchor: null,
+    opacity: null,
+    ...patch,
+  };
+}
+
+/** Take the keyframe at a frame off a clip, or with no frame every one. */
+export function removeKeyframes(clipId: string, frame: number | null): EditCommand {
+  return { type: "RemoveClipKeyframes", clipId, frame };
+}
+
+/**
+ * Change part of a clip's transform from a control, which shows one value. A clip that
+ * sits still has that one value changed. A clip with keyframes has no one value, so
+ * the change is made where the playhead is, as a keyframe: the control was showing
+ * what the clip does there, and that is what was dragged.
+ */
+export function moveClip(clip: Clip, clipIds: string[], playhead: number, patch: TransformPatch): EditCommand {
+  return clip.keyframes.length > 0
+    ? setKeyframe(clip.id, frameInClip(clip, playhead), patch)
+    : setTransform(clipIds, patch);
 }
 
 export function setBlend(clipIds: string[], mode: BlendMode): EditCommand {

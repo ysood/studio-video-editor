@@ -38,6 +38,13 @@ exact.
   clip on underneath. The native preview shows it as a fade in: a composition track
   cannot hold two clips at once, and giving every dissolve a lane of its own is a
   change to how the preview is built rather than an addition to it.
+- **Keyframed motion is in the render and both previews.** The browser preview works
+  out the transform at each frame with the core's own arithmetic. The native preview
+  joins the keyframes with AVFoundation's transform ramps, a frame at a time across a
+  turn, because a ramp mixes matrices and a turn is not a straight line between two.
+  One thing it leaves out: a clip that both fades and has a keyframed opacity keeps the
+  opacity it starts with, since a fade is a ramp on the same number and two ramps may
+  not cover one instant.
 - **A blend mode is in the render and the browser preview**, where CSS has the same
   modes with the same arithmetic. The native preview draws the clip as `normal`.
 - **Masks, curves and colour-space conversion are in the render only.**

@@ -79,6 +79,38 @@ pub struct Segment {
     pub lane: usize,
     /// Where the picture sits in the frame. Identity for audio, which has none.
     pub transform: Transform,
+    /// For a picture that moves: where it is at each of a run of instants on the
+    /// timeline, in order, to be joined up by ramps. Empty for one that sits still.
+    pub stops: Vec<(i64, Transform)>,
+}
+
+/// The instants a keyframed clip's transform is given at.
+///
+/// A ramp between two transforms mixes their matrices, which is a straight line for a
+/// move or a change of size but not for a turn: half way between upright and a quarter
+/// turn it gives a picture that has shrunk. So a stretch over which the clip turns is
+/// given frame by frame, each short enough that the difference cannot be seen, and
+/// every other stretch as its two ends.
+fn stops_of(clip: &studio_core::model::Clip, rate: Rational) -> Vec<(i64, Transform)> {
+    let mut frames: Vec<i64> = Vec::new();
+    for pair in clip.keyframes.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if a.transform.rotation == b.transform.rotation {
+            frames.push(a.at);
+        } else {
+            frames.extend(a.at..b.at);
+        }
+    }
+    frames.extend(clip.keyframes.last().map(|k| k.at));
+    frames
+        .into_iter()
+        .map(|at| {
+            (
+                rate.frames_to_micros(clip.start + at),
+                clip.transform_at(at),
+            )
+        })
+        .collect()
 }
 
 /// The sequence's picture: the frame the preview renders into.
@@ -159,6 +191,11 @@ pub fn segments(project: &Project, sequence: &Sequence) -> Vec<Segment> {
                     audio,
                     lane,
                     transform: clip.transform,
+                    stops: if audio {
+                        Vec::new()
+                    } else {
+                        stops_of(clip, rate)
+                    },
                 });
             }
         }
@@ -410,6 +447,7 @@ impl Surface {
                     track: add_track(&composition, audio),
                     keys: Vec::new(),
                     spans: Vec::new(),
+                    moves: Vec::new(),
                 })
                 .collect::<Vec<_>>()
         };
@@ -480,6 +518,21 @@ impl Surface {
                     transform: then(fitted, placement(segment.transform, canvas)),
                     opacity: segment.transform.opacity_factor(),
                 });
+                // A fade is a ramp on the same opacity, and two ramps may not cover
+                // the same instant, so a clip that fades keeps the opacity it starts
+                // with and only its picture moves. The render does both.
+                let fades = segment.fade_in_us > 0 || segment.fade_out_us > 0;
+                for pair in segment.stops.windows(2) {
+                    let ((from_us, from), (to_us, to)) = (pair[0], pair[1]);
+                    lanes[at].moves.push(Move {
+                        from_us,
+                        to_us,
+                        from: then(fitted, placement(from, canvas)),
+                        to: then(fitted, placement(to, canvas)),
+                        opacity: (!fades && from.opacity != to.opacity)
+                            .then(|| (from.opacity_factor(), to.opacity_factor())),
+                    });
+                }
             }
         }
 
@@ -552,6 +605,18 @@ struct Lane {
     track: Option<Retained<AVMutableCompositionTrack>>,
     keys: Vec<Keyframe>,
     spans: Vec<Span>,
+    moves: Vec<Move>,
+}
+
+/// One stretch over which a lane's picture goes from one transform to another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Move {
+    from_us: i64,
+    to_us: i64,
+    from: CGAffineTransform,
+    to: CGAffineTransform,
+    /// The opacity at each end, when it changes and nothing else is ramping it.
+    opacity: Option<(f64, f64)>,
 }
 
 /// One clip's stretch of a lane, and how it comes and goes: its fades, and for sound
@@ -763,6 +828,30 @@ fn render_into_canvas(
                 if let Some(range) = fade_out {
                     layer
                         .setOpacityRampFromStartOpacity_toEndOpacity_timeRange(opacity, 0.0, range);
+                }
+            }
+        }
+        for step in &lane.moves {
+            let range = CMTimeRange {
+                start: time(step.from_us),
+                duration: time(step.to_us - step.from_us),
+            };
+            unsafe {
+                layer.setTransformRampFromStartTransform_toEndTransform_timeRange(
+                    step.from, step.to, range,
+                );
+                if let Some((from, to)) = step.opacity {
+                    layer.setOpacityRampFromStartOpacity_toEndOpacity_timeRange(
+                        from as f32,
+                        to as f32,
+                        range,
+                    );
+                }
+                // A ramp says nothing about after it ends, so where it ended is said
+                // as well, or the picture would go back to where the clip began.
+                layer.setTransform_atTime(step.to, time(step.to_us));
+                if let Some((_, to)) = step.opacity {
+                    layer.setOpacity_atTime(to as f32, time(step.to_us));
                 }
             }
         }

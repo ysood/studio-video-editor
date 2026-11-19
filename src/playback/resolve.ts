@@ -8,7 +8,8 @@ import type { MediaAsset } from "../bindings/MediaAsset";
 import type { Project } from "../bindings/Project";
 import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
-import { fadeLevel, gainFactor, sourceFrameAt } from "../clip";
+import type { Transform } from "../bindings/Transform";
+import { fadeLevel, gainFactor, sourceFrameAt, transformAt } from "../clip";
 import { framesToSeconds } from "../format";
 import { units } from "../transform";
 import type { Rational } from "../bindings/Rational";
@@ -25,6 +26,8 @@ export interface ActiveClip {
   level: number;
   /** The clip's own loudness as a multiplier, before the fade. */
   volume: number;
+  /** Where the picture is at this frame, which a clip with keyframes changes over time. */
+  transform: Transform;
 }
 
 /**
@@ -49,6 +52,7 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
       rate: units(c.speed),
       level,
       volume: gainFactor(c.gain),
+      transform: transformAt(c, frame - c.start),
     };
   };
   const out: (ActiveClip | null)[] = [];

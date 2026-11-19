@@ -55,6 +55,10 @@ const paths = {
   // An arrow turning back on itself: put this value back to what it was.
   reset: <path d="M3.5 8a4.5 4.5 0 1 0 1.5-3.4M3 3v2.8h2.8" />,
   minus: <path d="M3 8h10" />,
+  // A diamond, which is what every editor marks a keyframe with: empty where there is
+  // none at the playhead, solid where there is.
+  keyframe: <path d="M8 2.5 13.5 8 8 13.5 2.5 8z" />,
+  keyframeOn: <path d="M8 2.5 13.5 8 8 13.5 2.5 8z" fill="currentColor" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   video: (
     <>

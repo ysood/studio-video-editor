@@ -9,6 +9,8 @@
 
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
+import type { Keyframe } from "./bindings/Keyframe";
+import type { Transform } from "./bindings/Transform";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
 import { MILLI, units } from "./transform";
@@ -16,13 +18,14 @@ import { MILLI, units } from "./transform";
 /** A clip as it is first placed: its own speed and level, no fades, no effects. */
 export const PLAIN = {
   blend: "normal",
+  keyframes: [] as Keyframe[],
   speed: MILLI,
   fadeIn: 0,
   dissolveIn: false,
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
-} satisfies Pick<Clip, "blend" | "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
+} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;
@@ -105,4 +108,41 @@ export function previewBlend(mode: BlendMode): string {
   if (mode === "add") return "plus-lighter";
   if (mode === "softLight") return "soft-light";
   return mode;
+}
+
+/** A value part of the way from `a` to `b`, rounded as `between` in the core rounds it. */
+function between(a: number, b: number, done: number, of: number): number {
+  const travelled = (b - a) * done;
+  return a + Math.sign(travelled) * Math.floor((2 * Math.abs(travelled) + of) / (2 * of));
+}
+
+/**
+ * The transform a clip has `into` frames from its first: `Clip::transform_at` in the
+ * core. The one it has, or the one its keyframes give there: a straight line between
+ * two keyframes, and held before the first and after the last.
+ */
+export function transformAt(clip: Clip, into: number): Transform {
+  const keys = clip.keyframes;
+  const first = keys[0];
+  const last = keys[keys.length - 1];
+  if (!first || !last) return clip.transform;
+  if (into <= first.at) return first.transform;
+  if (into >= last.at) return last.transform;
+  const next = keys.findIndex((k) => k.at > into);
+  const a = keys[next - 1]!;
+  const b = keys[next]!;
+  const mix = (from: number, to: number) => between(from, to, into - a.at, b.at - a.at);
+  const [s, t] = [a.transform, b.transform];
+  return {
+    position: { x: mix(s.position.x, t.position.x), y: mix(s.position.y, t.position.y) },
+    scale: { x: mix(s.scale.x, t.scale.x), y: mix(s.scale.y, t.scale.y) },
+    rotation: mix(s.rotation, t.rotation),
+    anchor: { x: mix(s.anchor.x, t.anchor.x), y: mix(s.anchor.y, t.anchor.y) },
+    opacity: mix(s.opacity, t.opacity),
+  };
+}
+
+/** The frame of `clip` the playhead is on, or the nearest one it has. */
+export function frameInClip(clip: Clip, playhead: number): number {
+  return Math.min(clip.start + clip.duration - 1, Math.max(clip.start, playhead));
 }

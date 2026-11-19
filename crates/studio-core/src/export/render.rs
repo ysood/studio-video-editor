@@ -473,8 +473,14 @@ fn build(
                     let stacked = format!("s{input}");
                     let _ = write!(filters, "[{input}:v]");
                     video_chain(&mut filters, &piece, still, &fps, w, h, rate);
-                    let (dx, dy) = centre_offset(clip.transform);
-                    let (x, y) = (placed("W", "w", dx), placed("H", "h", dy));
+                    let (x, y) = if clip.keyframes.is_empty() {
+                        let (dx, dy) = centre_offset(clip.transform);
+                        (placed("W", "w", dx), placed("H", "h", dy))
+                    } else {
+                        // Already where it goes, on a frame of its own that is a
+                        // margin larger than this one all round.
+                        (format!("-{MOTION_MARGIN}"), format!("-{MOTION_MARGIN}"))
+                    };
                     let _ = write!(filters, "[{fitted}];");
                     match blend_name(clip.blend) {
                         // No pad: the picture is overlaid at its own size, so everywhere
@@ -519,6 +525,114 @@ fn build(
         video,
         audio,
     })
+}
+
+/// The transparent border a moving picture's frame has all round. `perspective` fills
+/// what its picture does not cover by repeating the picture's edge, so a picture that
+/// reached the edge of its frame would smear outwards when made smaller; with a border
+/// that is transparent, what is repeated is nothing.
+const MOTION_MARGIN: u32 = 8;
+
+/// One number of a keyframed transform as an expression of the clip's frame.
+///
+/// `frame` is an expression for how many frames into the clip the picture is. Between
+/// two keyframes the value goes from one to the other in a straight line; before the
+/// first and after the last it holds. A number that is the same at every keyframe is
+/// written as that number, which keeps the common case (a move, with nothing else
+/// changing) short.
+fn over_time(
+    keys: &[crate::model::Keyframe],
+    frame: &str,
+    value: impl Fn(&Transform) -> f64,
+) -> String {
+    let values: Vec<f64> = keys.iter().map(|k| value(&k.transform)).collect();
+    let last = *values.last().expect("a keyframed clip has keyframes");
+    if values.iter().all(|v| (*v - last).abs() < 1e-9) {
+        return format!("{last:.6}");
+    }
+    let mut out = format!("{last:.6}");
+    for index in (0..keys.len() - 1).rev() {
+        let (from, to) = (keys[index].at, keys[index + 1].at);
+        let (a, b) = (values[index], values[index + 1]);
+        let leg = format!(
+            "({a:.6}+{:.6}*clip(({frame}-{from})/{},0,1))",
+            b - a,
+            to - from
+        );
+        out = format!("if(lt({frame},{to}),{leg},{out})");
+    }
+    out
+}
+
+/// The filters that move a keyframed clip's picture, frame by frame.
+///
+/// The fitted picture is centred on a transparent frame the size of the sequence's
+/// and a margin, and `perspective` is told, for every frame, where the four corners of
+/// that frame go. Scaling about the anchor, turning, and moving are together one
+/// affine map, so four corners say all of it, and nothing changes size on the way,
+/// which a filter graph cannot do part way along. The arithmetic is `centre_offset`'s:
+/// scale and turn about the anchor, then put the anchor where the position says.
+///
+/// Opacity cannot be animated by the filter that sets a still clip's, which takes one
+/// number, so a changing one multiplies the alpha a pixel at a time. It is slower, and
+/// only done for a clip whose opacity really does change.
+fn motion(piece: &Piece<'_>, w: u32, h: u32) -> Vec<String> {
+    let keys = &piece.clip.keyframes;
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let (wide, tall) = (
+        f64::from(w + 2 * MOTION_MARGIN),
+        f64::from(h + 2 * MOTION_MARGIN),
+    );
+    let (cx, cy) = (wide / 2.0, tall / 2.0);
+    // `on` counts the frames perspective has put out, from one.
+    let frame = format!("(on-1+{})", piece.into);
+    let track = |value: fn(&Transform) -> f64| over_time(keys, &frame, value);
+    let (px, py) = (track(|t| t.position_px().0), track(|t| t.position_px().1));
+    let (ax, ay) = (track(|t| t.anchor_px().0), track(|t| t.anchor_px().1));
+    let (sx, sy) = (track(|t| t.scale_factor().0), track(|t| t.scale_factor().1));
+    let turn = track(|t| t.rotation_radians());
+    let corner = |x: f64, y: f64| {
+        let across = format!("{sx}*({:.3}-{ax})", x - cx);
+        let down = format!("{sy}*({:.3}-{ay})", y - cy);
+        (
+            format!("{cx:.3}+{px}+{across}*cos({turn})-{down}*sin({turn})"),
+            format!("{cy:.3}+{py}+{across}*sin({turn})+{down}*cos({turn})"),
+        )
+    };
+    let corners = [
+        corner(0.0, 0.0),
+        corner(wide, 0.0),
+        corner(0.0, tall),
+        corner(wide, tall),
+    ];
+    let mut places = String::new();
+    for (index, (x, y)) in corners.iter().enumerate() {
+        let _ = write!(
+            places,
+            "x{index}={}:y{index}={}:",
+            filter_value(x),
+            filter_value(y)
+        );
+    }
+    let mut out = vec![
+        format!("pad=w={wide}:h={tall}:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0"),
+        format!("perspective={places}sense=destination:eval=frame:interpolation=cubic"),
+    ];
+    // `geq` counts its frames from nought.
+    let frame = format!("(N+{})", piece.into);
+    let opacity = over_time(keys, &frame, |t| t.opacity_factor());
+    if opacity.starts_with("if(") {
+        out.push(format!(
+            "geq=lum={p}:cb={p}:cr={p}:a={a}",
+            p = filter_value("p(X,Y)"),
+            a = filter_value(&format!("alpha(X,Y)*{opacity}"))
+        ));
+    } else if opacity != "1.000000" {
+        out.push(format!("colorchannelmixer=aa={opacity}"));
+    }
+    out
 }
 
 /// FFmpeg's name for a blend mode, or none for the one that is just an overlay.
@@ -603,7 +717,14 @@ fn video_chain(
     rate: Rational,
 ) {
     let clip = piece.clip;
-    let t = clip.transform;
+    // A clip with keyframes has no one transform. Its picture is left as fitted here
+    // and moved a frame at a time further down, so the steps that scale, turn and
+    // fade a still clip have nothing to do.
+    let t = if clip.keyframes.is_empty() {
+        clip.transform
+    } else {
+        Transform::IDENTITY
+    };
     let mut chain: Vec<String> = Vec::new();
 
     if let Some(Effect::ColorSpace { from }) = clip.effect(EffectKind::ColorSpace) {
@@ -740,6 +861,7 @@ fn video_chain(
             title_font().as_deref(),
         ));
     }
+    chain.extend(motion(piece, w, h));
     if t.rotation != 0 {
         // rotw and roth grow the frame to hold the turned picture, and the corners it
         // leaves behind stay transparent, so the layers under this one still show.

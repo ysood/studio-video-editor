@@ -227,7 +227,10 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         if old.enabled != clip.enabled {
             changes.push(Change::Toggled);
         }
-        if old.transform != clip.transform || old.blend != clip.blend {
+        if old.transform != clip.transform
+            || old.blend != clip.blend
+            || old.keyframes != clip.keyframes
+        {
             changes.push(Change::Transformed);
         }
         if old.speed != clip.speed {

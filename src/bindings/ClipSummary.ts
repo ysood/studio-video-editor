@@ -2,6 +2,7 @@
 import type { BlendMode } from "./BlendMode";
 import type { ClipId } from "./ClipId";
 import type { Effect } from "./Effect";
+import type { Keyframe } from "./Keyframe";
 import type { MediaId } from "./MediaId";
 import type { TrackId } from "./TrackId";
 
@@ -54,6 +55,11 @@ dissolveIn: boolean,
  * How the picture is combined with the layers under it.
  */
 blend: BlendMode, 
+/**
+ * The transform at chosen frames of the clip, when it changes over the clip.
+ * `at` is frames from the clip's first frame.
+ */
+keyframes: Array<Keyframe>, 
 /**
  * Thousandths of a decibel from the level it was recorded at.
  */

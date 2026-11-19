@@ -14,7 +14,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { Track } from "../bindings/Track";
-import { setTransform } from "../edits";
+import { frameInClip, transformAt } from "../clip";
+import { moveClip } from "../edits";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
@@ -75,7 +76,11 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
     return rect.width > 0 && rect.height > 0 ? { width: rect.width, height: rect.height } : null;
   }, [stage]);
 
-  const transform = preview ?? entry?.clip.transform ?? null;
+  // Where the clip is at the playhead, which for one with keyframes is not where it
+  // is anywhere else.
+  const playhead = useEditor((s) => s.playhead);
+  const resting = entry ? transformAt(entry.clip, frameInClip(entry.clip, playhead) - entry.clip.start) : null;
+  const transform = preview ?? resting;
   const size = stageSize();
   const box =
     transform && media && format && size ? overlayBox(transform, sourceSize(media, format), format, size) : null;
@@ -91,11 +96,12 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
 
     if (phase === "down") {
       if (locked) return;
-      const quad = clipQuad(entry.clip.transform, source, { width: format.width, height: format.height });
+      if (!resting) return;
+      const quad = clipQuad(resting, source, { width: format.width, height: format.height });
       const grab = grabAt(at, quad, { width: format.width, height: format.height }, stageNow);
       if (!grab) return;
-      drag.current = { grab, transform: entry.clip.transform, at };
-      setPreview(entry.clip.transform);
+      drag.current = { grab, transform: resting, at };
+      setPreview(resting);
       return;
     }
 
@@ -111,7 +117,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
     // Nothing to undo for a click that did not move anything.
     if (changed(started.transform, next)) {
       void useEditor.getState().edit(
-        setTransform([entry.clip.id], {
+        moveClip(entry.clip, [entry.clip.id], playhead, {
           position: next.position,
           scale: next.scale,
           rotation: next.rotation,

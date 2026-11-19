@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "./bindings/Clip";
-import { PLAIN, fadeLevel, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
-import { IDENTITY } from "./transform";
+import { PLAIN, fadeLevel, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
+import { IDENTITY, MILLI } from "./transform";
 
 const clip = (over: Partial<Clip> = {}): Clip => ({
   id: "c",
@@ -93,5 +93,38 @@ describe("previewFilter", () => {
     });
     expect(previewFilter(c)).toBe("brightness(1.100) contrast(1.200) saturate(0.000) blur(2.50px)");
     expect(isPlain(c)).toBe(false);
+  });
+});
+
+describe("transformAt", () => {
+  const at = (frame: number, x: number, opacity = MILLI) => ({
+    at: frame,
+    transform: { ...IDENTITY, position: { x, y: 0 }, opacity },
+  });
+  const base = clip();
+  const moving = { ...base, keyframes: [at(0, 0), at(47, 470_000, 0)] };
+
+  it("is the clip's one transform when it has no keyframes", () => {
+    expect(transformAt(base, 10)).toEqual(base.transform);
+  });
+
+  it("goes in a straight line between two keyframes", () => {
+    expect(transformAt(moving, 10).position.x).toBe(100_000);
+    // Rounded to a whole thousandth the way the core rounds it, half away from zero.
+    expect(transformAt(moving, 10).opacity).toBe(787);
+  });
+
+  it("holds before the first keyframe and after the last", () => {
+    expect(transformAt(moving, -5).position.x).toBe(0);
+    expect(transformAt(moving, 500).position.x).toBe(470_000);
+  });
+});
+
+describe("frameInClip", () => {
+  it("is the playhead inside the clip and the nearest frame outside it", () => {
+    const placed = clip({ start: 12, duration: 48 });
+    expect(frameInClip(placed, 30)).toBe(30);
+    expect(frameInClip(placed, 0)).toBe(12);
+    expect(frameInClip(placed, 500)).toBe(59);
   });
 });

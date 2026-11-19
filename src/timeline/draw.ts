@@ -177,6 +177,7 @@ function drawClip(
 
   if (isAudioTrack && !opts.ghost) drawWaveform(ctx, scene, clip, x0, w, y, h);
   if (!opts.ghost) drawFades(ctx, scene, clip, band, x0, w, y, h, baseAlpha);
+  if (!opts.ghost) drawKeyframes(ctx, scene, clip, x0, w, y, h);
 
   // A darker band along the top carries the name. Darker and not lighter: white type at
   // this size needs a ground it can hold against, and a vivid fill does not give it one.
@@ -275,6 +276,41 @@ function drawFades(
     ctx.moveTo(x0 + w, top);
     ctx.lineTo(x0 + w - reach, top);
     ctx.lineTo(x0 + w, bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * A diamond along the foot of the clip at each keyframe, the mark every editor uses,
+ * in the text colour so it reads against the clip whatever colour the track is.
+ */
+function drawKeyframes(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  clip: Clip,
+  x0: number,
+  w: number,
+  y: number,
+  h: number,
+) {
+  if (clip.keyframes.length === 0) return;
+  const half = scene.theme.space[2];
+  const centre = y + h - half - scene.theme.space[1];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = scene.theme.color.text.primary;
+  for (const key of clip.keyframes) {
+    // On the middle of the frame it is set at, not on its leading edge.
+    const x = x0 + (key.at + 0.5) * scene.view.zoom;
+    ctx.beginPath();
+    ctx.moveTo(x, centre - half);
+    ctx.lineTo(x + half, centre);
+    ctx.lineTo(x, centre + half);
+    ctx.lineTo(x - half, centre);
     ctx.closePath();
     ctx.fill();
   }

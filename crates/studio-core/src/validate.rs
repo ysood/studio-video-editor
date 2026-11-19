@@ -169,6 +169,9 @@ impl Project {
                 // A transform moves a picture, and an audio clip has none. Keeping the
                 // field identity there means nothing silently carries a transform that
                 // no backend would ever apply.
+                if !keyframes_ok(clip, track.kind) {
+                    return Err(ValidationError::InvalidTransform { clip: clip.id });
+                }
                 let transform_ok = match track.kind {
                     TrackKind::Video => in_range(clip.transform),
                     TrackKind::Audio => {
@@ -257,6 +260,25 @@ fn in_range(t: Transform) -> bool {
         .iter()
         .all(|v| v.abs() <= MAX_OFFSET);
     scale_ok && offsets_ok && (0..=MILLI).contains(&t.opacity) && t.rotation.abs() <= MAX_ROTATION
+}
+
+/// Keyframes only on a picture, inside the clip, in order with one to a frame, each
+/// in range, and the clip's own transform equal to the first.
+///
+/// Two more than a command will set, because a cut through a keyframed clip puts a
+/// keyframe on each side of the cut and must not be refused for it.
+fn keyframes_ok(clip: &Clip, kind: TrackKind) -> bool {
+    let keys = &clip.keyframes;
+    if keys.is_empty() {
+        return true;
+    }
+    kind == TrackKind::Video
+        && keys.len() <= crate::model::MAX_KEYFRAMES + 2
+        && keys.windows(2).all(|pair| pair[0].at < pair[1].at)
+        && keys
+            .iter()
+            .all(|k| (0..clip.duration).contains(&k.at) && in_range(k.transform))
+        && keys[0].transform == clip.transform
 }
 
 /// Fades that fit inside the clip, and a level that is in range and only on sound.

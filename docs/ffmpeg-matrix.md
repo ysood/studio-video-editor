@@ -49,7 +49,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
 | Masks: rectangle or ellipse, feathered, inverted (`geq` on the alpha) | Yes. Drawn bezier masks: No | `clip.set_effect` (`mask`) |
-| Keyframed parameters | No: one value per clip | |
+| Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, straight lines between keyframes. Eased curves: No. Keyframed effect numbers: No, one value per clip | `clip.set_keyframe`, `clip.remove_keyframes` |
 | Tone curve: shadows, midtones, highlights (`curves`) | Yes. Per-channel and freely drawn curves: No | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 

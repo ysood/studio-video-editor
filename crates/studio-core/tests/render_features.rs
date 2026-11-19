@@ -2137,3 +2137,203 @@ fn soft_subtitles_are_a_stream_of_their_own_and_leave_the_picture_alone() {
     assert_eq!(stream_of(&json, "subtitle")["codec_name"], "mov_text");
     assert_eq!(lit(&out, 0.5), 0, "nothing is drawn into the picture");
 }
+
+// ---- keyframes ----
+
+/// A keyframe on `clip` at timeline `frame`, with only what is given set.
+fn key(clip: ClipId, frame: Frame) -> EditCommand {
+    EditCommand::SetClipKeyframe {
+        clip_id: clip,
+        frame,
+        position: None,
+        scale: None,
+        rotation: None,
+        anchor: None,
+        opacity: None,
+    }
+}
+
+/// Green on V2 over red on V1, both 48 frames, and the green clip.
+fn green_over_red(dir: &Path) -> (Scene, ClipId) {
+    let red = colour(dir, "red.mp4", "red", 2);
+    let green = colour(dir, "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 48);
+    let top = s.picture(over, v2, 0, 48);
+    (s, top)
+}
+
+fn is_green([r, g, _]: [u8; 3]) -> bool {
+    g > 150 && r < 100
+}
+
+fn is_red([r, g, _]: [u8; 3]) -> bool {
+    r > 170 && g < 100
+}
+
+/// A quarter-size green picture that goes from 100 pixels left of centre to 100 right.
+fn moving(dir: &Path) -> (Scene, ClipId) {
+    let (mut s, top) = green_over_red(dir);
+    let quarter = Some(Scale { x: 250, y: 250 });
+    let at = |x: Milli| Some(Offset { x, y: 0 });
+    s.apply(match key(top, 0) {
+        EditCommand::SetClipKeyframe { clip_id, frame, .. } => EditCommand::SetClipKeyframe {
+            clip_id,
+            frame,
+            position: at(-100_000),
+            scale: quarter,
+            rotation: None,
+            anchor: None,
+            opacity: None,
+        },
+        other => other,
+    });
+    s.apply(match key(top, 47) {
+        EditCommand::SetClipKeyframe { clip_id, frame, .. } => EditCommand::SetClipKeyframe {
+            clip_id,
+            frame,
+            position: at(100_000),
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity: None,
+        },
+        other => other,
+    });
+    (s, top)
+}
+
+#[test]
+fn a_keyframed_position_moves_the_picture_across_the_frame() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _) = moving(dir.path());
+    let out = s.render_h264(dir.path(), "moving.mp4");
+    // The picture is 80 wide. It starts centred on x=60, ends centred on x=260, and
+    // is at the middle of the frame half way.
+    let at = |seconds: f64, x: u32| rgb_at(&out, seconds, x, 90);
+    assert!(is_green(at(0.02, 60)), "starts on the left");
+    assert!(is_red(at(0.02, 260)), "and is not yet on the right");
+    assert!(is_green(at(1.0, 160)), "half way, in the middle");
+    assert!(is_red(at(1.0, 60)) && is_red(at(1.0, 260)));
+    assert!(is_green(at(1.93, 260)), "ends on the right");
+    assert!(is_red(at(1.93, 60)), "and has left the left");
+    // Above and below it, the track under it, all the way through.
+    assert!(is_red(rgb_at(&out, 1.0, 160, 20)));
+}
+
+#[test]
+fn a_keyframed_opacity_takes_the_picture_away_over_the_clip() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, top) = green_over_red(dir.path());
+    s.apply(key(top, 0));
+    s.apply(match key(top, 47) {
+        EditCommand::SetClipKeyframe { clip_id, frame, .. } => EditCommand::SetClipKeyframe {
+            clip_id,
+            frame,
+            position: None,
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity: Some(0),
+        },
+        other => other,
+    });
+    let out = s.render_h264(dir.path(), "fading.mp4");
+    assert!(is_green(rgb_at(&out, 0.02, 160, 90)), "whole at the start");
+    let [r, g, _] = rgb_at(&out, 1.0, 160, 90);
+    assert!(r > 70 && g > 70, "half of each half way: {r} {g}");
+    assert!(is_red(rgb_at(&out, 1.93, 160, 90)), "gone by the end");
+}
+
+#[test]
+fn a_keyframed_turn_and_size_change_together() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, top) = green_over_red(dir.path());
+    // A bar half the frame wide and a tenth as tall, turned a quarter turn by the end.
+    let bar = |frame, rotation| EditCommand::SetClipKeyframe {
+        clip_id: top,
+        frame,
+        position: None,
+        scale: Some(Scale { x: 500, y: 100 }),
+        rotation: Some(rotation),
+        anchor: None,
+        opacity: None,
+    };
+    s.apply(bar(0, 0));
+    s.apply(bar(47, 90_000));
+    let out = s.render_h264(dir.path(), "turning.mp4");
+    // Lying flat it reaches 80 either side of the middle and 9 above and below.
+    assert!(
+        is_green(rgb_at(&out, 0.02, 220, 90)),
+        "flat: out to the side"
+    );
+    assert!(is_red(rgb_at(&out, 0.02, 160, 40)), "flat: not above");
+    // Upright it reaches 80 above and below, and 9 either side.
+    assert!(is_green(rgb_at(&out, 1.93, 160, 40)), "upright: above");
+    assert!(
+        is_red(rgb_at(&out, 1.93, 220, 90)),
+        "upright: not to the side"
+    );
+}
+
+#[test]
+fn a_cut_a_range_and_a_still_all_find_a_move_where_the_whole_render_had_it() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, top) = moving(dir.path());
+    let whole = s.render_h264(dir.path(), "whole.mp4");
+    let sample = |path: &Path, seconds: f64| {
+        (0..320)
+            .step_by(8)
+            .filter(|x| is_green(rgb_at(path, seconds, *x, 90)))
+            .collect::<Vec<u32>>()
+    };
+    // Where the picture is at frame 36, a second and a half in, in the whole render.
+    let expected = sample(&whole, 1.5);
+    assert!(!expected.is_empty());
+
+    // A range that starts a second in finds it half a second later.
+    let ranged = dir.path().join("ranged.mp4");
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 24, end: 48 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    s.render(&settings, &ranged);
+    assert_eq!(
+        sample(&ranged, 0.5),
+        expected,
+        "a range keeps the move's clock"
+    );
+
+    // A still of that frame is that frame.
+    let still = dir.path().join("still.png");
+    let args = still_plan(s.project(), s.project().first_sequence(), 36, &still).unwrap();
+    run_args(&args);
+    let row = frame_bytes(&still, 0.0, "format=rgb24,crop=320:1:0:90", "rgb24");
+    let greens: Vec<u32> = (0..320)
+        .step_by(8)
+        .filter(|x| {
+            let i = *x as usize * 3;
+            is_green([row[i], row[i + 1], row[i + 2]])
+        })
+        .collect();
+    assert_eq!(greens, expected, "a still is where the render was");
+
+    // Cut through the middle of the move, the two halves still make the same picture.
+    s.apply(EditCommand::SplitClips {
+        clip_ids: vec![top],
+        at: 20,
+    });
+    let cut = s.render_h264(dir.path(), "cut.mp4");
+    assert_eq!(
+        sample(&cut, 1.5),
+        expected,
+        "a cut does not disturb the move"
+    );
+    assert_eq!(sample(&cut, 0.5), sample(&whole, 0.5));
+}

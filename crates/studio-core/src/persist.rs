@@ -83,6 +83,14 @@ fn migrate(value: &mut Value, from: u32) {
                     .or_insert_with(|| Value::String("normal".into()));
             });
         }
+        if version == 7 {
+            for_each_clip(value, |clip| {
+                // v8 lets a transform change over a clip. Every clip before that had
+                // the one transform for all of it.
+                clip.entry("keyframes")
+                    .or_insert_with(|| Value::Array(Vec::new()));
+            });
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

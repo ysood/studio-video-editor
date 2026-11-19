@@ -165,6 +165,9 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
         studio["fadeOut"] = json!(clip.fade_out);
         studio["dissolveIn"] = json!(clip.dissolve_in);
     }
+    if !clip.keyframes.is_empty() {
+        studio["keyframes"] = serde_json::to_value(&clip.keyframes).expect("keyframes serialize");
+    }
     if clip.blend != crate::model::BlendMode::Normal {
         studio["blend"] = json!(clip.blend);
     }

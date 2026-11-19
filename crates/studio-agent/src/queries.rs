@@ -112,6 +112,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
         ("fadeOut", json!(0)),
         ("dissolveIn", json!(false)),
         ("blend", json!("normal")),
+        ("keyframes", json!([])),
         ("gain", json!(0)),
         ("effects", json!([])),
         ("hasTransform", json!(false)),
@@ -127,6 +128,11 @@ fn shape(clip: Value, detail: Detail) -> Value {
                 .filter_map(|effect| effect.get("type").cloned())
                 .collect(),
             _ => value.clone(),
+        };
+        // And keyframes are how many there are, which is enough to say the clip moves.
+        let value = match (key, &value) {
+            ("keyframes", Value::Array(keys)) => json!(keys.len()),
+            _ => value,
         };
         out.insert(key.to_string(), value);
     }

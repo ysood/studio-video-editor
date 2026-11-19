@@ -3,6 +3,7 @@ import type { BlendMode } from "./BlendMode";
 import type { ClipId } from "./ClipId";
 import type { ClipSource } from "./ClipSource";
 import type { Effect } from "./Effect";
+import type { Keyframe } from "./Keyframe";
 import type { LinkId } from "./LinkId";
 import type { Transform } from "./Transform";
 
@@ -30,6 +31,14 @@ transform: Transform,
  * clip, which has no picture to combine.
  */
 blend: BlendMode, 
+/**
+ * The transform at chosen frames of the clip, for a picture that moves, grows,
+ * turns or fades over time. Empty for a clip that sits still, which is most of
+ * them; then `transform` is the whole story. Otherwise sorted by frame, and
+ * `transform` is kept equal to the first, so that a reader who knows nothing of
+ * keyframes still draws the clip where it starts.
+ */
+keyframes: Array<Keyframe>, 
 /**
  * How fast the media plays, in thousandths: `MILLI` is its own speed, 2000 twice
  * as fast. `duration` is always the length on the timeline, so a faster clip

@@ -13,8 +13,9 @@
 use crate::effect::{Effect, EffectKind};
 use crate::ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use crate::model::{
-    timeline_frames, BlendMode, Clip, ClipSource, MediaAsset, Milli, Offset, Project, Scale,
-    Sequence, SequenceFormat, Track, TrackKind, MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
+    timeline_frames, BlendMode, Clip, ClipSource, Keyframe, MediaAsset, Milli, Offset, Project,
+    Scale, Sequence, SequenceFormat, Track, TrackKind, Transform, MAX_GAIN, MAX_KEYFRAMES,
+    MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
 };
 use crate::time::Frame;
 use crate::validate::{ValidationError, MAX_NAME_LEN, MAX_OFFSET, MAX_ROTATION, MAX_SCALE};
@@ -279,6 +280,42 @@ pub enum EditCommand {
         #[ts(type = "number")]
         frames: Frame,
     },
+    /// Sets what a clip's picture is doing at one frame, so that it moves, grows,
+    /// turns or fades over time: between two such frames the picture goes from one
+    /// to the other in a straight line at a steady rate, and before the first and
+    /// after the last it holds. A field left out keeps the value the clip already has
+    /// at that frame, so setting one thing at a frame does not disturb the others.
+    /// The first keyframe on a clip starts from its present transform. Once a clip
+    /// has keyframes, clip.set_transform no longer applies to it; this does.
+    SetClipKeyframe {
+        /// The clip. It has to be on a video track.
+        clip_id: ClipId,
+        /// The frame of the timeline to set it at, inside the clip.
+        #[ts(type = "number")]
+        frame: Frame,
+        /// Where the picture sits, as x and y in thousandths of a pixel right and down
+        /// from the centre of the frame.
+        position: Option<Offset>,
+        /// Size, as x and y in thousandths of the fitted size: 1000 is unchanged.
+        scale: Option<Scale>,
+        /// Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at
+        /// the next is one whole turn between them.
+        rotation: Option<Milli>,
+        /// The point the picture scales and turns about, in thousandths of a pixel
+        /// from the centre of the picture.
+        anchor: Option<Offset>,
+        /// 1000 is opaque and 0 is invisible.
+        opacity: Option<Milli>,
+    },
+    /// Takes keyframes off a clip: the one at a frame, or all of them. With none left
+    /// the clip sits still again, where its first keyframe had it.
+    RemoveClipKeyframes {
+        /// The clip.
+        clip_id: ClipId,
+        /// The frame of the timeline whose keyframe to remove. Left out, every one.
+        #[ts(type = "number | null")]
+        frame: Option<Frame>,
+    },
     /// Chooses how the picture of clips is combined with the layers under them:
     /// covering them, which is `normal`, or darkening, lightening or adding to them.
     /// The clips have to be on video tracks, and the track under them is what they
@@ -352,6 +389,8 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
             EditCommand::SetClipsFade { .. } => "SetClipsFade",
             EditCommand::SetClipsDissolve { .. } => "SetClipsDissolve",
+            EditCommand::SetClipKeyframe { .. } => "SetClipKeyframe",
+            EditCommand::RemoveClipKeyframes { .. } => "RemoveClipKeyframes",
             EditCommand::SetClipsBlend { .. } => "SetClipsBlend",
             EditCommand::SetClipsGain { .. } => "SetClipsGain",
             EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
@@ -384,6 +423,8 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "Change speed",
             EditCommand::SetClipsFade { .. } => "Change fade",
             EditCommand::SetClipsDissolve { .. } => "Change dissolve",
+            EditCommand::SetClipKeyframe { .. } => "Set keyframe",
+            EditCommand::RemoveClipKeyframes { .. } => "Remove keyframes",
             EditCommand::SetClipsBlend { .. } => "Change blend mode",
             EditCommand::SetClipsGain { .. } => "Change level",
             EditCommand::SetClipsEffect { .. } => "Change effect",
@@ -654,6 +695,60 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 c.dissolve_in = *frames > 0;
             });
         }
+        EditCommand::SetClipKeyframe {
+            clip_id,
+            frame,
+            position,
+            scale,
+            rotation,
+            anchor,
+            opacity,
+        } => {
+            let ids = [*clip_id];
+            ensure_kind(p, &ids, TrackKind::Video)?;
+            ensure_clips_unlocked(p, &ids)?;
+            let (_, clip) = p.find_clip(*clip_id).expect("checked above");
+            if !(clip.start..clip.end()).contains(frame) {
+                return Err(invalid(
+                    "that frame is not inside the clip; a keyframe is set at a frame the clip is showing",
+                ));
+            }
+            let at = *frame - clip.start;
+            let patch = TransformPatch {
+                position: *position,
+                scale: *scale,
+                rotation: *rotation,
+                anchor: *anchor,
+                opacity: *opacity,
+            };
+            let transform = patch.onto(clip.transform_at(at));
+            let exists = clip.keyframes.iter().any(|k| k.at == at);
+            if !exists && clip.keyframes.len() >= MAX_KEYFRAMES {
+                return Err(invalid("a clip has at most 32 keyframes"));
+            }
+            for_each_clip_mut(p, &ids, |c| {
+                c.keyframes.retain(|k| k.at != at);
+                c.keyframes.push(Keyframe { at, transform });
+                c.keyframes.sort_by_key(|k| k.at);
+            });
+        }
+        EditCommand::RemoveClipKeyframes { clip_id, frame } => {
+            let ids = [*clip_id];
+            ensure_kind(p, &ids, TrackKind::Video)?;
+            ensure_clips_unlocked(p, &ids)?;
+            let (_, clip) = p.find_clip(*clip_id).expect("checked above");
+            let at = frame.map(|f| f - clip.start);
+            if let Some(at) = at {
+                if !clip.keyframes.iter().any(|k| k.at == at) {
+                    return Err(invalid("the clip has no keyframe at that frame"));
+                }
+            }
+            for_each_clip_mut(p, &ids, |c| {
+                // Where it starts is where it stays, when the last one goes.
+                c.transform = c.transform_at(0);
+                c.keyframes.retain(|k| at.is_some_and(|at| k.at != at));
+            });
+        }
         EditCommand::SetClipsBlend { clip_ids, mode } => {
             ensure_kind(p, clip_ids, TrackKind::Video)?;
             ensure_clips_unlocked(p, clip_ids)?;
@@ -730,25 +825,60 @@ fn set_clips_transform(
     // about, and the document forbids the result anyway.
     ensure_kind(p, ids, TrackKind::Video)?;
     ensure_clips_unlocked(p, ids)?;
-    for_each_clip_mut(p, ids, |c| {
-        let t = &mut c.transform;
-        if let Some(position) = position {
+    // One value for the whole clip has no meaning on a clip whose value changes over
+    // it. Refused rather than guessed at: moving every keyframe, or only the first, or
+    // flattening them, are three different things somebody might have meant.
+    if ids.iter().any(|id| {
+        p.find_clip(*id)
+            .is_some_and(|(_, c)| !c.keyframes.is_empty())
+    }) {
+        return Err(invalid(
+            "that clip has keyframes, so it has no one transform to set; set a keyframe \
+             at a frame instead, or remove its keyframes first",
+        ));
+    }
+    let patch = TransformPatch {
+        position,
+        scale,
+        rotation,
+        anchor,
+        opacity,
+    };
+    for_each_clip_mut(p, ids, |c| c.transform = patch.onto(c.transform));
+    Ok(())
+}
+
+/// The parts of a transform a command names, each brought inside what the document
+/// allows.
+struct TransformPatch {
+    position: Option<Offset>,
+    scale: Option<Scale>,
+    rotation: Option<Milli>,
+    anchor: Option<Offset>,
+    opacity: Option<Milli>,
+}
+
+impl TransformPatch {
+    /// `t` with the named parts replaced. Clamped rather than refused, so a control
+    /// dragged to its end lands on the limit.
+    fn onto(&self, mut t: Transform) -> Transform {
+        if let Some(position) = self.position {
             t.position = clamp_offset(position);
         }
-        if let Some(scale) = scale {
+        if let Some(scale) = self.scale {
             t.scale = clamp_scale(scale);
         }
-        if let Some(rotation) = rotation {
+        if let Some(rotation) = self.rotation {
             t.rotation = rotation % MAX_ROTATION;
         }
-        if let Some(anchor) = anchor {
+        if let Some(anchor) = self.anchor {
             t.anchor = clamp_offset(anchor);
         }
-        if let Some(opacity) = opacity {
+        if let Some(opacity) = self.opacity {
             t.opacity = opacity.clamp(0, MILLI);
         }
-    });
-    Ok(())
+        t
+    }
 }
 
 /// Every listed clip exists and sits on a track of this kind.
@@ -818,8 +948,18 @@ fn set_clips_speed(p: &mut Project, clip_ids: &[ClipId], speed: Milli) -> Result
         }
         if retime {
             for_each_clip_mut(p, &group, |c| {
+                let (was, now) = (c.duration, duration.max(1));
+                // The move plays faster or slower with the picture it is on, so each
+                // keyframe keeps its place as a share of the clip.
+                for key in &mut c.keyframes {
+                    key.at = if was > 1 {
+                        key.at * (now - 1) / (was - 1)
+                    } else {
+                        0
+                    };
+                }
                 c.speed = speed;
-                c.duration = duration.max(1);
+                c.duration = now;
             });
         }
         done.extend(group);
@@ -987,12 +1127,14 @@ fn clear_range(
                 // away takes its fade with it, rather than the fade reappearing on
                 // whatever edge the cut left behind.
                 (true, false) => {
+                    clip.keyframes = clip.keyframes_within(0, start - clip.start);
                     clip.duration = start - clip.start;
                     clip.fade_out = 0;
                     kept.push(clip);
                 }
                 (false, true) => {
                     let cut = end - clip.start;
+                    clip.keyframes = clip.keyframes_within(cut, clip.duration - cut);
                     clip.source = clip.source.with_source_start(clip.source_frame_at(cut));
                     clip.start = end;
                     clip.duration -= cut;
@@ -1008,8 +1150,10 @@ fn clear_range(
                     right.source = clip.source.with_source_start(clip.source_frame_at(cut));
                     right.start = end;
                     right.duration = clip.end() - end;
+                    right.keyframes = clip.keyframes_within(cut, right.duration);
                     right.fade_in = 0;
                     right.dissolve_in = false;
+                    clip.keyframes = clip.keyframes_within(0, start - clip.start);
                     clip.duration = start - clip.start;
                     clip.fade_out = 0;
                     kept.push(clip);
@@ -1086,7 +1230,28 @@ fn normalize_fades(p: &mut Project) {
             // the clip before moved or deleted, it is a plain fade again, quietly:
             // refusing the move that parted them would be the wrong thing to refuse.
             clip.dissolve_in &= clip.fade_in > 0 && ends.contains(&clip.start);
+            normalize_keyframes(clip);
         }
+    }
+}
+
+/// Keyframes that are inside the clip, in order, one to a frame, with the clip's own
+/// transform equal to the first: what the edits above are meant to leave, made sure of
+/// in one place so that none of them can leave a document that will not validate.
+fn normalize_keyframes(clip: &mut Clip) {
+    if clip.keyframes.is_empty() {
+        return;
+    }
+    let length = clip.duration;
+    clip.keyframes.retain(|k| (0..length).contains(&k.at));
+    clip.keyframes.sort_by_key(|k| k.at);
+    // Two that a retime brought to the same frame: the later is where the move had
+    // got to, so it is the one kept.
+    clip.keyframes.reverse();
+    clip.keyframes.dedup_by_key(|k| k.at);
+    clip.keyframes.reverse();
+    if let Some(first) = clip.keyframes.first() {
+        clip.transform = first.transform;
     }
 }
 
@@ -1295,11 +1460,27 @@ fn trim_clip(
             let delta = target - clip.start;
             // Read before the clip moves: where in the media the new first frame is.
             let source = clip.source_frame_at(delta).max(0);
+            // A keyframe stays at the frame of the timeline it was set at. Trimmed
+            // in, the clip opens on whatever it was doing there; trimmed out, it
+            // holds its first keyframe for longer before it.
+            if delta > 0 {
+                clip.keyframes = clip.keyframes_within(delta, clip.duration - delta);
+            } else {
+                for key in &mut clip.keyframes {
+                    key.at -= delta;
+                }
+            }
             clip.start = target;
             clip.duration -= delta;
             clip.source = clip.source.with_source_start(source);
         }
-        ClipEdge::End => clip.duration = target - clip.start,
+        ClipEdge::End => {
+            let length = target - clip.start;
+            if length < clip.duration {
+                clip.keyframes = clip.keyframes_within(0, length);
+            }
+            clip.duration = length;
+        }
     });
     // Trimming never reorders clips, so tracks stay sorted.
     Ok(())
@@ -1327,6 +1508,9 @@ fn split_clips(p: &mut Project, clip_ids: &[ClipId], at: Frame) -> Result<Vec<Cl
         let cut = at - left.start;
         right.start = at;
         right.duration = left.duration - cut;
+        // A cut through a move leaves both halves moving as the whole did.
+        right.keyframes = left.keyframes_within(cut, right.duration);
+        left.keyframes = left.keyframes_within(0, cut);
         right.source = left.source.with_source_start(left.source_frame_at(cut));
         // Each half keeps the fade on the edge it kept; the cut itself is a cut.
         right.fade_in = 0;
@@ -3334,5 +3518,202 @@ mod naming {
         let command = EditCommand::UnlinkClips { clip_ids: vec![] };
         let json = serde_json::to_value(&command).unwrap();
         assert_eq!(json["type"], command.variant());
+    }
+}
+
+#[cfg(test)]
+mod keyframe_tests {
+    use super::*;
+    use crate::testing::sample_edit;
+
+    /// The first video clip of the sample edit, which runs from frame 12 to 60.
+    fn video(p: &Project) -> &Clip {
+        &p.first_sequence().tracks[0].clips[0]
+    }
+
+    fn key(p: &Project, frame: Frame, x: Option<Milli>, opacity: Option<Milli>) -> EditCommand {
+        EditCommand::SetClipKeyframe {
+            clip_id: video(p).id,
+            frame,
+            position: x.map(|x| Offset { x, y: 0 }),
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity,
+        }
+    }
+
+    fn after(p: &Project, command: EditCommand) -> Project {
+        apply(p, &command).expect("the edit applies").0
+    }
+
+    /// A move from x = 0 at the clip's first frame to x = 470 pixels at its last.
+    fn moving() -> Project {
+        let p = sample_edit();
+        let p = after(&p, key(&p, 12, Some(0), None));
+        after(&p, key(&p, 59, Some(470_000), None))
+    }
+
+    fn xs(clip: &Clip) -> Vec<(Frame, Milli)> {
+        clip.keyframes
+            .iter()
+            .map(|k| (k.at, k.transform.position.x))
+            .collect()
+    }
+
+    #[test]
+    fn a_keyframe_keeps_what_it_was_not_told_and_the_picture_goes_straight_between_two() {
+        let p = moving();
+        let clip = video(&p);
+        assert_eq!(xs(clip), [(0, 0), (47, 470_000)]);
+        // Ten thousandths of a pixel a frame... ten pixels a frame.
+        assert_eq!(clip.transform_at(10).position.x, 100_000);
+        assert_eq!(clip.transform_at(47).position.x, 470_000);
+        // Held outside them.
+        assert_eq!(clip.transform_at(-5).position.x, 0);
+        assert_eq!(clip.transform_at(500).position.x, 470_000);
+        // A third, setting only the opacity, takes its place on the line it is on.
+        let p = after(&p, key(&p, 22, None, Some(500)));
+        let clip = video(&p);
+        assert_eq!(xs(clip), [(0, 0), (10, 100_000), (47, 470_000)]);
+        assert_eq!(clip.keyframes[1].transform.opacity, 500);
+        // And the clip's own transform is its first keyframe's, for a reader who
+        // knows nothing of keyframes.
+        assert_eq!(clip.transform, clip.keyframes[0].transform);
+    }
+
+    #[test]
+    fn a_keyframe_outside_the_clip_or_on_a_sound_is_refused() {
+        let p = sample_edit();
+        assert!(apply(&p, &key(&p, 11, Some(0), None)).is_err(), "before it");
+        assert!(apply(&p, &key(&p, 60, Some(0), None)).is_err(), "after it");
+        let sound = p.first_sequence().tracks[1].clips[0].id;
+        let on_sound = EditCommand::SetClipKeyframe {
+            clip_id: sound,
+            frame: 12,
+            position: None,
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity: Some(500),
+        };
+        assert!(apply(&p, &on_sound).is_err());
+    }
+
+    #[test]
+    fn a_keyframed_clip_has_no_one_transform_to_set_until_its_keyframes_are_removed() {
+        let p = moving();
+        let id = video(&p).id;
+        let set = EditCommand::SetClipsTransform {
+            clip_ids: vec![id],
+            position: None,
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity: Some(500),
+        };
+        assert!(apply(&p, &set).is_err());
+
+        // One removed, by the frame it is at.
+        let p = after(
+            &p,
+            EditCommand::RemoveClipKeyframes {
+                clip_id: id,
+                frame: Some(59),
+            },
+        );
+        assert_eq!(xs(video(&p)), [(0, 0)]);
+        assert!(
+            apply(
+                &p,
+                &EditCommand::RemoveClipKeyframes {
+                    clip_id: id,
+                    frame: Some(30)
+                }
+            )
+            .is_err(),
+            "there is none at that frame"
+        );
+        // All removed: it sits where it started, and can be set again.
+        let p = after(
+            &p,
+            EditCommand::RemoveClipKeyframes {
+                clip_id: id,
+                frame: None,
+            },
+        );
+        assert!(video(&p).keyframes.is_empty());
+        assert!(apply(&p, &set).is_ok());
+    }
+
+    #[test]
+    fn a_cut_leaves_both_halves_moving_as_the_whole_did() {
+        let p = moving();
+        let whole = video(&p).clone();
+        let p = after(
+            &p,
+            EditCommand::SplitClips {
+                clip_ids: vec![whole.id],
+                at: 32,
+            },
+        );
+        let clips = &p.first_sequence().tracks[0].clips;
+        let (left, right) = (&clips[0], &clips[1]);
+        assert_eq!(xs(left), [(0, 0), (19, 190_000)]);
+        assert_eq!(xs(right), [(0, 200_000), (27, 470_000)]);
+        // Every frame of the timeline shows what it showed before the cut.
+        for frame in 12..60 {
+            let (clip, into) = if frame < 32 {
+                (left, frame - 12)
+            } else {
+                (right, frame - 32)
+            };
+            assert_eq!(
+                clip.transform_at(into),
+                whole.transform_at(frame - 12),
+                "frame {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn trimming_keeps_each_keyframe_at_the_frame_of_the_timeline_it_was_set_at() {
+        let p = moving();
+        let whole = video(&p).clone();
+        let trim = |p: &Project, edge, frame| {
+            after(
+                p,
+                EditCommand::TrimClip {
+                    clip_id: whole.id,
+                    edge,
+                    frame,
+                },
+            )
+        };
+        // In from the head by ten: it opens on what it was doing ten frames in.
+        let trimmed = trim(&p, ClipEdge::Start, 22);
+        assert_eq!(xs(video(&trimmed)), [(0, 100_000), (37, 470_000)]);
+        // Back out again: it holds that for the ten frames before it.
+        let back = trim(&trimmed, ClipEdge::Start, 12);
+        assert_eq!(xs(video(&back)), [(10, 100_000), (47, 470_000)]);
+        // In from the tail: it ends on what it was doing there.
+        let short = trim(&p, ClipEdge::End, 40);
+        assert_eq!(xs(video(&short)), [(0, 0), (27, 270_000)]);
+    }
+
+    #[test]
+    fn a_retime_keeps_each_keyframe_at_its_share_of_the_clip() {
+        let p = moving();
+        let id = video(&p).id;
+        let p = after(
+            &p,
+            EditCommand::SetClipsSpeed {
+                clip_ids: vec![id],
+                speed: 2000,
+            },
+        );
+        let clip = video(&p);
+        assert_eq!(clip.duration, 24);
+        assert_eq!(xs(clip), [(0, 0), (23, 470_000)]);
     }
 }

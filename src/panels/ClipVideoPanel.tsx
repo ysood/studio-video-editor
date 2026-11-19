@@ -5,16 +5,16 @@ import type { Effect } from "../bindings/Effect";
 import type { EffectKind } from "../bindings/EffectKind";
 import type { Rgb } from "../bindings/Rgb";
 import type { Track } from "../bindings/Track";
-import { effectOf } from "../clip";
+import { effectOf, frameInClip, transformAt } from "../clip";
 import type { BlendMode } from "../bindings/BlendMode";
 import type { MaskShape } from "../bindings/MaskShape";
 import type { SourceSpace } from "../bindings/SourceSpace";
-import { removeEffect, setBlend, setEffect, setTransform, type TransformPatch } from "../edits";
+import { moveClip, removeEffect, removeKeyframes, setBlend, setEffect, setKeyframe, type TransformPatch } from "../edits";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
 import { IDENTITY, MILLI, isIdentity, milli, units } from "../transform";
-import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Select, Switch, TextArea, Value, type SelectOption } from "../ui";
+import { Button, Checkbox, EmptyState, Field, IconButton, Note, NumberInput, Param, Section, Select, Switch, TextArea, Value, type SelectOption } from "../ui";
 import { FadeSection, SectionReset, SpeedSection, type Selected } from "./ClipSections";
 import "./clip-video.css";
 
@@ -121,11 +121,19 @@ export function ClipVideoBody() {
 
 function TransformSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
-  const t = clip.transform;
+  const fail = useEditor((s) => s.fail);
+  const playhead = useEditor((s) => s.playhead);
+  // What the clip is doing where the playhead is. For a clip that sits still that is
+  // its one transform; for one with keyframes it is what they give at this frame, and
+  // a change made here is made at this frame.
+  const frame = frameInClip(clip, playhead);
+  const t = transformAt(clip, frame - clip.start);
+  const keyed = clip.keyframes.length > 0;
+  const onKey = clip.keyframes.some((k) => k.at === frame - clip.start);
   // A tool setting rather than part of the document: Premiere keeps a Uniform Scale box
   // per clip, but nothing downstream cares, and one checkbox is one less thing to migrate.
   const [uniform, setUniform] = useState(t.scale.x === t.scale.y);
-  const change = (patch: TransformPatch) => void edit(setTransform(ids, patch));
+  const change = (patch: TransformPatch) => void edit(moveClip(clip, ids, playhead, patch)).catch(fail);
   const scaleTo = (x: number, y: number) => change({ scale: { x, y } });
   // Everything but opacity, which is the next section's.
   const moved = !isIdentity({ ...t, opacity: MILLI });
@@ -134,11 +142,25 @@ function TransformSection({ clip, ids, locked }: Selected) {
     <Section
       title="Transform"
       action={
-        <SectionReset
-          label="Reset transform"
-          show={!locked && moved}
-          onClick={() => change({ ...IDENTITY, opacity: t.opacity })}
-        />
+        <>
+          {/* Where Resolve and Premiere put it: at the end of the heading, beside the
+              reset. Empty when the playhead is between keyframes, solid when on one. */}
+          <IconButton
+            size="small"
+            icon={onKey ? "keyframeOn" : "keyframe"}
+            label={onKey ? "Remove the keyframe at the playhead" : "Add a keyframe at the playhead"}
+            pressed={onKey}
+            disabled={locked}
+            onClick={() => void edit(onKey ? removeKeyframes(clip.id, frame) : setKeyframe(clip.id, frame, {})).catch(fail)}
+          />
+          <SectionReset
+            label={keyed ? "Remove every keyframe" : "Reset transform"}
+            show={!locked && (keyed || moved)}
+            onClick={() =>
+              keyed ? void edit(removeKeyframes(clip.id, null)).catch(fail) : change({ ...IDENTITY, opacity: t.opacity })
+            }
+          />
+        </>
       }
     >
       <Param
@@ -234,17 +256,19 @@ function TransformSection({ clip, ids, locked }: Selected) {
 
 function CompositeSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const playhead = useEditor((s) => s.playhead);
+  const opacity = transformAt(clip, frameInClip(clip, playhead) - clip.start).opacity;
   return (
     <Section title="Composite">
       <Param
         label="Opacity %"
-        value={asPercent(clip.transform.opacity)}
+        value={asPercent(opacity)}
         min={0}
         max={100}
         step={1}
         resetTo={100}
         disabled={locked}
-        onCommit={(percent) => void edit(setTransform(ids, { opacity: fromPercent(percent) }))}
+        onCommit={(percent) => void edit(moveClip(clip, ids, playhead, { opacity: fromPercent(percent) }))}
       />
       <Field label="Blend">
         <Select

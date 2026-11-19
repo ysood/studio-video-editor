@@ -214,7 +214,46 @@ clipIds: Array<ClipId>,
 /**
  * How many frames the dissolve lasts. Zero removes it.
  */
-frames: number, } | { "type": "SetClipsBlend", 
+frames: number, } | { "type": "SetClipKeyframe", 
+/**
+ * The clip. It has to be on a video track.
+ */
+clipId: ClipId, 
+/**
+ * The frame of the timeline to set it at, inside the clip.
+ */
+frame: number, 
+/**
+ * Where the picture sits, as x and y in thousandths of a pixel right and down
+ * from the centre of the frame.
+ */
+position: Offset | null, 
+/**
+ * Size, as x and y in thousandths of the fitted size: 1000 is unchanged.
+ */
+scale: Scale | null, 
+/**
+ * Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at
+ * the next is one whole turn between them.
+ */
+rotation: number | null, 
+/**
+ * The point the picture scales and turns about, in thousandths of a pixel
+ * from the centre of the picture.
+ */
+anchor: Offset | null, 
+/**
+ * 1000 is opaque and 0 is invisible.
+ */
+opacity: number | null, } | { "type": "RemoveClipKeyframes", 
+/**
+ * The clip.
+ */
+clipId: ClipId, 
+/**
+ * The frame of the timeline whose keyframe to remove. Left out, every one.
+ */
+frame: number | null, } | { "type": "SetClipsBlend", 
 /**
  * The clips to change. They have to be on video tracks.
  */
