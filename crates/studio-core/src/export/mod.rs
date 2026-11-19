@@ -3,6 +3,7 @@
 //! Exporters read a validated [`crate::Project`] and never change it. Absolute-positioned
 //! clips are converted to the gap-and-clip sequences that interchange formats expect.
 
+pub mod copy;
 pub mod fcp7;
 pub mod otio;
 pub mod package;

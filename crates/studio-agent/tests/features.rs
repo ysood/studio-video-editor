@@ -2518,3 +2518,26 @@ fn a_refusal_from_the_host_still_says_where_the_document_is() {
     .unwrap_err();
     assert_eq!(error.revision, revision);
 }
+
+// --------------------------------------------------------------------------- copying a cut out
+
+#[test]
+fn a_cut_with_a_gap_is_not_copied_and_says_what_would_export_it() {
+    let mut session = session();
+    let host = Fake::saying("");
+    // The sample edit has a gap before its first clip and between its two.
+    let why = refused_on(
+        &mut session,
+        &host,
+        "export.copy",
+        json!({ "sequence": "Sequence 1", "path": "/out/cut.mov" }),
+    );
+    assert!(why.message.contains("gap"), "{}", why.message);
+    assert!(why
+        .remedy
+        .as_deref()
+        .is_some_and(|r| r.contains("export.render")));
+    // Ruled out by the shape of the cut alone: no file was read and nothing started.
+    assert!(host.ffmpeg_calls.borrow().is_empty());
+    assert!(host.renders.borrow().is_empty());
+}

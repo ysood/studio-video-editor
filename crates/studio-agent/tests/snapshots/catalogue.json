@@ -1565,6 +1565,65 @@
         "readOnly": false
       },
       "default": false,
+      "description": "Starts copying one sequence to a file by joining the stretches of footage it uses as they are: no loss of quality, and many times quicker than export.render. Only a plain cut can be copied: one track of picture with no gaps, every clip untouched (no speed, fade, effect, transform or keyframes), footage all of one kind at the sequence's size and frame rate, and every clip beginning and ending on a keyframe of its file. Anything else is refused with what stands in the way, and for a clip off a keyframe, the frames that would do. Comes straight back; export.status says how it ended. A small .ffconcat list is left beside the file.",
+      "inputSchema": {
+        "$defs": {
+          "Selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ],
+            "description": "Something named in text: an id, a name such as `V1`, a timecode, or a frame.\n\nA frame may be written either way. A caller that has just read `start: 100` out of a\ntimeline will send `100`, not `\"100\"`, and refusing that would be a trap of our own\nmaking: the grammar says a frame number is a way of naming a time, so both forms are\nthe same way."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A sequence copied out without encoding.",
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a file already at the path. Left out, an existing file is a refusal.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where to write it: an absolute path with the same extension as the footage.",
+            "type": "string"
+          },
+          "sequence": {
+            "$ref": "#/$defs/Selector",
+            "description": "The sequence to copy out, by id or by name."
+          }
+        },
+        "required": [
+          "sequence",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "export.copy",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Export a cut without re-encoding it"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "openWorld": true,
+        "readOnly": false
+      },
+      "default": false,
       "description": "Writes one sequence as a timeline another editor can open: OpenTimelineIO for DaVinci Resolve, Final Cut Pro 7 XML for Premiere Pro. The file refers to the media where it is on this machine; use export.package to take the media along. Done by the time it answers.",
       "inputSchema": {
         "$defs": {
@@ -3793,5 +3852,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.11.0"
+  "version": "2.12.0"
 }

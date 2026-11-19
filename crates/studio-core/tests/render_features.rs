@@ -2571,3 +2571,194 @@ fn a_drawn_mask_keeps_what_is_inside_its_points() {
     assert!(is_red(rgb_at(&out, 0.5, 160, 150)));
     assert!(is_green(rgb_at(&out, 0.5, 20, 20)));
 }
+
+// ---- copying a cut out without encoding it ----
+
+/// Four seconds whose every frame says which it is, with a keyframe every twelve.
+fn keyed_source(dir: &Path) -> PathBuf {
+    make(
+        dir,
+        "keyed.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:r=24:d=4",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-x264-params",
+            "keyint=12:min-keyint=12:scenecut=0",
+        ],
+    )
+}
+
+fn keyframes_of(path: &Path) -> studio_core::export::copy::Timing {
+    use studio_core::export::copy::{delay_args, keyframe_args, parse_delay, Timing};
+    let path = path.to_str().unwrap();
+    let out = Command::new("ffmpeg")
+        .args(keyframe_args(path))
+        .output()
+        .unwrap();
+    let first = Command::new("ffmpeg")
+        .args(delay_args(path))
+        .output()
+        .unwrap();
+    Timing {
+        keyframes: studio_core::analysis::parse_scenes(&String::from_utf8_lossy(&out.stderr)),
+        delay_us: parse_delay(&String::from_utf8_lossy(&first.stdout)).expect("a first packet"),
+    }
+}
+
+#[test]
+fn a_plain_cut_on_keyframes_is_copied_out_frame_for_frame() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = keyed_source(dir.path());
+    let keys = keyframes_of(&source);
+    assert_eq!(keys.keyframes.len(), 8, "a keyframe every twelve frames");
+    // Encoded with frames that lean on later ones, which is the case that makes a
+    // copy run on past where it was told to stop unless the delay is allowed for.
+    assert!(keys.delay_us > 0, "decoded ahead of being shown");
+
+    let mut s = scene();
+    let media = s.import(&source);
+    // Frames 24 to 48 of the file, then frames 72 to 96, end to end.
+    for (start, from) in [(0, 24), (24, 72)] {
+        s.apply(EditCommand::InsertMedia {
+            sequence_id: s.sequence,
+            media_id: media,
+            start,
+            source_start: from,
+            duration: Some(24),
+            video_track: TrackChoice::Track(s.v1),
+            audio_track: TrackChoice::Skip,
+        });
+    }
+    let out = dir.path().join("copied.mp4");
+    let mut found = std::collections::HashMap::new();
+    found.insert(media, keys);
+    let copy =
+        studio_core::export::copy::plan(s.project(), s.project().first_sequence(), &found, &out)
+            .unwrap();
+    std::fs::write(&copy.list_path, &copy.list).unwrap();
+    run_args(&copy.plan.args);
+
+    // The same codec as it went in, and forty-eight frames.
+    let (copied, original) = (probe_json(&out), probe_json(&source));
+    assert_eq!(
+        stream_of(&copied, "video")["codec_name"],
+        stream_of(&original, "video")["codec_name"]
+    );
+    let frames = |path: &Path| {
+        run(
+            "ffprobe",
+            &[
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-count_frames",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+                path.to_str().unwrap(),
+            ],
+        )
+        .trim()
+        .parse::<u32>()
+        .unwrap()
+    };
+    assert_eq!(frames(&out), 48);
+    // And each is the very frame of the file it stands for: not near it, the same.
+    // Every decoded frame is fingerprinted, in order, and the copy's are the file's
+    // frames 24 to 47 and then 72 to 95, with nothing missing, added or out of place.
+    let fingerprints = |path: &Path| -> Vec<String> {
+        run(
+            "ffmpeg",
+            &[
+                "-v",
+                "error",
+                "-i",
+                path.to_str().unwrap(),
+                "-f",
+                "framemd5",
+                "-",
+            ],
+        )
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.rsplit(',').next().map(|m| m.trim().to_string()))
+        .collect()
+    };
+    let (of_copy, of_file) = (fingerprints(&out), fingerprints(&source));
+    assert_eq!(of_file.len(), 96);
+    let wanted: Vec<String> = of_file[24..48]
+        .iter()
+        .chain(&of_file[72..96])
+        .cloned()
+        .collect();
+    assert!(
+        of_copy == wanted,
+        "the copy is exactly the frames the cut chose"
+    );
+}
+
+#[test]
+fn a_cut_that_cannot_be_copied_is_refused_with_what_stands_in_the_way() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = keyed_source(dir.path());
+    let keys = keyframes_of(&source);
+    let place = |s: &mut Scene, media, start, from, length| {
+        s.apply(EditCommand::InsertMedia {
+            sequence_id: s.sequence,
+            media_id: media,
+            start,
+            source_start: from,
+            duration: Some(length),
+            video_track: TrackChoice::Track(s.v1),
+            audio_track: TrackChoice::Skip,
+        })
+        .created_clips[0]
+    };
+    let why = |s: &Scene, media| {
+        let mut found = std::collections::HashMap::new();
+        found.insert(media, keys.clone());
+        studio_core::export::copy::plan(
+            s.project(),
+            s.project().first_sequence(),
+            &found,
+            &dir.path().join("out.mp4"),
+        )
+        .unwrap_err()
+        .to_string()
+    };
+
+    // Beginning between keyframes: says so, and says which frames would do.
+    let mut s = scene();
+    let media = s.import(&source);
+    place(&mut s, media, 0, 30, 18);
+    let said = why(&s, media);
+    assert!(
+        said.contains("between keyframes") && said.contains("24 and 36"),
+        "{said}"
+    );
+
+    // A gap.
+    let mut s = scene();
+    let media = s.import(&source);
+    place(&mut s, media, 12, 24, 24);
+    assert!(why(&s, media).contains("gap"));
+
+    // A clip with something done to it.
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = place(&mut s, media, 0, 24, 24);
+    s.fade(clip, 6, 0);
+    assert!(why(&s, media).contains("only a render applies"));
+}

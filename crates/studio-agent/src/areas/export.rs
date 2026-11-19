@@ -58,6 +58,19 @@ pub struct RenderArgs {
     pub overwrite: bool,
 }
 
+/// A sequence copied out without encoding.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyArgs {
+    /// The sequence to copy out, by id or by name.
+    pub sequence: Selector,
+    /// Where to write it: an absolute path with the same extension as the footage.
+    pub path: String,
+    /// Replace a file already at the path. Left out, an existing file is a refusal.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
 /// One frame of a sequence as an image.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -135,6 +148,22 @@ pub(crate) fn tools() -> Vec<Tool> {
             crate::schema_of::<RenderArgs>(),
             writes,
             true,
+        ),
+        export(
+            "export.copy",
+            "Export a cut without re-encoding it",
+            "Starts copying one sequence to a file by joining the stretches of footage \
+             it uses as they are: no loss of quality, and many times quicker than \
+             export.render. Only a plain cut can be copied: one track of picture with \
+             no gaps, every clip untouched (no speed, fade, effect, transform or \
+             keyframes), footage all of one kind at the sequence's size and frame \
+             rate, and every clip beginning and ending on a keyframe of its file. \
+             Anything else is refused with what stands in the way, and for a clip off \
+             a keyframe, the frames that would do. Comes straight back; export.status \
+             says how it ended. A small .ffconcat list is left beside the file.",
+            crate::schema_of::<CopyArgs>(),
+            writes,
+            false,
         ),
         export(
             "export.still",
@@ -295,6 +324,85 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 "next": "export.status says how far along it is and how it ended",
             }))
         }
+        "export.copy" => {
+            let args: CopyArgs = crate::parse(arguments, revision)?;
+            idle(ctx)?;
+            let session: &dyn crate::Session = ctx.session;
+            let sequence = sequence_of(session, Some(&args.sequence))?;
+            let project = session.project();
+            // What the cut is made of is checked before any file is read: most cuts
+            // that cannot be copied are ruled out here, at no cost.
+            let (track, _) = studio_core::export::copy::track_to_copy(project, sequence)
+                .map_err(|e| copy_refusal(e, revision))?;
+            let wanted = studio_core::export::copy::media_of(track);
+            let extension = wanted
+                .first()
+                .and_then(|id| project.media(*id))
+                .and_then(|m| {
+                    Path::new(&m.path)
+                        .extension()?
+                        .to_str()
+                        .map(str::to_ascii_lowercase)
+                })
+                .unwrap_or_else(|| "mp4".to_string());
+            let output = destination(ctx, &args.path, Some(&extension), args.overwrite)?;
+            let offline = ctx.host.offline();
+            let mut timing = std::collections::HashMap::new();
+            for id in wanted {
+                let media = project
+                    .media(id)
+                    .expect("the track's clips name media in the bin");
+                if offline.contains(&id) {
+                    return Err(ToolError::host(
+                        format!("{} is not where the project says it is", media.name),
+                        revision,
+                    )
+                    .with_remedy(
+                        "query.media lists what is offline; the file has to be put back first",
+                    ));
+                }
+                if output == Path::new(&media.path) {
+                    return Err(ToolError::new(
+                        ToolErrorCode::InvalidArgument,
+                        "that is one of the files being copied from",
+                        revision,
+                    )
+                    .with_remedy("choose another name"));
+                }
+                use studio_core::export::copy::{delay_args, keyframe_args, parse_delay, Timing};
+                let said = ctx.host.ffmpeg(&keyframe_args(&media.path))?;
+                let keyframes = studio_core::analysis::parse_scenes(&said);
+                let delay_us = parse_delay(&ctx.host.ffmpeg(&delay_args(&media.path))?)
+                    .ok_or_else(|| {
+                        ToolError::host(
+                            format!("could not read how {} is stored", media.name),
+                            revision,
+                        )
+                        .with_remedy("export.render exports any cut, by encoding it")
+                    })?;
+                timing.insert(
+                    id,
+                    Timing {
+                        keyframes,
+                        delay_us,
+                    },
+                );
+            }
+            let copy = studio_core::export::copy::plan(project, sequence, &timing, &output)
+                .map_err(|e| copy_refusal(e, revision))?;
+            let frames = copy.plan.duration_frames;
+            let length = timecode(frames, sequence.format.frame_rate);
+            ctx.host.write_text(&copy.list_path, &copy.list)?;
+            ctx.host.start_render(copy.plan, &output)?;
+            Ok(json!({
+                "started": true,
+                "output": output.display().to_string(),
+                "reencoded": false,
+                "durationFrames": frames,
+                "durationTimecode": length,
+                "next": "export.status says how far along it is and how it ended",
+            }))
+        }
         "export.still" => {
             let args: StillArgs = crate::parse(arguments, revision)?;
             let lower = args.path.trim().to_ascii_lowercase();
@@ -363,6 +471,13 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
         "export.cancel" => Ok(json!({ "cancelled": ctx.host.cancel_job() })),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
+}
+
+/// A cut that cannot be copied is not a mistake in the call: it is the answer, and
+/// the way on from it is always the same.
+fn copy_refusal(error: RenderError, revision: u64) -> ToolError {
+    ToolError::new(ToolErrorCode::InvalidArgument, error.to_string(), revision)
+        .with_remedy("export.render exports any cut, by encoding it")
 }
 
 fn render_refusal(error: RenderError, revision: u64) -> ToolError {
