@@ -136,6 +136,7 @@ pub struct CopyPlan {
 /// Whether a clip is exactly a stretch of its file and nothing else.
 fn untouched(clip: &Clip) -> bool {
     clip.speed == MILLI
+        && clip.ramp == 0
         && clip.fade_in == 0
         && clip.fade_out == 0
         && clip.gain == 0

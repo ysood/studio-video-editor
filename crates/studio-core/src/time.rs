@@ -94,7 +94,8 @@ fn clamp_i128(value: i128) -> Frame {
 pub fn timecode(frame: Frame, rate: Rational) -> String {
     let fps = Frame::from(rate.timebase().max(1));
     let sign = if frame < 0 { "-" } else { "" };
-    let frame = frame.abs();
+    // The one frame with no positive twin is shown as the largest that has one.
+    let frame = frame.checked_abs().unwrap_or(Frame::MAX);
     let ff = frame % fps;
     let total_seconds = frame / fps;
     let ss = total_seconds % 60;
@@ -128,11 +129,24 @@ pub fn parse_timecode(text: &str, rate: Rational) -> Option<Frame> {
     if mm > 59 || ss > 59 || ff >= fps {
         return None;
     }
-    Some(sign * (((hh * 3600 + mm * 60 + ss) * fps) + ff))
+    // Hours are as large as a caller cares to write, so the sum is checked: a
+    // timecode past what a frame count can hold is not a time.
+    let seconds = hh.checked_mul(3600)?.checked_add(mm * 60 + ss)?;
+    Some(sign * seconds.checked_mul(fps)?.checked_add(ff)?)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_time_too_large_to_hold_is_refused_and_not_wrapped() {
+        let rate = super::Rational::new(24, 1);
+        assert_eq!(
+            super::parse_timecode("9999999999999999:00:00:00", rate),
+            None
+        );
+        assert!(super::timecode(super::Frame::MIN, rate).starts_with('-'));
+    }
+
     #[test]
     fn frames_to_micros_round_trips_through_floor() {
         for rate in [

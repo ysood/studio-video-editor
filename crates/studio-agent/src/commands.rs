@@ -92,7 +92,8 @@ fn selector_schema(names: Names) -> Value {
         Names::Media => (json!(["string"]), "Media in the bin, by id."),
         Names::Time => (
             json!(["string", "integer"]),
-            "A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two \
+             ends of the sequence.",
         ),
     };
     let base = json!({ "type": kinds, "description": description });

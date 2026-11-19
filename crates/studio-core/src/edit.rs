@@ -325,8 +325,9 @@ pub enum EditCommand {
         position: Option<Offset>,
         /// Size, as x and y in thousandths of the fitted size: 1000 is unchanged.
         scale: Option<Scale>,
-        /// Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at
-        /// the next is one whole turn between them.
+        /// Clockwise turn in thousandths of a degree, from -360000 to 360000. 0 at one
+        /// keyframe and 360000 at the next is one whole turn between them. Anything
+        /// past a whole turn is wrapped round to what it looks like.
         rotation: Option<Milli>,
         /// The point the picture scales and turns about, in thousandths of a pixel
         /// from the centre of the picture.
@@ -913,6 +914,9 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                     Effect::Text { .. } => {
                         "text is up to 500 characters, with no control characters but a line break"
                     }
+                    Effect::Mask { .. } => {
+                        "a drawn mask has 3 to 16 points, and a rectangle or an ellipse has none"
+                    }
                     _ => {
                         "a lookup table is an absolute path to a .cube or .3dl file, without quotes, colons or commas in it"
                     }
@@ -1027,7 +1031,13 @@ impl TransformPatch {
             t.scale = clamp_scale(scale);
         }
         if let Some(rotation) = self.rotation {
-            t.rotation = rotation % MAX_ROTATION;
+            // A whole turn is kept as one: at rest it looks like none, but between
+            // two keyframes it is the difference between spinning and standing still.
+            t.rotation = if rotation.abs() > MAX_ROTATION {
+                rotation % MAX_ROTATION
+            } else {
+                rotation
+            };
         }
         if let Some(anchor) = self.anchor {
             t.anchor = clamp_offset(anchor);

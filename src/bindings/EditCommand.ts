@@ -254,8 +254,9 @@ position: Offset | null,
  */
 scale: Scale | null, 
 /**
- * Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at
- * the next is one whole turn between them.
+ * Clockwise turn in thousandths of a degree, from -360000 to 360000. 0 at one
+ * keyframe and 360000 at the next is one whole turn between them. Anything
+ * past a whole turn is wrapped round to what it looks like.
  */
 rotation: number | null, 
 /**

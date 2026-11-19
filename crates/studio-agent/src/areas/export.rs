@@ -155,8 +155,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Starts exporting one sequence by joining the stretches of footage it uses \
              as they are: no loss of quality, and many times quicker than \
              export.render. Only a plain cut qualifies: one track of picture with no \
-             gaps, every clip untouched (no speed, fade, effect, transform or \
-             keyframes), footage all of one kind at the sequence's size and frame \
+             gaps, every clip untouched (no speed, ramp, fade, level, effect, transform, blend \
+             or keyframes), footage all of one kind at the sequence's size and frame \
              rate. Anything else is refused with what stands in the way. An edit that \
              falls between keyframes has only the frames from there to the nearest \
              keyframe encoded, for H.264 footage; for other codecs it is refused with \

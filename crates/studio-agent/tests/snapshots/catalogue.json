@@ -99,7 +99,7 @@
             "type": "integer"
           },
           "frame": {
-            "description": "The frame of the timeline whose keyframe to remove. Left out, every one. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "The frame of the timeline whose keyframe to remove. Left out, every one. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -1228,7 +1228,7 @@
             "type": "integer"
           },
           "frame": {
-            "description": "The frame of the timeline to set it at, inside the clip. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "The frame of the timeline to set it at, inside the clip. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -1254,7 +1254,7 @@
             "description": "Where the picture sits, as x and y in thousandths of a pixel right and down\nfrom the centre of the frame."
           },
           "rotation": {
-            "description": "Clockwise turn in thousandths of a degree. 0 at one keyframe and 360000 at\nthe next is one whole turn between them.",
+            "description": "Clockwise turn in thousandths of a degree, from -360000 to 360000. 0 at one\nkeyframe and 360000 at the next is one whole turn between them. Anything\npast a whole turn is wrapped round to what it looks like.",
             "format": "int32",
             "type": [
               "integer",
@@ -1674,7 +1674,7 @@
         "readOnly": false
       },
       "default": false,
-      "description": "Starts exporting one sequence by joining the stretches of footage it uses as they are: no loss of quality, and many times quicker than export.render. Only a plain cut qualifies: one track of picture with no gaps, every clip untouched (no speed, fade, effect, transform or keyframes), footage all of one kind at the sequence's size and frame rate. Anything else is refused with what stands in the way. An edit that falls between keyframes has only the frames from there to the nearest keyframe encoded, for H.264 footage; for other codecs it is refused with the frames that would do. The answer says how many frames were encoded and how many copied. Comes straight back; export.status says how it ended.",
+      "description": "Starts exporting one sequence by joining the stretches of footage it uses as they are: no loss of quality, and many times quicker than export.render. Only a plain cut qualifies: one track of picture with no gaps, every clip untouched (no speed, ramp, fade, level, effect, transform, blend or keyframes), footage all of one kind at the sequence's size and frame rate. Anything else is refused with what stands in the way. An edit that falls between keyframes has only the frames from there to the nearest keyframe encoded, for H.264 footage; for other codecs it is refused with the frames that would do. The answer says how many frames were encoded and how many copied. Comes straight back; export.status says how it ended.",
       "inputSchema": {
         "$defs": {
           "Selector": {
@@ -3615,14 +3615,14 @@
             ]
           },
           "sourceStart": {
-            "description": "How far into the media the clip begins. Zero, or `start`, is its first\nframe. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "How far into the media the clip begins. Zero, or `start`, is its first\nframe. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
             ]
           },
           "start": {
-            "description": "Where on the timeline the clip begins. `end` appends after everything. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "Where on the timeline the clip begins. `end` appends after everything. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -3683,7 +3683,7 @@
             ]
           },
           "start": {
-            "description": "Where its first frame goes. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "Where its first frame goes. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -3723,7 +3723,7 @@
         "description": "Splits every listed clip (and its link group) that spans `at`.",
         "properties": {
           "at": {
-            "description": "The frame to cut at, which becomes the first frame of each right half. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "The frame to cut at, which becomes the first frame of each right half. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -3802,7 +3802,7 @@
             "type": "integer"
           },
           "frame": {
-            "description": "Where on the timeline that edge goes. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
+            "description": "Where on the timeline that edge goes. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
             "type": [
               "string",
               "integer"
@@ -3981,5 +3981,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.17.0"
+  "version": "2.17.1"
 }
