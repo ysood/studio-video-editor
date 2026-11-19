@@ -109,6 +109,15 @@ export function Gap() {
   return <span className="w-4 flex-none" />;
 }
 
+/**
+ * A hairline between two groups of toolbar controls that do different jobs, with the
+ * gap a `Gap` has on each side of it. Resolve and Premiere both rule their toolbars
+ * this way, and it is what lets a row of icons be read as three things and not nine.
+ */
+export function ToolbarRule() {
+  return <span role="separator" aria-orientation="vertical" className="mx-4 h-icon w-hairline flex-none bg-edge" />;
+}
+
 
 /**
  * Guidance shown where content will appear, with an optional action. Either half may

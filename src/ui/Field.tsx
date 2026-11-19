@@ -3,7 +3,7 @@ import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { controlBase, IconButton } from "./Button";
 import { Icon } from "./Icon";
@@ -76,11 +76,21 @@ interface CommitProps {
  * it takes the caret on mount and selects what is there, so typing replaces the old name.
  * `onDone` then says the input is finished with, whether it committed or reverted.
  */
-export function TextInput({ value, onCommit, disabled, ariaLabel, numeric, focused, onDone, className }: CommitProps & {
+/** How far a press on a number has to travel before it is a drag and not a click. */
+const SCRUB_SLACK = 3;
+
+/** Pointer handlers for a field that does more than take typing, such as a number that scrubs. */
+type ScrubHandlers = Pick<
+  InputHTMLAttributes<HTMLInputElement>,
+  "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel"
+>;
+
+export function TextInput({ value, onCommit, disabled, ariaLabel, numeric, focused, onDone, className, inputProps }: CommitProps & {
   numeric?: boolean;
   focused?: boolean;
   onDone?: () => void;
   className?: string;
+  inputProps?: ScrubHandlers;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -92,6 +102,7 @@ export function TextInput({ value, onCommit, disabled, ariaLabel, numeric, focus
       disabled={disabled}
       aria-label={ariaLabel}
       autoFocus={focused}
+      {...inputProps}
       onFocus={focused ? (e) => e.currentTarget.select() : undefined}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -212,7 +223,7 @@ export function SearchInput({ value, onChange, ariaLabel, placeholder, className
  * typed is rounded to that and brought inside `min` and `max` before it is committed,
  * so a field can never hand back a value its slider could not have.
  */
-export function NumberInput({ value, onCommit, disabled, ariaLabel, precision = 0, min, max, className }: {
+export function NumberInput({ value, onCommit, disabled, ariaLabel, precision = 0, min, max, step, className }: {
   value: number;
   onCommit: (value: number) => void;
   disabled?: boolean;
@@ -220,16 +231,64 @@ export function NumberInput({ value, onCommit, disabled, ariaLabel, precision = 
   precision?: number;
   min?: number;
   max?: number;
+  /**
+   * How much one pixel of a sideways drag on the number changes it. Given, the field
+   * can be scrubbed as well as typed in, which is how every editor's numbers work:
+   * press on the number and drag. A press that does not move is still a click.
+   */
+  step?: number;
   className?: string;
 }) {
   const scale = 10 ** precision;
+  const within = (next: number) =>
+    Math.min(max ?? Infinity, Math.max(min ?? -Infinity, Math.round(next * scale) / scale));
+  const [scrubbed, setScrubbed] = useState<number | null>(null);
+  const scrub = useRef<{ from: number; at: number; moved: boolean } | null>(null);
+  // What is shown while scrubbing is where the drag has got to; the document hears
+  // once, when it is let go, so a drag is one step to undo as a slider's is.
+  useEffect(() => setScrubbed(null), [value]);
+  const scrubbing: ScrubHandlers =
+    step === undefined || disabled
+      ? {}
+      : {
+          onPointerDown: (e) => {
+            // A field already being typed in is being typed in: the drag there
+            // selects text, as it should.
+            if (document.activeElement === e.currentTarget || e.button !== 0) return;
+            scrub.current = { from: value, at: e.clientX, moved: false };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          },
+          onPointerMove: (e) => {
+            const started = scrub.current;
+            if (!started) return;
+            const travelled = e.clientX - started.at;
+            // A few pixels of slack, so a click with an unsteady hand is still a click.
+            if (!started.moved && Math.abs(travelled) < SCRUB_SLACK) return;
+            started.moved = true;
+            setScrubbed(within(started.from + travelled * step));
+          },
+          onPointerUp: (e) => {
+            const started = scrub.current;
+            scrub.current = null;
+            if (!started?.moved) return;
+            e.currentTarget.blur();
+            const next = within(started.from + (e.clientX - started.at) * step);
+            if (next !== value) onCommit(next);
+            else setScrubbed(null);
+          },
+          onPointerCancel: () => {
+            scrub.current = null;
+            setScrubbed(null);
+          },
+        };
   return (
     <TextInput
       numeric
-      className={className}
-      value={value.toFixed(precision)}
+      className={cn(step !== undefined && !disabled && "cursor-ew-resize focus:cursor-text", className)}
+      value={(scrubbed ?? value).toFixed(precision)}
       disabled={disabled}
       ariaLabel={ariaLabel}
+      inputProps={scrubbing}
       onCommit={(text) => {
         // An emptied field is nothing typed, not a zero: `Number("")` is 0, and
         // clearing a speed to retype it must not set the clip to its slowest.
@@ -569,6 +628,7 @@ export function Param({ label, value, min, max, step, precision = 0, resetTo, on
         min={min}
         max={max}
         precision={precision}
+        step={step}
         disabled={disabled}
         ariaLabel={`${label} value`}
         onCommit={onCommit}
@@ -577,9 +637,10 @@ export function Param({ label, value, min, max, step, precision = 0, resetTo, on
         size="small"
         icon="reset"
         label={`Reset ${label.toLowerCase()}`}
-        // Hidden rather than removed, so the row does not reflow as a value leaves and
-        // returns to its default.
-        className={changed && !disabled ? undefined : "invisible"}
+        // Always there, and dim while there is nothing to put back, as Resolve's is:
+        // a control that only appears once a value has moved is one nobody knows is
+        // there until they have already needed it.
+        disabled={!changed || disabled}
         onClick={() => onCommit(resetTo)}
       />
     </div>

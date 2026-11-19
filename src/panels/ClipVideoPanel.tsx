@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import type { Clip } from "../bindings/Clip";
+import type { EditCommand } from "../bindings/EditCommand";
 import type { Effect } from "../bindings/Effect";
 import type { EffectKind } from "../bindings/EffectKind";
 import type { Rgb } from "../bindings/Rgb";
@@ -135,7 +136,7 @@ function TransformSection({ clip, clips, locked }: Selected) {
   // A tool setting rather than part of the document: Premiere keeps a Uniform Scale box
   // per clip, but nothing downstream cares, and one checkbox is one less thing to migrate.
   const [uniform, setUniform] = useState(t.scale.x === t.scale.y);
-  const change = (patch: TransformPatch) => void editAll(moveClips(clips, playhead, patch)).catch(fail);
+  const change = (patch: TransformPatch) => void runAll(edit, editAll, moveClips(clips, playhead, patch)).catch(fail);
   const scaleTo = (x: number, y: number) => change({ scale: { x, y } });
   // Everything but opacity, which is the next section's.
   const moved = !isIdentity({ ...t, opacity: MILLI });
@@ -283,7 +284,7 @@ function CompositeSection({ clip, ids, clips, locked }: Selected) {
         step={1}
         resetTo={100}
         disabled={locked}
-        onCommit={(percent) => void editAll(moveClips(clips, playhead, { opacity: fromPercent(percent) }))}
+        onCommit={(percent) => void runAll(edit, editAll, moveClips(clips, playhead, { opacity: fromPercent(percent) }))}
       />
       <Field label="Blend">
         <Select
@@ -574,6 +575,20 @@ function KeySection({ clip, ids, locked }: Selected) {
       )}
     </Section>
   );
+}
+
+/**
+ * One command as itself and several as one step, so that undo names what was done
+ * ("Undo Set keyframe") whenever it was one thing, and only says "several changes"
+ * when it was.
+ */
+function runAll(
+  edit: (command: EditCommand) => Promise<unknown>,
+  editAll: (commands: EditCommand[]) => Promise<unknown>,
+  commands: EditCommand[],
+): Promise<unknown> {
+  const [only] = commands;
+  return commands.length === 1 && only ? edit(only) : editAll(commands);
 }
 
 /** A tenth of a percent is the document's own unit here, so the rows show percent. */

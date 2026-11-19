@@ -24,7 +24,8 @@ export interface Selected {
 /** The reset at the end of a section's heading, there only while there is something to reset. */
 export function SectionReset({ label, show, onClick }: { label: string; show: boolean; onClick: () => void }) {
   return (
-    <IconButton size="small" icon="reset" label={label} className={show ? undefined : "invisible"} onClick={onClick} />
+    // Dim while there is nothing to put back, never gone: see `Param`.
+    <IconButton size="small" icon="reset" label={label} disabled={!show} onClick={onClick} />
   );
 }
 

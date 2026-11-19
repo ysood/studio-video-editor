@@ -29,6 +29,7 @@ export {
   Panel,
   PanelBody,
   PanelToolbar,
+  ToolbarRule,
   ProgressBar,
   Section,
   Spacer,

@@ -29,7 +29,7 @@ import {
   xToFrame,
   type View,
 } from "../timeline/geometry";
-import { ContextMenu, Gap, IconButton, Menu, type MenuEntry, Panel, PanelBody, PanelToolbar, Slider, Spacer, Timecode } from "../ui";
+import { ContextMenu, IconButton, Menu, type MenuEntry, Panel, PanelBody, PanelToolbar, Slider, Spacer, Timecode, ToolbarRule } from "../ui";
 import "./timeline.css";
 import type { Sequence } from "../bindings/Sequence";
 
@@ -482,7 +482,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     <Panel>
       <PanelToolbar>
         <Timecode frame={playhead} rate={rate} label="Playhead" />
-        <Gap />
+        <ToolbarRule />
         <IconButton icon="scissors" label="Split at playhead" shortcut="S" onClick={splitAtPlayhead} />
         <IconButton
           icon="trash"
@@ -495,6 +495,8 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
         <Spacer />
         <IconButton icon="magnet" label={snap ? "Snapping on" : "Snapping off"} shortcut="N" pressed={snap} onClick={() => setSnap(!snap)} />
         <IconButton icon="fit" label="Fit timeline" shortcut="\" onClick={zoomToFit} />
+        {/* What the edit snaps to and fits to, then how far in it is zoomed: two jobs. */}
+        <ToolbarRule />
         {/* A short slider between a minus and a plus, as in Resolve and Premiere: the
             buttons say which way is which and take a step at a time, and the slider is
             for getting somewhere far quickly. Double clicking it fits the timeline. */}

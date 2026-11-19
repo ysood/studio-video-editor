@@ -245,6 +245,8 @@ large they are relative to each other; none of Studio's colours, type or token v
 were changed to match it. "Kept" means the difference is Studio's own design and was
 left alone on purpose.
 
+Seven things changed and the rest were kept.
+
 | What | Resolve | Studio | Decision |
 |---|---|---|---|
 | Parameter row pitch | 19 | 24.5 (`size.control`) | Kept: Studio's one control height |
@@ -253,7 +255,9 @@ left alone on purpose.
 | Slider rail and handle | 1.5 and 7 | 1.75 and 8.75 | Kept: already brought down from a 4 and 14 that read as a volume control |
 | Number field share | 13% (41) | 15% (52) | Kept: holds 1600.0 without clipping |
 | Label | right aligned against the control | left aligned in a fixed column | Kept: every `Field` in the product is left aligned, and one panel differing would be the inconsistency |
-| Reset | every row, far right, dim until needed | every row, far right, hidden until needed | Kept: the column is held either way, so nothing reflows |
+| Reset | every row, far right, dim until needed | every row, far right, hidden until needed | **Changed**: always there, dim while there is nothing to put back. A control that appears only after a value has moved is one nobody knows is there |
+| Number fields | press and drag sideways to change the value; click to type | type only | **Added**: a `NumberInput` given a `step` scrubs, one step a pixel, committed once on release like a slider's drag. A press that does not move is still a click |
+| Toolbar groups | hairlines between groups of tools that do different jobs | one row, groups told apart by gaps alone | **Added**: `ToolbarRule`, in the timeline toolbar after the timecode and between fit and zoom |
 | Keyframe control | a diamond at the end of the row and of the section heading | none | **Added**: a diamond at the end of the Transform heading, beside the reset, empty or solid as Resolve's is |
 | Effect on/off | a switch leading the section heading | the same (`Section lead`) | Already matched |
 | Transport | five buttons centred under the picture, 24 apart | five, centred, 30 apart, play filled | Kept: the filled play is the one primary control on the page |
