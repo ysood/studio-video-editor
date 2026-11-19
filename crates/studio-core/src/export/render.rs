@@ -207,19 +207,49 @@ impl<'a> Piece<'a> {
         )
     }
 
-    /// How much of the clip's fade in is still to come at the start of this stretch,
-    /// and how much of its fade out falls inside it.
+    /// The fades of the clip that this stretch of it reaches, timed on the clip's own
+    /// clock rather than the stretch's.
     ///
-    /// A range that begins part way through a fade starts that fade from the bottom
-    /// again over what is left of it, rather than from where it had got to. That is a
-    /// simplification, it is confined to the first frames of a range that happens to
-    /// cut a fade, and the alternative is decoding every clip from its head.
-    fn fades(&self) -> (Frame, Frame) {
-        let fade_in = (self.clip.fade_in - self.into).clamp(0, self.length);
-        let cut_from_tail = self.clip.duration - self.into - self.length;
-        let fade_out = (self.clip.fade_out - cut_from_tail).clamp(0, self.length - fade_in);
-        (fade_in, fade_out)
+    /// A range that begins part way through a fade has to begin part way up it, so the
+    /// fade is described as the clip has it (from frame 0 of the clip, to its tail) and
+    /// [`Piece::clock`] says how far into the clip the first frame of the stretch is.
+    /// Timing the fade against the stretch instead would start it again from nothing at
+    /// the first frame, which for a still is the whole picture.
+    fn fades(&self) -> Fades {
+        let clip = self.clip;
+        let fade_out_from = clip.duration - clip.fade_out;
+        Fades {
+            fade_in: if self.into < clip.fade_in {
+                clip.fade_in
+            } else {
+                0
+            },
+            fade_out: if clip.fade_out > 0 && self.into + self.length > fade_out_from {
+                clip.fade_out
+            } else {
+                0
+            },
+            fade_out_from,
+        }
     }
+
+    /// The `setpts` that puts the first frame of this stretch where it is in the clip,
+    /// which is what [`Piece::fades`] counts from, when there is a fade to time. The
+    /// stretch is placed on the output's clock again straight after.
+    fn clock(&self, fades: &Fades, rate: Rational) -> Option<String> {
+        (self.into > 0 && (fades.fade_in > 0 || fades.fade_out > 0))
+            .then(|| format!("PTS-STARTPTS+{}/TB", seconds(rate, self.into)))
+    }
+}
+
+/// Fades on a clip's own clock: in frames from its first frame.
+struct Fades {
+    /// How long the fade in lasts, or zero if the stretch is past it.
+    fade_in: Frame,
+    /// How long the fade out lasts, or zero if the stretch ends before it.
+    fade_out: Frame,
+    /// The frame of the clip the fade out begins at.
+    fade_out_from: Frame,
 }
 
 fn window_of(sequence: &Sequence, range: Option<FrameRange>) -> Result<Window, RenderError> {
@@ -464,18 +494,21 @@ fn video_chain(
     }
     // On the alpha channel, so a fade reveals what is under the clip rather than
     // passing through black on the way.
-    let (fade_in, fade_out) = piece.fades();
-    if fade_in > 0 {
+    let fades = piece.fades();
+    if let Some(clock) = piece.clock(&fades, rate) {
+        chain.push(format!("setpts={clock}"));
+    }
+    if fades.fade_in > 0 {
         chain.push(format!(
             "fade=t=in:st=0:d={}:alpha=1",
-            seconds(rate, fade_in)
+            seconds(rate, fades.fade_in)
         ));
     }
-    if fade_out > 0 {
+    if fades.fade_out > 0 {
         chain.push(format!(
             "fade=t=out:st={}:d={}:alpha=1",
-            seconds(rate, piece.length - fade_out),
-            seconds(rate, fade_out)
+            seconds(rate, fades.fade_out_from),
+            seconds(rate, fades.fade_out)
         ));
     }
     chain.push(format!(
@@ -518,16 +551,27 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
             _ => {}
         }
     }
-    let (fade_in, fade_out) = piece.fades();
-    if fade_in > 0 {
-        chain.push(format!("afade=t=in:st=0:d={}", seconds(rate, fade_in)));
+    let fades = piece.fades();
+    let clock = piece.clock(&fades, rate);
+    if let Some(clock) = &clock {
+        chain.push(format!("asetpts={clock}"));
     }
-    if fade_out > 0 {
+    if fades.fade_in > 0 {
+        chain.push(format!(
+            "afade=t=in:st=0:d={}",
+            seconds(rate, fades.fade_in)
+        ));
+    }
+    if fades.fade_out > 0 {
         chain.push(format!(
             "afade=t=out:st={}:d={}",
-            seconds(rate, piece.length - fade_out),
-            seconds(rate, fade_out)
+            seconds(rate, fades.fade_out_from),
+            seconds(rate, fades.fade_out)
         ));
+    }
+    if clock.is_some() {
+        // The mix lines sounds up by their timestamps, so back onto the output's clock.
+        chain.push("asetpts=PTS-STARTPTS".to_string());
     }
     chain.push(format!("adelay={}S:all=1", samples(rate, piece.at, sr)));
     graph.push_str(&chain.join(","));
