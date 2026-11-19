@@ -28,6 +28,7 @@ const media: MediaAsset[] = [
     video: { width: 3840, height: 2160, frameRate: rate, codec: "prores" },
     audio: { sampleRate: 48000, channels: 2, codec: "pcm_s24le" },
     fingerprint,
+    proxy: null,
   },
   {
     id: id(),
@@ -38,6 +39,7 @@ const media: MediaAsset[] = [
     video: { width: 3840, height: 2160, frameRate: rate, codec: "prores" },
     audio: { sampleRate: 48000, channels: 2, codec: "pcm_s24le" },
     fingerprint,
+    proxy: null,
   },
   {
     id: id(),
@@ -48,6 +50,7 @@ const media: MediaAsset[] = [
     video: null,
     audio: { sampleRate: 48000, channels: 2, codec: "pcm_s24le" },
     fingerprint,
+    proxy: null,
   },
   {
     id: id(),
@@ -58,6 +61,7 @@ const media: MediaAsset[] = [
     video: { width: 1280, height: 720, frameRate: { num: 25, den: 1 }, codec: "png" },
     audio: null,
     fingerprint,
+    proxy: null,
   },
 ];
 

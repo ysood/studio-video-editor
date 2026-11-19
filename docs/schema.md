@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **8**
+Current `SCHEMA_VERSION`: **9**
 
 ## Shape
 
@@ -137,7 +137,22 @@ everything else, and the frontend's `transformAt` is the same arithmetic.
   the whole did. A retime keeps each keyframe at its share of the clip.
 - At most 32 set by commands; validation allows two more, for the pair a cut adds.
 - A turn goes the way the numbers say: 0 to 720000 is two whole turns, not none.
+- `ease` (version 9) on a keyframe is how the picture leaves it for the next:
+  `linear`, at a steady rate, or `smooth`, slowly away and slowly in, by 3t² - 2t³.
+  `Ease::progress` gives the share of the leg as a whole-number fraction, so the
+  result is still exact thousandths. A cut through a smooth leg is the one edit that
+  cannot leave the picture moving just as it did: each half eases on its own.
 - Effects are not keyed. Their numbers are one value for the clip.
+
+## Proxies
+
+`proxy` on a media asset (version 9) is the absolute path of a smaller copy of the
+file, or null. It is for the viewer and for nothing else: the picture plays from it
+when it is named and its file is there, and every export, every measurement and every
+interchange file reads `path`. A proxy has the same length and frame rate as what it
+stands for, so a frame of one is the same moment as the same frame of the other and no
+offset in the document means anything different. A proxy whose file is missing is not
+an error and not offline media; the original is simply played.
 
 ## Blend
 

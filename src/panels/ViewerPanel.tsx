@@ -64,6 +64,11 @@ function mediaUrl(media: MediaAsset): string {
   return convertFileSrc(media.path);
 }
 
+/** The picture plays from the proxy when the media has one; the sound never does. */
+function pictureUrl(media: MediaAsset): string {
+  return convertFileSrc(media.proxy ?? media.path);
+}
+
 /** One element per track and file, so a cut within a track reuses what is loaded. */
 function layerKey(layer: { track: { id: string }; media: MediaAsset }): string {
   return `${layer.track.id}\u0000${layer.media.id}`;
@@ -149,7 +154,7 @@ export function ViewerPanel() {
       if (visuals.current.has(key)) continue;
       const element =
         layer.media.kind === "image" ? document.createElement("img") : document.createElement("video");
-      element.src = mediaUrl(layer.media);
+      element.src = pictureUrl(layer.media);
       element.className = "viewer-media";
       element.addEventListener(element instanceof HTMLVideoElement ? "loadeddata" : "load", resync);
       if (element instanceof HTMLVideoElement) {

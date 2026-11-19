@@ -29,6 +29,7 @@ fn sample_project() -> Project {
             size_bytes: 1,
             modified_unix_ms: 0,
         },
+        proxy: None,
     };
     let media_id = media.id;
     let mut editor = Editor::new(project.clone());

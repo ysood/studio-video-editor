@@ -2,6 +2,7 @@
 import type { BlendMode } from "./BlendMode";
 import type { ClipEdge } from "./ClipEdge";
 import type { ClipId } from "./ClipId";
+import type { Ease } from "./Ease";
 import type { Effect } from "./Effect";
 import type { EffectKind } from "./EffectKind";
 import type { MediaAsset } from "./MediaAsset";
@@ -48,7 +49,15 @@ sequenceId: SequenceId,
 /**
  * The new name, 1 to 256 characters.
  */
-name: string, } | { "type": "ImportMedia", assets: Array<MediaAsset>, } | { "type": "RemoveMedia", 
+name: string, } | { "type": "ImportMedia", assets: Array<MediaAsset>, } | { "type": "SetMediaProxy", 
+/**
+ * The media, as it is in the bin.
+ */
+mediaId: MediaId, 
+/**
+ * Absolute path to the smaller copy. Left out, the media has no proxy.
+ */
+path: string | null, } | { "type": "RemoveMedia", 
 /**
  * The asset to take out of the bin.
  */
@@ -245,7 +254,13 @@ anchor: Offset | null,
 /**
  * 1000 is opaque and 0 is invisible.
  */
-opacity: number | null, } | { "type": "RemoveClipKeyframes", 
+opacity: number | null, 
+/**
+ * How the picture leaves this keyframe for the next: `linear`, at a steady
+ * rate, or `smooth`, starting and ending gently. Left out, a new keyframe is
+ * linear and an existing one keeps what it had.
+ */
+ease: Ease | null, } | { "type": "RemoveClipKeyframes", 
 /**
  * The clip.
  */

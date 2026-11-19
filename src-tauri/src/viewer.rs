@@ -95,7 +95,9 @@ fn stops_of(clip: &studio_core::model::Clip, rate: Rational) -> Vec<(i64, Transf
     let mut frames: Vec<i64> = Vec::new();
     for pair in clip.keyframes.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        if a.transform.rotation == b.transform.rotation {
+        let straight = a.ease == studio_core::model::Ease::Linear
+            && a.transform.rotation == b.transform.rotation;
+        if straight {
             frames.push(a.at);
         } else {
             frames.extend(a.at..b.at);
@@ -174,7 +176,16 @@ pub fn segments(project: &Project, sequence: &Sequence) -> Vec<Segment> {
                 let start = rate.frames_to_micros(clip.start);
                 let end = rate.frames_to_micros(clip.start + clip.duration);
                 out.push(Segment {
-                    path: media.path.clone(),
+                    // The picture plays from the proxy when there is one and its file
+                    // is there: it is the same length and rate, so every offset below
+                    // means the same in it. The sound stays the original's, which is
+                    // light to play and is what will be heard in the export.
+                    path: media
+                        .proxy
+                        .as_ref()
+                        .filter(|proxy| !audio && std::path::Path::new(proxy).is_file())
+                        .unwrap_or(&media.path)
+                        .clone(),
                     start_us: start,
                     duration_us: end - start,
                     source_start_us: rate.frames_to_micros(clip.source.source_start()),

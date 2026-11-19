@@ -101,6 +101,7 @@ describe("transformAt", () => {
   const at = (frame: number, x: number, opacity = MILLI) => ({
     at: frame,
     transform: { ...IDENTITY, position: { x, y: 0 }, opacity },
+    ease: "linear" as const,
   });
   const base = clip();
   const moving = { ...base, keyframes: [at(0, 0), at(47, 470_000, 0)] };
@@ -113,6 +114,15 @@ describe("transformAt", () => {
     expect(transformAt(moving, 10).position.x).toBe(100_000);
     // Rounded to a whole thousandth the way the core rounds it, half away from zero.
     expect(transformAt(moving, 10).opacity).toBe(787);
+  });
+
+  it("eases a smooth leg as the core does, slow away and slow in", () => {
+    const eased = { ...base, keyframes: [{ ...at(0, 0), ease: "smooth" as const }, at(47, 470_000)] };
+    // 3t² - 2t³ of the way at t = 12/47, which is less than the 12/47 a straight line has.
+    const t = 12 / 47;
+    expect(transformAt(eased, 12).position.x).toBeCloseTo(470_000 * (3 * t * t - 2 * t * t * t), -1);
+    expect(transformAt(eased, 12).position.x).toBeLessThan(transformAt(moving, 12).position.x);
+    expect(transformAt(eased, 36).position.x).toBeGreaterThan(transformAt(moving, 36).position.x);
   });
 
   it("holds before the first keyframe and after the last", () => {
@@ -132,7 +142,7 @@ describe("frameInClip", () => {
 
 describe("moveClips", () => {
   const still = clip({ id: "still" });
-  const keyed = clip({ id: "keyed", start: 100, duration: 50, keyframes: [{ at: 0, transform: IDENTITY }] });
+  const keyed = clip({ id: "keyed", start: 100, duration: 50, keyframes: [{ at: 0, transform: IDENTITY, ease: "linear" }] });
 
   it("sets one transform on the clips that sit still and a keyframe on each that does not", () => {
     const commands = moveClips([still, keyed], 120, { opacity: 500 });

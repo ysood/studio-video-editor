@@ -42,6 +42,7 @@ function project(tracks: Track[]): Project {
         video: { width: 1920, height: 1080, frameRate: { num: 24, den: 1 }, codec: "h264" },
         audio: { sampleRate: 48000, channels: 2, codec: "aac" },
         fingerprint: { sizeBytes: 1, modifiedUnixMs: 0 },
+        proxy: null,
       },
     ],
     sequences: [{

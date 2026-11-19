@@ -165,6 +165,18 @@ function TransformSection({ clip, clips, locked }: Selected) {
         </>
       }
     >
+      {onKey && (
+        <Field label="Ease out">
+          {/* On the keyframe the playhead is at, since it is that keyframe's to have:
+              how the picture leaves it for the next. */}
+          <Switch
+            checked={clip.keyframes.find((k) => k.at === frame - clip.start)?.ease === "smooth"}
+            disabled={locked}
+            ariaLabel="Leave this keyframe gently and arrive at the next gently"
+            onChange={(smooth) => void edit(setKeyframe(clip.id, frame, { ease: smooth ? "smooth" : "linear" })).catch(fail)}
+          />
+        </Field>
+      )}
       <Param
         label={uniform ? "Zoom %" : "Zoom X %"}
         value={asPercent(t.scale.x)}

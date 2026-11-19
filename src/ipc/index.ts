@@ -90,6 +90,11 @@ export const ipc = {
   renderStart: (sequenceId: string, path: string, settings: RenderSettings) =>
     invoke<void>("render_start", { sequenceId, path, settings }),
   renderCancel: () => invoke<void>("render_cancel"),
+  /**
+   * Start making a smaller copy of one media file for the viewer to play, and name it
+   * as that media's proxy. Progress arrives as a render's does.
+   */
+  mediaMakeProxy: (mediaId: string, path: string) => invoke<Snapshot>("media_make_proxy", { mediaId, path }),
   // The projects this machine has opened, newest first.
   closeProject: () => invoke<void>("project_close"),
   recentsList: () => invoke<Recent[]>("recents_list"),

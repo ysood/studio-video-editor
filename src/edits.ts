@@ -4,6 +4,7 @@
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
 import { frameInClip } from "./clip";
+import type { Ease } from "./bindings/Ease";
 import type { EditCommand } from "./bindings/EditCommand";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
@@ -161,7 +162,11 @@ export function setDissolve(clipIds: string[], frames: number): EditCommand {
 }
 
 /** Set part of the transform at one frame of a clip, making a keyframe there. */
-export function setKeyframe(clipId: string, frame: number, patch: TransformPatch): EditCommand {
+export function setKeyframe(
+  clipId: string,
+  frame: number,
+  patch: TransformPatch & { ease?: Ease },
+): EditCommand {
   return {
     type: "SetClipKeyframe",
     clipId,
@@ -171,6 +176,7 @@ export function setKeyframe(clipId: string, frame: number, patch: TransformPatch
     rotation: null,
     anchor: null,
     opacity: null,
+    ease: null,
     ...patch,
   };
 }

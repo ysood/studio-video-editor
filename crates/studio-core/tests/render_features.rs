@@ -2150,6 +2150,7 @@ fn key(clip: ClipId, frame: Frame) -> EditCommand {
         rotation: None,
         anchor: None,
         opacity: None,
+        ease: None,
     }
 }
 
@@ -2187,6 +2188,7 @@ fn moving(dir: &Path) -> (Scene, ClipId) {
             rotation: None,
             anchor: None,
             opacity: None,
+            ease: None,
         },
         other => other,
     });
@@ -2199,6 +2201,7 @@ fn moving(dir: &Path) -> (Scene, ClipId) {
             rotation: None,
             anchor: None,
             opacity: None,
+            ease: None,
         },
         other => other,
     });
@@ -2239,6 +2242,7 @@ fn a_keyframed_opacity_takes_the_picture_away_over_the_clip() {
             rotation: None,
             anchor: None,
             opacity: Some(0),
+            ease: None,
         },
         other => other,
     });
@@ -2263,6 +2267,7 @@ fn a_keyframed_turn_and_size_change_together() {
         rotation: Some(rotation),
         anchor: None,
         opacity: None,
+        ease: None,
     };
     s.apply(bar(0, 0));
     s.apply(bar(47, 90_000));
@@ -2382,11 +2387,111 @@ fn a_clip_with_as_many_keyframes_as_it_may_have_still_renders() {
             rotation: Some(index as Milli * 1000),
             anchor: None,
             opacity: Some(MILLI - index as Milli * 10),
+            ease: None,
         });
     }
     let out = s.render_h264(dir.path(), "many.mp4");
     assert!(
         is_green(rgb_at(&out, 1.5, 160, 90)),
         "still drawn at the end"
+    );
+}
+
+// ---- easing and proxies ----
+
+#[test]
+fn a_smooth_keyframe_starts_and_ends_gently_and_meets_a_linear_one_in_the_middle() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // The same move twice, once at a steady rate and once eased.
+    let centre_of = |ease: Ease, name: &str| {
+        let (mut s, top) = green_over_red(dir.path());
+        let at = |frame, x: Milli, ease| EditCommand::SetClipKeyframe {
+            clip_id: top,
+            frame,
+            position: Some(Offset { x, y: 0 }),
+            scale: Some(Scale { x: 250, y: 250 }),
+            rotation: None,
+            anchor: None,
+            opacity: None,
+            ease: Some(ease),
+        };
+        s.apply(at(0, -100_000, ease));
+        s.apply(at(47, 100_000, Ease::Linear));
+        let out = s.render_h264(dir.path(), name);
+        // The middle of the picture along the row through it, at a frame.
+        move |frame: f64| {
+            let row = frame_bytes(&out, frame / 24.0, "format=rgb24,crop=320:1:0:90", "rgb24");
+            let green: Vec<usize> = (0..320)
+                .filter(|x| is_green([row[x * 3], row[x * 3 + 1], row[x * 3 + 2]]))
+                .collect();
+            (green[0] + green[green.len() - 1]) as f64 / 2.0
+        }
+    };
+    let linear = centre_of(Ease::Linear, "linear.mp4");
+    let smooth = centre_of(Ease::Smooth, "smooth.mp4");
+    // A quarter of the way in, the eased one has not got as far; three quarters in,
+    // it has got further; half way, they are in the same place.
+    assert!(smooth(12.0) + 8.0 < linear(12.0), "slow away");
+    assert!(smooth(36.0) > linear(36.0) + 8.0, "and slow in");
+    assert!(
+        (smooth(24.0) - linear(24.0)).abs() < 6.0,
+        "together in the middle"
+    );
+    // And the eased one is where the document says it is: 3t² - 2t³ of the way.
+    let t: f64 = 12.0 / 47.0;
+    let expected = 60.0 + 200.0 * (3.0 * t * t - 2.0 * t * t * t);
+    assert!(
+        (smooth(12.0) - expected).abs() < 4.0,
+        "{} against {expected}",
+        smooth(12.0)
+    );
+}
+
+#[test]
+fn a_proxy_is_smaller_and_lasts_exactly_as_long_as_what_it_stands_for() {
+    require_ffmpeg!();
+    use studio_core::export::render::{proxy_plan, PROXY_HEIGHT};
+    let dir = tempfile::tempdir().unwrap();
+    let big = make(
+        dir.path(),
+        "big.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=1920x1080:r=24:d=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+        ],
+    );
+    let media = probe(&big);
+    let out = dir.path().join("big.proxy.mp4");
+    let plan = proxy_plan(&media, Rational::new(24, 1), &out).unwrap();
+    run_args(&plan.args);
+    let json = probe_json(&out);
+    let stream = stream_of(&json, "video");
+    assert_eq!(stream["height"].as_u64(), Some(u64::from(PROXY_HEIGHT)));
+    assert_eq!(stream["width"].as_u64(), Some(960));
+    assert_eq!(stream["r_frame_rate"], "24/1");
+    let (a, b) = (stream_seconds(&big, "v:0"), stream_seconds(&out, "v:0"));
+    assert!((a - b).abs() < 0.05, "the same length: {a} and {b}");
+    assert!(
+        std::fs::metadata(&out).unwrap().len() < std::fs::metadata(&big).unwrap().len(),
+        "and smaller"
+    );
+
+    // A file already smaller than a proxy is not made bigger.
+    let small = busy(dir.path());
+    let media = probe(&small);
+    let out = dir.path().join("small.proxy.mp4");
+    run_args(&proxy_plan(&media, Rational::new(24, 1), &out).unwrap().args);
+    assert_eq!(
+        stream_of(&probe_json(&out), "video")["height"].as_u64(),
+        Some(360)
     );
 }

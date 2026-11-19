@@ -22,7 +22,7 @@ output resolution override, and other containers, audio-only and image-sequence 
 | Black detection (`blackdetect`) | Yes | `media.find_black` |
 | Loudness measurement (`loudnorm` analysis, EBU R128) | Yes | `media.measure_loudness` |
 | Thumbnails and contact sheets of a clip (`fps`, `scale`, `tile`) | Yes. The bin's own tiles are drawn by the webview from the file and need no FFmpeg | `media.contact_sheet` |
-| Proxy workflow (edit on small copies, render from the originals) | No. ProRes 422 Proxy is a render codec, and `media.copy_range` cuts a selection out without loss, but nothing swaps a proxy in for its original | |
+| Proxy workflow: a 540 line H.264 copy made of a file, played by the viewer in its place, with every export still reading the original | Yes. Made one file at a time, on request, not on import | `media.make_proxy`, `media.set_proxy` |
 
 The four analysis tools take a **clip** and answer in **timeline frames**, mapped
 through the clip's position and speed, so an answer can be acted on as it stands.
@@ -49,7 +49,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
 | Masks: rectangle or ellipse, feathered, inverted (`geq` on the alpha) | Yes. Drawn bezier masks: No | `clip.set_effect` (`mask`) |
-| Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, straight lines between keyframes. Eased curves: No. Keyframed effect numbers: No, one value per clip | `clip.set_keyframe`, `clip.remove_keyframes` |
+| Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, each leg at a steady rate or eased (smooth in and out). Drawn speed curves: No. Keyframed effect numbers: No, one value per clip | `clip.set_keyframe`, `clip.remove_keyframes` |
 | Tone curve: shadows, midtones, highlights (`curves`) | Yes. Per-channel and freely drawn curves: No | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 

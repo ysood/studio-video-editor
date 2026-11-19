@@ -554,11 +554,14 @@ fn over_time(
     for index in (0..keys.len() - 1).rev() {
         let (from, to) = (keys[index].at, keys[index + 1].at);
         let (a, b) = (values[index], values[index + 1]);
-        let leg = format!(
-            "({a:.6}+{:.6}*clip(({frame}-{from})/{},0,1))",
-            b - a,
-            to - from
-        );
+        let along = format!("clip(({frame}-{from})/{},0,1)", to - from);
+        let along = match keys[index].ease {
+            crate::model::Ease::Linear => along,
+            // 3t² - 2t³ of how far along the leg it is, as `Ease::progress` has it.
+            // Kept in a variable so the leg is worked out once and not three times.
+            crate::model::Ease::Smooth => format!("(st(1,{along})*ld(1)*(3-2*ld(1)))"),
+        };
+        let leg = format!("({a:.6}+{:.6}*{along})", b - a);
         out = format!("if(lt({frame},{to}),{leg},{out})");
     }
     out
@@ -1196,6 +1199,68 @@ fn tempo(speed: Milli) -> Vec<String> {
     }
     out.push(format!("atempo={left:.6}"));
     out
+}
+
+/// The height of a proxy's picture. Small enough to decode in real time on a laptop
+/// from footage that would not, and large enough to judge focus and framing by.
+pub const PROXY_HEIGHT: u32 = 540;
+
+/// Arguments that make a proxy of one media file: a smaller, lighter copy with the
+/// same length and frame rate, so that every frame of it is the same moment as the
+/// same frame of the original and the viewer can play one for the other.
+///
+/// H.264 with a keyframe every half second or so, because a proxy is scrubbed far
+/// more than it is played and a scrub can only land on a keyframe quickly. Never
+/// larger than the original: a file already smaller than a proxy is left its size.
+pub fn proxy_plan(
+    media: &crate::model::MediaAsset,
+    rate: Rational,
+    output: &Path,
+) -> Result<RenderPlan, RenderError> {
+    if !media.path.starts_with('/') {
+        return Err(RenderError::RelativePath(media.path.clone()));
+    }
+    if !output.is_absolute() {
+        return Err(RenderError::RelativePath(output.display().to_string()));
+    }
+    if media.video.is_none() || media.kind == MediaKind::Image {
+        return Err(invalid(
+            "only media with a moving picture has a proxy: a still or a sound plays as it is",
+        ));
+    }
+    let duration_us = media.duration_us.unwrap_or(0).max(1);
+    let mut args = common_args();
+    args.extend(strings(&["-progress", "pipe:1", "-nostats", "-i"]));
+    args.push(format!("file:{}", media.path));
+    args.extend(strings(&["-map", "0:v:0", "-map", "0:a?", "-vf"]));
+    args.push(format!(
+        "scale=-2:{}",
+        filter_value(&format!("min({PROXY_HEIGHT},ih)"))
+    ));
+    args.extend(strings(&[
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "24",
+        "-g",
+        "12",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+    ]));
+    args.push(format!("file:{}", output.display()));
+    Ok(RenderPlan {
+        args,
+        duration_frames: rate.micros_to_frames_floor(duration_us),
+        duration_us,
+    })
 }
 
 fn common_args() -> Vec<String> {

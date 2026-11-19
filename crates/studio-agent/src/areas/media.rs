@@ -4,15 +4,39 @@ use crate::commands::{Names, Spec};
 use crate::tool::{Annotations, Area};
 
 /// The commands in this area that are tools.
-pub(crate) const SPECS: &[Spec] = &[Spec {
-    variant: "RemoveMedia",
-    name: "media.remove",
-    area: Area::Media,
-    title: "Remove media from the bin",
-    annotations: Annotations::REMOVES,
-    default: false,
-    names: &[("mediaId", Names::Media)],
-}];
+pub(crate) const SPECS: &[Spec] = &[
+    Spec {
+        variant: "SetMediaProxy",
+        name: "media.set_proxy",
+        area: Area::Media,
+        title: "Name or remove a media file's proxy",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("mediaId", Names::Media)],
+    },
+    Spec {
+        variant: "RemoveMedia",
+        name: "media.remove",
+        area: Area::Media,
+        title: "Remove media from the bin",
+        annotations: Annotations::REMOVES,
+        default: false,
+        names: &[("mediaId", Names::Media)],
+    },
+];
+
+/// Media to make a smaller copy of.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProxyArgs {
+    /// The media, by the id query.media gives it.
+    pub media_id: String,
+    /// Where to write the proxy: an absolute path ending in .mp4.
+    pub path: String,
+    /// Replace a file already at the path. Left out, an existing file is a refusal.
+    #[serde(default)]
+    pub overwrite: bool,
+}
 
 use super::Context;
 use crate::error::ToolError;
@@ -104,6 +128,21 @@ pub(crate) fn tools() -> Vec<Tool> {
             false,
         ),
         Tool {
+            annotations: Annotations::REMOVES.not_idempotent().reaching_outside(),
+            ..looks(
+                "media.make_proxy",
+                "Make a smaller copy of media for the viewer to play",
+                "Starts making a proxy of one media file, a smaller copy of the same \
+                 length and frame rate, and names it as that media's proxy, so the \
+                 viewer plays it in place of an original too heavy to play smoothly. \
+                 Comes straight back; export.status says how far along it is. Exports \
+                 are not affected: a render always reads the original. Until the copy \
+                 is finished the viewer goes on playing the original.",
+                crate::schema_of::<ProxyArgs>(),
+                false,
+            )
+        },
+        Tool {
             // A file is written, and with overwrite set one is replaced.
             annotations: Annotations::REMOVES.not_idempotent().reaching_outside(),
             ..looks(
@@ -151,8 +190,65 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
         "media.find_cuts" => crate::analyse::cuts(ctx, arguments),
         "media.find_black" => crate::analyse::black(ctx, arguments),
         "media.measure_loudness" => crate::analyse::loudness(ctx, arguments),
+        "media.make_proxy" => make_proxy(ctx, arguments),
         "media.contact_sheet" => crate::analyse::contact_sheet(ctx, arguments),
         "media.copy_range" => crate::analyse::copy_range(ctx, arguments),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
+}
+
+fn make_proxy(ctx: &mut Context<'_>, arguments: Value) -> Result<Value, ToolError> {
+    use crate::error::ToolErrorCode;
+    let revision = ctx.session.revision();
+    let args: ProxyArgs = crate::parse(arguments, revision)?;
+    super::export::idle(ctx)?;
+    let output = super::export::destination(ctx, &args.path, Some("mp4"), args.overwrite)?;
+    let bad = |why: String, remedy: &str| {
+        ToolError::new(ToolErrorCode::InvalidArgument, why, revision).with_remedy(remedy)
+    };
+    let project = ctx.session.project();
+    let media = studio_core::ids::MediaId::parse(args.media_id.trim())
+        .and_then(|id| project.media(id))
+        .ok_or_else(|| {
+            ToolError::new(
+                ToolErrorCode::BadSelector,
+                format!("no media called {}", args.media_id),
+                revision,
+            )
+            .with_remedy("query.media lists the bin with each asset's id")
+        })?
+        .clone();
+    if ctx.host.offline().contains(&media.id) {
+        return Err(ToolError::host(
+            format!("{} is not where the project says it is", media.name),
+            revision,
+        )
+        .with_remedy("query.media lists what is offline; the file has to be put back first"));
+    }
+    if output == std::path::Path::new(&media.path) {
+        return Err(bad(
+            "that is the file the proxy would be made from".into(),
+            "choose another name",
+        ));
+    }
+    let rate = project.first_sequence().format.frame_rate;
+    let plan = studio_core::export::render::proxy_plan(&media, rate, &output)
+        .map_err(|e| bad(e.to_string(), "name media that has a moving picture"))?;
+    // The copy is started before the document says there is one: a document naming
+    // a proxy that was never started is a worse thing to be left with than a copy
+    // nobody has named, and the viewer ignores a proxy whose file is not there yet.
+    ctx.host.start_render(plan, &output)?;
+    let command = studio_core::edit::EditCommand::SetMediaProxy {
+        media_id: media.id,
+        path: Some(output.display().to_string()),
+    };
+    ctx.session
+        .apply(&command)
+        .map_err(|e| ToolError::from_edit(e, revision))?;
+    Ok(serde_json::json!({
+        "started": true,
+        "media": media.name,
+        "proxy": output.display().to_string(),
+        "next": "export.status says how far along it is and how it ended",
+    }))
 }

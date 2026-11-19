@@ -474,6 +474,39 @@ pub fn render_start(
     jobs::start_render(&app, &state, plan, output)
 }
 
+/// Start making a proxy of one media file and name it as that media's proxy.
+///
+/// The same two steps the assistant's `media.make_proxy` takes, for the bin's own
+/// menu: a pane is not subject to which tools the assistant has switched on.
+#[tauri::command]
+pub fn media_make_proxy(
+    media_id: studio_core::ids::MediaId,
+    path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Snapshot> {
+    let output = absolute(&path)?;
+    let plan = {
+        let slot = state.session();
+        let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        let media = project.media(media_id).ok_or_else(|| {
+            CommandError::new(ErrorCode::NotFound, "that media is not in the project")
+        })?;
+        let rate = project.first_sequence().format.frame_rate;
+        render::proxy_plan(media, rate, &output)?
+    };
+    jobs::start_render(&app, &state, plan, output.clone())?;
+    let mut slot = state.session();
+    slot.as_mut()
+        .ok_or_else(no_project)?
+        .editor
+        .apply(&EditCommand::SetMediaProxy {
+            media_id,
+            path: Some(output.display().to_string()),
+        })?;
+    reply(&app, slot)
+}
+
 #[tauri::command]
 pub fn render_cancel(state: State<'_, AppState>) {
     jobs::cancel(&state);

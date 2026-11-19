@@ -263,7 +263,7 @@ function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gi
 - hints that agree with each other and with the area (a query only reads; only the bin
   and exports reach outside the document)
 - `expectedRevision` on exactly the tools that write
-- undo never offered to another process, and a default surface of at most 14 tools
+- undo never offered to another process, and a default surface of at most 22 tools
 - a snapshot of the whole published surface, which fails on any change until
   `CATALOGUE_VERSION` is bumped and the snapshot regenerated with
   `STUDIO_UPDATE_SNAPSHOT=1`

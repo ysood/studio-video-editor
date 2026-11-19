@@ -137,6 +137,7 @@ pub fn parse(json: &str, path: &Path, fingerprint: Fingerprint) -> Result<MediaA
         },
         audio,
         fingerprint,
+        proxy: None,
     })
 }
 

@@ -246,7 +246,7 @@ pub(crate) fn destination(
     Ok(path.to_path_buf())
 }
 
-fn idle(ctx: &Context<'_>) -> Result<(), ToolError> {
+pub(crate) fn idle(ctx: &Context<'_>) -> Result<(), ToolError> {
     if matches!(ctx.host.job(), JobStatus::Running { .. }) {
         return Err(
             ToolError::busy("another export is running", ctx.session.revision())

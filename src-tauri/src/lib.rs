@@ -45,6 +45,7 @@ pub fn run() {
             commands::export_package,
             commands::render_start,
             commands::render_cancel,
+            commands::media_make_proxy,
             commands::native_menu_active,
             commands::viewer_set_rect,
             commands::viewer_sync,

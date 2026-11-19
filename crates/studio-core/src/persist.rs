@@ -91,6 +91,26 @@ fn migrate(value: &mut Value, from: u32) {
                     .or_insert_with(|| Value::Array(Vec::new()));
             });
         }
+        if version == 8 {
+            // v9 lets a keyframe ease into the next, and lets media name a smaller
+            // copy of itself for the viewer. Every keyframe before that was linear
+            // and no media had a proxy.
+            for_each_clip(value, |clip| {
+                let keys = clip.get_mut("keyframes").and_then(Value::as_array_mut);
+                for key in keys.into_iter().flatten() {
+                    if let Some(key) = key.as_object_mut() {
+                        key.entry("ease")
+                            .or_insert_with(|| Value::String("linear".into()));
+                    }
+                }
+            });
+            let media = value.get_mut("media").and_then(Value::as_array_mut);
+            for asset in media.into_iter().flatten() {
+                if let Some(asset) = asset.as_object_mut() {
+                    asset.entry("proxy").or_insert(Value::Null);
+                }
+            }
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

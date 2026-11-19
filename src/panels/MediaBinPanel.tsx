@@ -5,6 +5,7 @@ import type { MediaId } from "../bindings/MediaId";
 import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag } from "../edits";
 import { chord } from "../keyboard";
 import { formatDuration, formatRate } from "../format";
+import { ipc } from "../ipc";
 import { useEditor } from "../store";
 import { useTheme } from "../theme";
 import { cn } from "../lib/cn";
@@ -198,10 +199,35 @@ export function MediaBinPanel() {
     },
   ];
 
+  // Beside the original, under a name that says what it is: a proxy somewhere else
+  // is one more thing to lose track of, and a folder that can hold the footage can
+  // hold a copy a fraction of its size.
+  const makeProxy = async (m: MediaAsset) => {
+    const store = useEditor.getState();
+    try {
+      const path = m.path.replace(/(\.[^./]+)?$/, ".proxy.mp4");
+      store.setSnapshot(await ipc.mediaMakeProxy(m.id, path));
+      store.setJob({ kind: "render", fraction: 0 });
+      store.notify("info", `Making a proxy of ${m.name}`);
+    } catch (error) {
+      store.fail(error);
+    }
+  };
+  // The file is left where it is: it is the document that stops naming it.
+  const removeProxy = (m: MediaAsset) => useEditor.getState().edit({ type: "SetMediaProxy", mediaId: m.id, path: null });
+
   const menuFor = (m: MediaAsset): MenuEntry[] => {
     const used = usedIds.has(m.id);
     return [
       { label: "Add to timeline", icon: "plus", onSelect: () => void insertMedia(m.id, playhead) },
+      // Only footage has a proxy: a still or a sound is light enough to play as it is.
+      ...(m.kind === "video"
+        ? [
+            m.proxy
+              ? ({ label: "Remove proxy", icon: "close", onSelect: () => void removeProxy(m) } satisfies MenuEntry)
+              : ({ label: "Make proxy for the viewer", icon: "video", onSelect: () => void makeProxy(m) } satisfies MenuEntry),
+          ]
+        : []),
       { type: "separator" },
       {
         label: used ? "Remove (used on the timeline)" : "Remove from project",

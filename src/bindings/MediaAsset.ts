@@ -21,4 +21,11 @@ durationUs: number | null, video: VideoInfo | null, audio: AudioInfo | null,
 /**
  * Detects a file replaced on disk since import.
  */
-fingerprint: Fingerprint, };
+fingerprint: Fingerprint, 
+/**
+ * Absolute path to a smaller copy of the file, for the viewer to play in place
+ * of the original when the original is too heavy to play smoothly. Only ever
+ * looked at: every export, and every measurement, reads `path`. `None` for
+ * media that has none, and a proxy whose file is missing is simply not used.
+ */
+proxy: string | null, };

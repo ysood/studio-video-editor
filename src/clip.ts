@@ -131,7 +131,14 @@ export function transformAt(clip: Clip, into: number): Transform {
   const next = keys.findIndex((k) => k.at > into);
   const a = keys[next - 1]!;
   const b = keys[next]!;
-  const mix = (from: number, to: number) => between(from, to, into - a.at, b.at - a.at);
+  // How far along the leg, as `Ease::progress` in the core has it. A smooth leg's
+  // fraction is a cube, too large to hold exactly here, so it is taken as a share of
+  // a million: the picture is within a thousandth of a pixel of the render's.
+  const [done, of] = [into - a.at, b.at - a.at];
+  const SHARE = 1_000_000;
+  const [travelled, whole] =
+    a.ease === "smooth" ? [Math.round(((done * done * (3 * of - 2 * done)) / (of * of * of)) * SHARE), SHARE] : [done, of];
+  const mix = (from: number, to: number) => between(from, to, travelled, whole);
   const [s, t] = [a.transform, b.transform];
   return {
     position: { x: mix(s.position.x, t.position.x), y: mix(s.position.y, t.position.y) },

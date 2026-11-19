@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -164,6 +164,11 @@ pub struct MediaAsset {
     pub audio: Option<AudioInfo>,
     /// Detects a file replaced on disk since import.
     pub fingerprint: Fingerprint,
+    /// Absolute path to a smaller copy of the file, for the viewer to play in place
+    /// of the original when the original is too heavy to play smoothly. Only ever
+    /// looked at: every export, and every measurement, reads `path`. `None` for
+    /// media that has none, and a proxy whose file is missing is simply not used.
+    pub proxy: Option<String>,
 }
 
 impl MediaAsset {
@@ -326,6 +331,35 @@ pub struct Keyframe {
     pub at: Frame,
     /// Where the picture is, how large, how turned and how opaque at that frame.
     pub transform: Transform,
+    /// How the picture leaves this keyframe for the next: at a steady rate, or
+    /// starting and ending gently.
+    pub ease: Ease,
+}
+
+/// How a picture travels from one keyframe to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Ease {
+    /// At a steady rate, in a straight line.
+    #[default]
+    Linear,
+    /// Slowly away, quickly through the middle, slowly in: what a move made by hand
+    /// looks like. The curve is 3t² - 2t³, the usual one.
+    Smooth,
+}
+
+impl Ease {
+    /// How far along a leg the picture is after `done` of its `of` frames, as a
+    /// fraction: the numerator and the denominator.
+    pub fn progress(self, done: Frame, of: Frame) -> (i128, i128) {
+        let (done, of) = (i128::from(done), i128::from(of.max(1)));
+        match self {
+            Ease::Linear => (done, of),
+            Ease::Smooth => (done * done * (3 * of - 2 * done), of * of * of),
+        }
+    }
 }
 
 /// More than anybody sets by hand, and few enough that the expressions a renderer
@@ -333,9 +367,8 @@ pub struct Keyframe {
 pub const MAX_KEYFRAMES: usize = 32;
 
 /// A value part of the way from `a` to `b`, to the nearest whole thousandth.
-fn between(a: Milli, b: Milli, done: Frame, of: Frame) -> Milli {
+fn between(a: Milli, b: Milli, done: i128, of: i128) -> Milli {
     let (a, b) = (i128::from(a), i128::from(b));
-    let (done, of) = (i128::from(done), i128::from(of.max(1)));
     let travelled = (b - a) * done;
     // Rounded half away from zero, so going from a to b and from b to a pass
     // through the same values.
@@ -347,7 +380,7 @@ impl Transform {
     /// The transform part of the way from this one to `to`: every number moved the
     /// same share of its own distance. A turn goes the way the numbers say, so 0 to
     /// 720 degrees is two whole turns and not none.
-    pub fn toward(self, to: Transform, done: Frame, of: Frame) -> Transform {
+    pub fn toward(self, to: Transform, (done, of): (i128, i128)) -> Transform {
         let mix = |a, b| between(a, b, done, of);
         Transform {
             position: Offset {
@@ -506,7 +539,8 @@ impl Clip {
         }
         let next = keys.partition_point(|k| k.at <= into);
         let (a, b) = (keys[next - 1], keys[next]);
-        a.transform.toward(b.transform, into - a.at, b.at - a.at)
+        a.transform
+            .toward(b.transform, a.ease.progress(into - a.at, b.at - a.at))
     }
 
     /// The keyframes of the stretch of this clip that starts `from` frames in and
@@ -520,9 +554,18 @@ impl Clip {
             return Vec::new();
         }
         let last = length - 1;
+        // The leg a frame is on, for the ease the new end keyframes take: each half
+        // of a cut move then leaves its first frame as the whole left its keyframe.
+        // A cut through a smooth move is the one case that cannot come out the same:
+        // each half eases on its own, where the whole eased once.
+        let ease_at = |into: Frame| {
+            let before = self.keyframes.partition_point(|k| k.at <= into);
+            self.keyframes[before.saturating_sub(1)].ease
+        };
         let mut out = vec![Keyframe {
             at: 0,
             transform: self.transform_at(from),
+            ease: ease_at(from),
         }];
         out.extend(
             self.keyframes
@@ -530,13 +573,14 @@ impl Clip {
                 .filter(|k| k.at > from && k.at < from + last)
                 .map(|k| Keyframe {
                     at: k.at - from,
-                    transform: k.transform,
+                    ..*k
                 }),
         );
         if last > 0 {
             out.push(Keyframe {
                 at: last,
                 transform: self.transform_at(from + last),
+                ease: ease_at(from + last),
             });
         }
         out

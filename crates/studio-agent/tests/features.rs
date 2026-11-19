@@ -2384,3 +2384,54 @@ fn removing_a_keyframe_at_a_frame_no_clip_could_have_is_a_refusal_and_not_a_cras
     };
     assert!(studio_core::apply(session.project(), &far).is_err());
 }
+
+// --------------------------------------------------------------------------- proxies
+
+#[test]
+fn making_a_proxy_starts_the_copy_and_names_it_and_exports_still_read_the_original() {
+    let mut session = session();
+    let host = Fake::saying("");
+    let id = session.project().media[0].id.to_string();
+    let out = ok_on(
+        &mut session,
+        &host,
+        "media.make_proxy",
+        json!({ "mediaId": id, "path": "/proxies/shot.proxy.mp4" }),
+    );
+    assert_eq!(out["started"], json!(true));
+    assert_eq!(
+        session.project().media[0].proxy.as_deref(),
+        Some("/proxies/shot.proxy.mp4")
+    );
+    let (plan, output) = host.renders.borrow()[0].clone();
+    assert_eq!(output, PathBuf::from("/proxies/shot.proxy.mp4"));
+    assert!(plan.args.contains(&"file:/footage/shot.mov".to_string()));
+
+    // A render after that still reads the original, never the proxy.
+    ok_on(
+        &mut session,
+        &host,
+        "export.render",
+        json!({ "sequence": "Sequence 1", "path": "/out/cut.mp4", "settings": { "codec": "h264" } }),
+    );
+    let args = host.renders.borrow()[1].0.args.clone();
+    assert!(args.contains(&"file:/footage/shot.mov".to_string()));
+    assert!(!args.iter().any(|a| a.contains("proxy")));
+
+    // Taken away again by the ordinary command, and the wrong kind of file refused.
+    ok(&mut session, "media.set_proxy", json!({ "mediaId": id }));
+    assert_eq!(session.project().media[0].proxy, None);
+    refused_on(
+        &mut session,
+        &host,
+        "media.make_proxy",
+        json!({ "mediaId": id, "path": "/proxies/shot.proxy.mov" }),
+    );
+    refused_on(
+        &mut session,
+        &host,
+        "media.make_proxy",
+        json!({ "mediaId": "not-an-id", "path": "/proxies/x.mp4" }),
+    );
+    assert_eq!(session.project().media[0].proxy, None);
+}

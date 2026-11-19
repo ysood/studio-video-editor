@@ -38,6 +38,8 @@ exact.
   clip on underneath. The native preview shows it as a fade in: a composition track
   cannot hold two clips at once, and giving every dissolve a lane of its own is a
   change to how the preview is built rather than an addition to it.
+- **A proxy is in the previews and never in the render.** It is the one thing here
+  that goes that way round, and on purpose: it exists so the viewer can keep up.
 - **Keyframed motion is in the render and both previews.** The browser preview works
   out the transform at each frame with the core's own arithmetic. The native preview
   joins the keyframes with AVFoundation's transform ramps, a frame at a time across a

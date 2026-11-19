@@ -29,6 +29,7 @@ pub fn media_with_av(seconds: i64) -> MediaAsset {
             size_bytes: 1,
             modified_unix_ms: 0,
         },
+        proxy: None,
     }
 }
 

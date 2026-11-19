@@ -950,6 +950,21 @@
       "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
       "inputSchema": {
         "$defs": {
+          "Ease": {
+            "description": "How a picture travels from one keyframe to the next.",
+            "oneOf": [
+              {
+                "const": "linear",
+                "description": "At a steady rate, in a straight line.",
+                "type": "string"
+              },
+              {
+                "const": "smooth",
+                "description": "Slowly away, quickly through the middle, slowly in: what a move made by hand\nlooks like. The curve is 3t² - 2t³, the usual one.",
+                "type": "string"
+              }
+            ]
+          },
           "Offset": {
             "additionalProperties": false,
             "description": "A point in the frame, as an offset from its centre in thousandths of a pixel.\n\nCentre relative rather than absolute, which is how Resolve measures pan and tilt and\nunlike Premiere's Position. Two reasons: the identity transform is then all zeros, and\na centred clip stays centred when the sequence is resized, so no default has to be\nrecomputed when the format changes.",
@@ -1010,6 +1025,17 @@
             "type": [
               "string"
             ]
+          },
+          "ease": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Ease"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the picture leaves this keyframe for the next: `linear`, at a steady\nrate, or `smooth`, starting and ending gently. Left out, a new keyframe is\nlinear and an existing one keeps what it had."
           },
           "expectedRevision": {
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
@@ -2301,6 +2327,51 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "openWorld": true,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Starts making a proxy of one media file, a smaller copy of the same length and frame rate, and names it as that media's proxy, so the viewer plays it in place of an original too heavy to play smoothly. Comes straight back; export.status says how far along it is. Exports are not affected: a render always reads the original. Until the copy is finished the viewer goes on playing the original.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Media to make a smaller copy of.",
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaId": {
+            "description": "The media, by the id query.media gives it.",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a file already at the path. Left out, an existing file is a refusal.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where to write the proxy: an absolute path ending in .mp4.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaId",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "media.make_proxy",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Make a smaller copy of media for the viewer to play"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "openWorld": true,
@@ -2389,6 +2460,50 @@
         "external"
       ],
       "title": "Remove media from the bin"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Names a smaller copy of a media file for the viewer to play in place of the\noriginal, or with no path takes it away. Changes nothing about what is\nexported: a render always reads the original.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Names a smaller copy of a media file for the viewer to play in place of the\noriginal, or with no path takes it away. Changes nothing about what is\nexported: a render always reads the original.",
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaId": {
+            "description": "The media, as it is in the bin. Media in the bin, by id.",
+            "type": [
+              "string"
+            ]
+          },
+          "path": {
+            "description": "Absolute path to the smaller copy. Left out, the media has no proxy.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mediaId"
+        ],
+        "type": "object"
+      },
+      "name": "media.set_proxy",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Name or remove a media file's proxy"
     },
     {
       "annotations": {
@@ -3489,5 +3604,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.8.0"
+  "version": "2.9.0"
 }

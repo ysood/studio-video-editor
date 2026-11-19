@@ -13,8 +13,8 @@
 use crate::effect::{Effect, EffectKind};
 use crate::ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use crate::model::{
-    timeline_frames, BlendMode, Clip, ClipSource, Keyframe, MediaAsset, Milli, Offset, Project,
-    Scale, Sequence, SequenceFormat, Track, TrackKind, Transform, MAX_GAIN, MAX_KEYFRAMES,
+    timeline_frames, BlendMode, Clip, ClipSource, Ease, Keyframe, MediaAsset, Milli, Offset,
+    Project, Scale, Sequence, SequenceFormat, Track, TrackKind, Transform, MAX_GAIN, MAX_KEYFRAMES,
     MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
 };
 use crate::time::Frame;
@@ -99,6 +99,15 @@ pub enum EditCommand {
     },
     /// Adds probed assets to the bin. An asset whose path is already in the bin is skipped.
     ImportMedia { assets: Vec<MediaAsset> },
+    /// Names a smaller copy of a media file for the viewer to play in place of the
+    /// original, or with no path takes it away. Changes nothing about what is
+    /// exported: a render always reads the original.
+    SetMediaProxy {
+        /// The media, as it is in the bin.
+        media_id: MediaId,
+        /// Absolute path to the smaller copy. Left out, the media has no proxy.
+        path: Option<String>,
+    },
     /// Takes one asset out of the bin. The file on disk is not touched. Rejected
     /// while any clip on any timeline still uses the media.
     RemoveMedia {
@@ -309,6 +318,10 @@ pub enum EditCommand {
         anchor: Option<Offset>,
         /// 1000 is opaque and 0 is invisible.
         opacity: Option<Milli>,
+        /// How the picture leaves this keyframe for the next: `linear`, at a steady
+        /// rate, or `smooth`, starting and ending gently. Left out, a new keyframe is
+        /// linear and an existing one keeps what it had.
+        ease: Option<Ease>,
     },
     /// Takes keyframes off a clip: the one at a frame, or all of them. With none left
     /// the clip sits still again, where its first keyframe had it.
@@ -377,6 +390,7 @@ impl EditCommand {
             EditCommand::RemoveSequence { .. } => "RemoveSequence",
             EditCommand::RenameSequence { .. } => "RenameSequence",
             EditCommand::ImportMedia { .. } => "ImportMedia",
+            EditCommand::SetMediaProxy { .. } => "SetMediaProxy",
             EditCommand::RemoveMedia { .. } => "RemoveMedia",
             EditCommand::AddTrack { .. } => "AddTrack",
             EditCommand::RemoveTrack { .. } => "RemoveTrack",
@@ -411,6 +425,7 @@ impl EditCommand {
             EditCommand::RemoveSequence { .. } => "Remove sequence",
             EditCommand::RenameSequence { .. } => "Rename sequence",
             EditCommand::ImportMedia { .. } => "Import media",
+            EditCommand::SetMediaProxy { .. } => "Change proxy",
             EditCommand::RemoveMedia { .. } => "Remove media",
             EditCommand::AddTrack { .. } => "Add track",
             EditCommand::RemoveTrack { .. } => "Remove track",
@@ -554,6 +569,25 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 report.created_media.push(asset.id);
                 p.media.push(asset.clone());
             }
+        }
+        EditCommand::SetMediaProxy { media_id, path } => {
+            if let Some(path) = path {
+                if !path.starts_with('/')
+                    || path.len() > crate::effect::MAX_PATH_LEN
+                    || path.chars().any(char::is_control)
+                {
+                    return Err(invalid("a proxy is named by an absolute path"));
+                }
+            }
+            let media = p
+                .media
+                .iter_mut()
+                .find(|m| m.id == *media_id)
+                .ok_or_else(|| not_found("media", media_id))?;
+            if path.as_deref() == Some(media.path.as_str()) {
+                return Err(invalid("a file cannot be its own proxy"));
+            }
+            media.proxy = path.clone();
         }
         EditCommand::RemoveMedia { media_id } => {
             if p.media(*media_id).is_none() {
@@ -706,6 +740,7 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             rotation,
             anchor,
             opacity,
+            ease,
         } => {
             let ids = [*clip_id];
             ensure_kind(p, &ids, TrackKind::Video)?;
@@ -725,13 +760,19 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 opacity: *opacity,
             };
             let transform = patch.onto(clip.transform_at(at));
-            let exists = clip.keyframes.iter().any(|k| k.at == at);
+            let was = clip.keyframes.iter().find(|k| k.at == at).map(|k| k.ease);
+            let exists = was.is_some();
+            let ease = ease.or(was).unwrap_or_default();
             if !exists && clip.keyframes.len() >= MAX_KEYFRAMES {
                 return Err(invalid("a clip has at most 32 keyframes"));
             }
             for_each_clip_mut(p, &ids, |c| {
                 c.keyframes.retain(|k| k.at != at);
-                c.keyframes.push(Keyframe { at, transform });
+                c.keyframes.push(Keyframe {
+                    at,
+                    transform,
+                    ease,
+                });
                 c.keyframes.sort_by_key(|k| k.at);
             });
         }
@@ -3548,6 +3589,7 @@ mod keyframe_tests {
             rotation: None,
             anchor: None,
             opacity,
+            ease: None,
         }
     }
 
@@ -3604,6 +3646,7 @@ mod keyframe_tests {
             rotation: None,
             anchor: None,
             opacity: Some(500),
+            ease: None,
         };
         assert!(apply(&p, &on_sound).is_err());
     }
