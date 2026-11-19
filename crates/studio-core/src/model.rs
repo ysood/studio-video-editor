@@ -607,3 +607,148 @@ impl ClipSource {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effect::EffectKind;
+
+    fn clip_at(speed: Milli, source_start: Frame, duration: Frame) -> Clip {
+        let mut clip = Clip::placed(
+            "c",
+            10,
+            duration,
+            None,
+            ClipSource::Media {
+                media_id: MediaId::new(),
+                source_start,
+            },
+        );
+        clip.speed = speed;
+        clip
+    }
+
+    #[test]
+    fn a_stretch_of_timeline_reads_the_media_it_needs_rounded_up() {
+        assert_eq!(source_frames(24, 2000), 48);
+        assert_eq!(source_frames(24, 500), 12);
+        assert_eq!(source_frames(5, 1500), 8, "7.5 frames needs 8");
+        assert_eq!(
+            source_frames(1, MIN_SPEED),
+            1,
+            "a tenth of a frame needs one"
+        );
+        assert_eq!(source_frames(3, MILLI), 3);
+        assert_eq!(source_frames(0, 2000), 0);
+    }
+
+    #[test]
+    fn a_stretch_of_media_fills_the_timeline_it_can_rounded_down() {
+        assert_eq!(timeline_frames(48, 2000), 24);
+        assert_eq!(timeline_frames(12, 500), 24);
+        assert_eq!(timeline_frames(7, 1500), 4, "4.67 frames fills 4");
+        assert_eq!(timeline_frames(1, MAX_SPEED), 0);
+        assert_eq!(timeline_frames(0, 2000), 0);
+        assert_eq!(timeline_frames(5, MILLI), 5);
+    }
+
+    #[test]
+    fn a_speed_of_zero_does_not_divide_by_zero() {
+        // Never a valid speed, but a document is checked after the arithmetic runs.
+        assert_eq!(timeline_frames(5, 0), 5 * Frame::from(MILLI));
+        assert_eq!(timeline_frames(5, -7), 5 * Frame::from(MILLI));
+    }
+
+    #[test]
+    fn the_two_roundings_never_disagree_about_whether_a_clip_fits() {
+        let speeds = [
+            MIN_SPEED, 101, 250, 333, 500, 999, MILLI, 1001, 1500, 1999, 2000, 3333, 4000, 7777,
+            15_999, MAX_SPEED,
+        ];
+        let frames: Vec<Frame> = (0..=130).chain([1000, 4799, 86_400, 1_000_000]).collect();
+        for speed in speeds {
+            for &source in &frames {
+                // Filling the timeline with some media never takes more media than
+                // there was to take.
+                let fills = timeline_frames(source, speed);
+                assert!(
+                    source_frames(fills, speed) <= source,
+                    "{source} frames at {speed}: fills {fills}"
+                );
+            }
+            for &timeline in &frames {
+                // And the media a stretch of timeline reads is always enough to fill
+                // it, so a clip that fits its media is never found too long.
+                let reads = source_frames(timeline, speed);
+                assert!(
+                    timeline_frames(reads, speed) >= timeline,
+                    "{timeline} frames at {speed}: reads {reads}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn normal_speed_maps_frames_one_to_one() {
+        for frames in [0, 1, 2, 47, 100_000] {
+            assert_eq!(source_frames(frames, MILLI), frames);
+            assert_eq!(timeline_frames(frames, MILLI), frames);
+        }
+    }
+
+    #[test]
+    fn a_new_clip_is_at_normal_speed_with_nothing_done_to_it() {
+        let clip = clip_at(MILLI, 0, 5);
+        assert_eq!(clip.speed, MILLI);
+        assert_eq!((clip.fade_in, clip.fade_out, clip.gain), (0, 0, 0));
+        assert!(clip.effects.is_empty());
+        assert!(clip.transform.is_identity());
+    }
+
+    #[test]
+    fn the_frame_a_clip_shows_at_an_offset_follows_its_speed() {
+        let normal = clip_at(MILLI, 30, 24);
+        assert_eq!(normal.source_frame_at(0), 30);
+        assert_eq!(normal.source_frame_at(7), 37);
+
+        let double = clip_at(2000, 30, 24);
+        assert_eq!(double.source_frame_at(0), 30);
+        assert_eq!(double.source_frame_at(7), 44);
+
+        let half = clip_at(500, 30, 24);
+        assert_eq!(half.source_frame_at(6), 33);
+        assert_eq!(half.source_frame_at(7), 33, "3.5 rounds down");
+        assert_eq!(half.source_frame_at(8), 34);
+    }
+
+    #[test]
+    fn the_end_of_what_a_clip_reads_is_its_source_start_plus_what_its_length_needs() {
+        assert_eq!(clip_at(MILLI, 30, 24).source_end(), 54);
+        assert_eq!(clip_at(2000, 30, 24).source_end(), 78);
+        assert_eq!(clip_at(500, 30, 24).source_end(), 42);
+        assert_eq!(clip_at(1500, 0, 5).source_duration(), 8);
+        assert_eq!(clip_at(1500, 0, 5).source_end(), 8);
+    }
+
+    #[test]
+    fn a_clip_ends_on_the_timeline_by_its_own_length_not_what_it_reads() {
+        let clip = clip_at(2000, 0, 24);
+        assert_eq!(clip.end(), 34);
+        assert!(clip.contains(10) && clip.contains(33) && !clip.contains(34));
+    }
+
+    #[test]
+    fn an_effect_is_found_by_its_kind() {
+        let mut clip = clip_at(MILLI, 0, 5);
+        clip.effects = vec![Effect::Deinterlace, Effect::Blur { radius: 2000 }];
+        assert_eq!(
+            clip.effect(EffectKind::Blur),
+            Some(&Effect::Blur { radius: 2000 })
+        );
+        assert_eq!(
+            clip.effect(EffectKind::Deinterlace),
+            Some(&Effect::Deinterlace)
+        );
+        assert_eq!(clip.effect(EffectKind::Sharpen), None);
+    }
+}

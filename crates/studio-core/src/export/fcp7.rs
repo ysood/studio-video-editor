@@ -626,4 +626,221 @@ mod tests {
         let xml = export(&project, project.first_sequence());
         assert!(xml.contains("<name>Cut &lt;A&gt; &amp; &quot;B&quot;</name>"));
     }
+
+    // ---- speed and level ----
+
+    use crate::model::Milli;
+
+    /// `sample_edit` after the commands `build` returns for the first picture clip and
+    /// the first sound clip (both 12..60 on the timeline), as the text of the file.
+    fn exported_after(build: impl FnOnce(ClipId, ClipId) -> Vec<EditCommand>) -> String {
+        let mut project = sample_edit();
+        let tracks = &project.first_sequence().tracks;
+        let (video, audio) = (tracks[0].clips[0].id, tracks[1].clips[0].id);
+        for command in build(video, audio) {
+            project = crate::edit::apply(&project, &command).unwrap().0;
+        }
+        export(&project, project.first_sequence())
+    }
+
+    fn retimed(factor: Milli) -> String {
+        exported_after(|video, _| {
+            vec![EditCommand::SetClipsSpeed {
+                clip_ids: vec![video],
+                speed: factor,
+            }]
+        })
+    }
+
+    fn with_gain(gain: Milli) -> String {
+        exported_after(|_, audio| {
+            vec![EditCommand::SetClipsGain {
+                clip_ids: vec![audio],
+                gain,
+            }]
+        })
+    }
+
+    /// The clipitems of a file, each as its own text.
+    fn clipitems(xml: &str) -> Vec<&str> {
+        xml.split("<clipitem ").skip(1).collect()
+    }
+
+    #[test]
+    fn a_cut_without_speed_or_level_changes_writes_neither_filter() {
+        let project = sample_edit();
+        let xml = export(&project, project.first_sequence());
+        for text in ["Time Remap", "timeremap", "Audio Levels", "audiolevels"] {
+            assert!(!xml.contains(text), "{text} in {xml}");
+        }
+    }
+
+    #[test]
+    fn a_retimed_clip_writes_time_remap_as_a_percentage() {
+        for (factor, percent) in [(2000, "200"), (1500, "150"), (500, "50"), (250, "25")] {
+            let xml = retimed(factor);
+            assert!(xml.contains("<name>Time Remap</name>"), "{factor}: {xml}");
+            assert!(
+                xml.contains("<effectid>timeremap</effectid>"),
+                "{factor}: {xml}"
+            );
+            assert!(
+                xml.contains("<parameterid>speed</parameterid>"),
+                "{factor}: {xml}"
+            );
+            assert!(
+                xml.contains(&format!("<value>{percent}</value>")),
+                "{factor}: {xml}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_remap_reaches_the_picture_and_the_sound_of_the_pair() {
+        let xml = retimed(2000);
+        let with_remap: Vec<_> = clipitems(&xml)
+            .into_iter()
+            .filter(|item| item.contains("Time Remap"))
+            .collect();
+        assert_eq!(with_remap.len(), 2, "{xml}");
+        // One on a picture track and one on a sound track, each saying which.
+        let media: Vec<_> = with_remap
+            .iter()
+            .map(|item| {
+                let at = item.find("Time Remap").unwrap();
+                let rest = &item[at..];
+                let start = rest.find("<mediatype>").unwrap() + "<mediatype>".len();
+                rest[start..rest.find("</mediatype>").unwrap()].to_string()
+            })
+            .collect();
+        assert_eq!(media, vec!["video", "audio"]);
+        // The clips that were not retimed have none.
+        assert_eq!(xml.matches("Time Remap").count(), 2);
+    }
+
+    #[test]
+    fn a_retimed_clip_is_placed_by_its_timeline_length_and_cut_from_its_source_range() {
+        // 48 frames of media from frame 6 at 2x: on the timeline from 12 to 36, and
+        // reading media frames 6 to 54.
+        let xml = retimed(2000);
+        for item in clipitems(&xml)
+            .into_iter()
+            .filter(|item| item.contains("Time Remap"))
+        {
+            assert!(item.contains("<start>12</start>"), "{item}");
+            assert!(item.contains("<end>36</end>"), "{item}");
+            assert!(item.contains("<in>6</in>"), "{item}");
+            assert!(item.contains("<out>54</out>"), "{item}");
+        }
+    }
+
+    #[test]
+    fn a_slowed_clip_reads_fewer_frames_than_it_fills() {
+        // Half speed stops at the next clip, 88 frames on, and reads 44 of media.
+        let xml = retimed(500);
+        let item = clipitems(&xml)
+            .into_iter()
+            .find(|item| item.contains("Time Remap"))
+            .unwrap();
+        assert!(item.contains("<end>100</end>"), "{item}");
+        assert!(item.contains("<in>6</in>"), "{item}");
+        assert!(item.contains("<out>50</out>"), "{item}");
+    }
+
+    #[test]
+    fn the_time_remap_parameter_has_the_range_premiere_gives_it() {
+        let xml = retimed(2000);
+        assert!(xml.contains("<valuemin>-100000</valuemin>"), "{xml}");
+        assert!(xml.contains("<valuemax>100000</valuemax>"), "{xml}");
+    }
+
+    #[test]
+    fn a_level_writes_audio_levels_as_a_linear_multiplier() {
+        // -6 dB is 10^(-6/20), which is a little over half; +6 dB a little under twice.
+        let quiet = with_gain(-6000);
+        assert!(quiet.contains("<name>Audio Levels</name>"), "{quiet}");
+        assert!(
+            quiet.contains("<effectid>audiolevels</effectid>"),
+            "{quiet}"
+        );
+        assert!(quiet.contains("<value>0.501187</value>"), "{quiet}");
+        let loud = with_gain(6000);
+        assert!(loud.contains("<value>1.995262</value>"), "{loud}");
+        // 24 dB is the most a level can be and is the top of the parameter's range.
+        let top = with_gain(24_000);
+        assert!(top.contains("<value>15.848932</value>"), "{top}");
+        assert!(top.contains("<valuemax>3.98109</valuemax>"), "{top}");
+    }
+
+    #[test]
+    fn a_level_is_written_on_the_sound_clip_alone() {
+        let xml = with_gain(-6000);
+        assert_eq!(xml.matches("Audio Levels").count(), 1, "{xml}");
+        let item = clipitems(&xml)
+            .into_iter()
+            .find(|item| item.contains("Audio Levels"))
+            .unwrap();
+        assert!(item.contains("<mediatype>audio</mediatype>"), "{item}");
+        assert!(!xml.contains("Time Remap"));
+        assert!(!xml.contains("Basic Motion"));
+    }
+
+    #[test]
+    fn a_level_of_zero_writes_no_filter() {
+        let xml = with_gain(0);
+        assert!(!xml.contains("Audio Levels"), "{xml}");
+    }
+
+    #[test]
+    fn a_retimed_sound_with_a_level_writes_the_remap_before_the_level() {
+        let xml = exported_after(|video, audio| {
+            vec![
+                EditCommand::SetClipsSpeed {
+                    clip_ids: vec![video],
+                    speed: 2000,
+                },
+                EditCommand::SetClipsGain {
+                    clip_ids: vec![audio],
+                    gain: -3000,
+                },
+            ]
+        });
+        let item = clipitems(&xml)
+            .into_iter()
+            .find(|item| item.contains("Audio Levels"))
+            .unwrap();
+        assert!(item.find("Time Remap").unwrap() < item.find("Audio Levels").unwrap());
+        assert_eq!(item.matches("<filter>").count(), 2);
+    }
+
+    #[test]
+    fn the_filters_of_a_retimed_and_transformed_picture_are_each_written_once() {
+        let xml = exported_after(|video, _| {
+            vec![
+                EditCommand::SetClipsSpeed {
+                    clip_ids: vec![video],
+                    speed: 2000,
+                },
+                change_scale(video),
+            ]
+        });
+        let item = clipitems(&xml)
+            .into_iter()
+            .find(|item| item.contains("Basic Motion"))
+            .unwrap();
+        assert_eq!(item.matches("Time Remap").count(), 1);
+        assert_eq!(item.matches("Basic Motion").count(), 1);
+        assert!(item.find("Basic Motion").unwrap() < item.find("Time Remap").unwrap());
+    }
+
+    fn change_scale(clip: ClipId) -> EditCommand {
+        EditCommand::SetClipsTransform {
+            clip_ids: vec![clip],
+            position: None,
+            scale: Some(Scale { x: 500, y: 500 }),
+            rotation: None,
+            anchor: None,
+            opacity: None,
+        }
+    }
 }

@@ -2277,6 +2277,961 @@ mod tests {
         assert!(json.contains("\"clipId\""));
         assert_eq!(serde_json::from_str::<EditCommand>(&json).unwrap(), cmd);
     }
+
+    // ---- speed, fades, level and effects ----
+
+    fn clip_of(p: &Project, id: ClipId) -> &Clip {
+        p.find_clip(id).expect("clip").1
+    }
+
+    fn retime(f: &mut Fixture, clip_ids: Vec<ClipId>, speed: Milli) {
+        run(
+            &mut f.project,
+            EditCommand::SetClipsSpeed { clip_ids, speed },
+        );
+        f.project.validate().unwrap();
+    }
+
+    fn fade(
+        f: &mut Fixture,
+        clip_ids: Vec<ClipId>,
+        fade_in: Option<Frame>,
+        fade_out: Option<Frame>,
+    ) {
+        run(
+            &mut f.project,
+            EditCommand::SetClipsFade {
+                clip_ids,
+                fade_in,
+                fade_out,
+            },
+        );
+        f.project.validate().unwrap();
+    }
+
+    fn effect(f: &mut Fixture, clip: ClipId, effect: Effect) {
+        run(
+            &mut f.project,
+            EditCommand::SetClipsEffect {
+                clip_ids: vec![clip],
+                effect,
+            },
+        );
+        f.project.validate().unwrap();
+    }
+
+    fn kinds_of(f: &Fixture, id: ClipId) -> Vec<EffectKind> {
+        clip_of(&f.project, id)
+            .effects
+            .iter()
+            .map(Effect::kind)
+            .collect()
+    }
+
+    fn blur(radius: Milli) -> Effect {
+        Effect::Blur { radius }
+    }
+
+    #[test]
+    fn doubling_the_speed_halves_the_duration_and_keeps_the_source_range() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 10, 20, 48);
+        retime(&mut f, vec![ids[0]], 2 * MILLI);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.start, clip.duration, clip.speed), (10, 24, 2 * MILLI));
+        assert_eq!(clip.source.source_start(), 20);
+        assert_eq!(clip.source_end(), 68, "still reads frames 20 to 68");
+    }
+
+    #[test]
+    fn halving_the_speed_doubles_the_duration_and_keeps_the_source_range() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 20, 48);
+        retime(&mut f, vec![ids[0]], MILLI / 2);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.duration, 96);
+        assert_eq!(clip.source.source_start(), 20);
+        assert_eq!(clip.source_end(), 68);
+    }
+
+    #[test]
+    fn retiming_again_works_from_the_media_the_clip_shows_not_from_normal_speed() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        retime(&mut f, vec![ids[0]], 2 * MILLI);
+        retime(&mut f, vec![ids[0]], 4 * MILLI);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.duration, 12);
+        assert_eq!(clip.source_end(), 48);
+        retime(&mut f, vec![ids[0]], MILLI);
+        assert_eq!(clip_of(&f.project, ids[0]).duration, 48);
+    }
+
+    #[test]
+    fn a_clip_that_would_grow_into_its_neighbour_stops_at_the_neighbour() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        let neighbour = insert(&mut f, 60, 100, 24);
+        retime(&mut f, vec![ids[0]], MILLI / 2);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.duration, 60, "stopped where the next clip begins");
+        assert_eq!(clip.source_end(), 30, "so it shows less of the media");
+        assert_eq!(clip_of(&f.project, neighbour[0]).start, 60);
+        assert_eq!(clip_of(&f.project, neighbour[0]).duration, 24);
+    }
+
+    #[test]
+    fn a_linked_pair_is_retimed_together_and_stays_a_valid_link() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        // Naming only the picture still reaches the sound.
+        retime(&mut f, vec![ids[0]], 2 * MILLI);
+        let (video, audio) = (clip_of(&f.project, ids[0]), clip_of(&f.project, ids[1]));
+        assert_eq!((video.speed, audio.speed), (2 * MILLI, 2 * MILLI));
+        assert_eq!((video.duration, audio.duration), (24, 24));
+        assert!(video.link.is_some() && video.link == audio.link);
+    }
+
+    #[test]
+    fn a_linked_pair_takes_the_shortest_length_either_side_allows() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        // Only the sound has something close behind it.
+        run(
+            &mut f.project,
+            EditCommand::InsertMedia {
+                sequence_id: f.sequence,
+                media_id: f.media,
+                start: 60,
+                source_start: 0,
+                duration: Some(12),
+                video_track: TrackChoice::Skip,
+                audio_track: TrackChoice::Track(f.a1),
+            },
+        );
+        retime(&mut f, vec![ids[0]], MILLI / 2);
+        assert_eq!(clip_of(&f.project, ids[0]).duration, 60);
+        assert_eq!(clip_of(&f.project, ids[1]).duration, 60);
+        assert_eq!(
+            clip_of(&f.project, ids[0]).link,
+            clip_of(&f.project, ids[1]).link
+        );
+    }
+
+    #[test]
+    fn a_speed_outside_the_range_is_clamped() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 240);
+        retime(&mut f, vec![ids[0]], 5);
+        assert_eq!(clip_of(&f.project, ids[0]).speed, MIN_SPEED);
+        retime(&mut f, vec![ids[0]], 1_000_000);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.speed, MAX_SPEED);
+        assert_eq!(clip.duration, 15, "240 frames at 16x");
+        retime(&mut f, vec![ids[0]], -3);
+        assert_eq!(clip_of(&f.project, ids[0]).speed, MIN_SPEED);
+    }
+
+    #[test]
+    fn a_still_image_keeps_its_length_when_its_speed_changes() {
+        let project = project_with(vec![still_image()]);
+        let mut f = Fixture {
+            media: project.media[0].id,
+            sequence: project.first_sequence().id,
+            v1: project.first_sequence().tracks[0].id,
+            a1: project.first_sequence().tracks[1].id,
+            project,
+        };
+        let ids = run(
+            &mut f.project,
+            EditCommand::InsertMedia {
+                sequence_id: f.sequence,
+                media_id: f.media,
+                start: 0,
+                source_start: 0,
+                duration: None,
+                video_track: TrackChoice::Track(f.v1),
+                audio_track: TrackChoice::Skip,
+            },
+        )
+        .created_clips;
+        let before = clip_of(&f.project, ids[0]).duration;
+        retime(&mut f, vec![ids[0]], 4 * MILLI);
+        assert_eq!(clip_of(&f.project, ids[0]).duration, before);
+    }
+
+    #[test]
+    fn a_retime_on_a_locked_track_is_refused_and_changes_nothing() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        lock(&mut f.project, f.a1);
+        let before = f.project.clone();
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsSpeed {
+                clip_ids: vec![ids[0]],
+                speed: 2 * MILLI,
+            },
+        );
+        assert!(matches!(result, Err(EditError::TrackLocked { .. })));
+        assert_eq!(f.project, before);
+    }
+
+    #[test]
+    fn retiming_a_clip_that_does_not_exist_is_refused() {
+        let f = fixture(10);
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsSpeed {
+                clip_ids: vec![ClipId::new()],
+                speed: 2 * MILLI,
+            },
+        );
+        assert!(matches!(result, Err(EditError::NotFound { .. })));
+    }
+
+    /// A clip that was 0..24 on the timeline at double speed from media frame 20, so it
+    /// reads media frames 20 to 68.
+    fn doubled(f: &mut Fixture) -> Vec<ClipId> {
+        let ids = insert(f, 0, 20, 48);
+        retime(f, vec![ids[0]], 2 * MILLI);
+        ids
+    }
+
+    #[test]
+    fn trimming_the_head_of_a_retimed_clip_advances_the_source_at_its_speed() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        let original = clip_of(&f.project, ids[0]).clone();
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::Start,
+                frame: 6,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.start, clip.duration), (6, 18));
+        assert_eq!(clip.source.source_start(), original.source_frame_at(6));
+        assert_eq!(clip.source.source_start(), 32, "six frames at 2x is twelve");
+        assert_eq!(
+            clip.source_end(),
+            original.source_end(),
+            "the tail is untouched"
+        );
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn trimming_the_tail_of_a_retimed_clip_shortens_what_it_reads() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::End,
+                frame: 12,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.duration, 12);
+        assert_eq!(clip.source_end(), 44);
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn extending_a_retimed_clip_stops_where_its_media_runs_out() {
+        // 10 s of media is 240 frames. At 2x from frame 20 there are 220 left, which
+        // is 110 frames of timeline, not 220.
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::End,
+                frame: 1_000,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(clip.duration, 110);
+        assert_eq!(clip.source_end(), 240);
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn pulling_a_retimed_head_back_stops_where_its_media_begins() {
+        // Starting at timeline frame 40 from media frame 20 at 2x, the head can come
+        // back 10 frames of timeline before it reaches the first frame of the media.
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 40, 20, 48);
+        retime(&mut f, vec![ids[0]], 2 * MILLI);
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::Start,
+                frame: 0,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.start, clip.source.source_start()), (30, 0));
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn splitting_a_retimed_clip_gives_the_right_half_the_source_at_the_cut() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        let original = clip_of(&f.project, ids[0]).clone();
+        let created = run(
+            &mut f.project,
+            EditCommand::SplitClips {
+                clip_ids: vec![ids[0]],
+                at: 10,
+            },
+        )
+        .created_clips;
+        let (left, right) = (clip_of(&f.project, ids[0]), clip_of(&f.project, created[0]));
+        assert_eq!((left.start, left.duration), (0, 10));
+        assert_eq!((right.start, right.duration), (10, 14));
+        assert_eq!(right.source.source_start(), original.source_frame_at(10));
+        assert_eq!(right.source.source_start(), 40);
+        assert_eq!((left.speed, right.speed), (2 * MILLI, 2 * MILLI));
+        assert_eq!(left.source_end(), 40, "the halves meet in the media");
+        assert_eq!(right.source_end(), original.source_end());
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn overwriting_the_middle_of_a_retimed_clip_leaves_halves_that_read_the_right_media() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        let original = clip_of(&f.project, ids[0]).clone();
+        insert(&mut f, 8, 0, 4);
+        let clips = &f.project.track(f.v1).unwrap().clips;
+        assert_eq!(clips.len(), 3);
+        let (left, right) = (&clips[0], &clips[2]);
+        assert_eq!((left.start, left.duration), (0, 8));
+        assert_eq!((right.start, right.duration), (12, 12));
+        assert_eq!(right.source.source_start(), original.source_frame_at(12));
+        assert_eq!(right.source.source_start(), 44);
+        assert_eq!(right.source_end(), original.source_end());
+        assert_eq!(
+            clips[1].speed, MILLI,
+            "what was dropped in plays at normal speed"
+        );
+        assert_eq!((left.speed, right.speed), (2 * MILLI, 2 * MILLI));
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn overwriting_the_head_of_a_retimed_clip_advances_its_source() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        let original = clip_of(&f.project, ids[0]).clone();
+        insert(&mut f, 0, 0, 5);
+        let clip = &f.project.track(f.v1).unwrap().clips[1];
+        assert_eq!((clip.start, clip.duration), (5, 19));
+        assert_eq!(clip.source.source_start(), original.source_frame_at(5));
+        assert_eq!(clip.source_end(), original.source_end());
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn overwriting_the_tail_of_a_retimed_clip_shortens_what_it_reads() {
+        let mut f = fixture(10);
+        let ids = doubled(&mut f);
+        insert(&mut f, 20, 0, 10);
+        let clip = &f.project.track(f.v1).unwrap().clips[0];
+        assert_eq!(clip.id, ids[0]);
+        assert_eq!(clip.duration, 20);
+        assert_eq!(clip.source_end(), 60);
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn a_split_of_a_clip_at_a_fractional_speed_starts_the_right_half_where_the_clip_was() {
+        // QUESTION: at 1.5x the right half reads from floor(cut * 1.5) and then
+        // advances by floor(offset * 1.5), so a frame after the cut can land one source
+        // frame earlier than the unsplit clip would have read it. The document stays
+        // valid and the halves still meet in the media; this records the current
+        // behaviour rather than deciding whether the drift matters.
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        retime(&mut f, vec![ids[0]], 1500);
+        let whole = clip_of(&f.project, ids[0]).clone();
+        assert_eq!(whole.duration, 32);
+        let created = run(
+            &mut f.project,
+            EditCommand::SplitClips {
+                clip_ids: vec![ids[0]],
+                at: 5,
+            },
+        )
+        .created_clips;
+        let right = clip_of(&f.project, created[0]);
+        assert_eq!(right.source.source_start(), whole.source_frame_at(5));
+        assert_eq!(right.source.source_start(), 7);
+        assert_eq!(right.source_frame_at(1), 8);
+        assert_eq!(whole.source_frame_at(6), 9);
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn a_fade_can_be_set_on_either_side_without_disturbing_the_other() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(6), None);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.fade_in, clip.fade_out), (6, 0));
+        fade(&mut f, vec![ids[0]], None, Some(9));
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!(
+            (clip.fade_in, clip.fade_out),
+            (6, 9),
+            "None keeps the fade in"
+        );
+        fade(&mut f, vec![ids[0]], Some(0), None);
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.fade_in, clip.fade_out), (0, 9), "zero is a cut");
+    }
+
+    #[test]
+    fn a_negative_fade_is_refused_and_changes_nothing() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        for (fade_in, fade_out) in [(Some(-1), None), (None, Some(-5)), (Some(3), Some(-1))] {
+            let result = apply(
+                &f.project,
+                &EditCommand::SetClipsFade {
+                    clip_ids: vec![ids[0]],
+                    fade_in,
+                    fade_out,
+                },
+            );
+            assert!(
+                matches!(result, Err(EditError::InvalidArgument { .. })),
+                "{fade_in:?} {fade_out:?}"
+            );
+        }
+        assert_eq!(clip_of(&f.project, ids[0]).fade_in, 0);
+    }
+
+    #[test]
+    fn fades_longer_than_the_clip_are_clamped_with_the_fade_in_winning() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 24);
+        fade(&mut f, vec![ids[0]], Some(20), Some(20));
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.fade_in, clip.fade_out), (20, 4));
+        fade(&mut f, vec![ids[0]], Some(100), Some(10));
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.fade_in, clip.fade_out), (24, 0));
+    }
+
+    #[test]
+    fn a_fade_reaches_the_whole_link_group() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[1]], Some(6), Some(8));
+        for id in &ids {
+            let clip = clip_of(&f.project, *id);
+            assert_eq!((clip.fade_in, clip.fade_out), (6, 8));
+        }
+    }
+
+    #[test]
+    fn a_fade_on_a_locked_track_is_refused() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        lock(&mut f.project, f.v1);
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsFade {
+                clip_ids: vec![ids[0]],
+                fade_in: Some(3),
+                fade_out: None,
+            },
+        );
+        assert!(matches!(result, Err(EditError::TrackLocked { .. })));
+    }
+
+    #[test]
+    fn trimming_a_clip_shorter_than_its_fades_clamps_them() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(20), Some(20));
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::End,
+                frame: 30,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.duration, clip.fade_in, clip.fade_out), (30, 20, 10));
+        run(
+            &mut f.project,
+            EditCommand::TrimClip {
+                clip_id: ids[0],
+                edge: ClipEdge::End,
+                frame: 12,
+            },
+        );
+        let clip = clip_of(&f.project, ids[0]);
+        assert_eq!((clip.duration, clip.fade_in, clip.fade_out), (12, 12, 0));
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn splitting_gives_the_left_half_the_fade_in_and_the_right_half_the_fade_out() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(6), Some(8));
+        let created = run(
+            &mut f.project,
+            EditCommand::SplitClips {
+                clip_ids: vec![ids[0]],
+                at: 24,
+            },
+        )
+        .created_clips;
+        // created holds the right halves, picture then sound.
+        for (left, right) in [(ids[0], created[0]), (ids[1], created[1])] {
+            let (left, right) = (clip_of(&f.project, left), clip_of(&f.project, right));
+            assert_eq!((left.fade_in, left.fade_out), (6, 0));
+            assert_eq!((right.fade_in, right.fade_out), (0, 8));
+        }
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn an_overwrite_that_cuts_the_head_takes_the_fade_in_with_it() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(6), Some(8));
+        insert(&mut f, 0, 0, 12);
+        let remainder = &f.project.track(f.v1).unwrap().clips[1];
+        assert_eq!(remainder.start, 12);
+        assert_eq!((remainder.fade_in, remainder.fade_out), (0, 8));
+        let sound = &f.project.track(f.a1).unwrap().clips[1];
+        assert_eq!((sound.fade_in, sound.fade_out), (0, 8));
+    }
+
+    #[test]
+    fn an_overwrite_that_cuts_the_tail_takes_the_fade_out_with_it() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(6), Some(8));
+        insert(&mut f, 40, 0, 20);
+        let remainder = &f.project.track(f.v1).unwrap().clips[0];
+        assert_eq!(remainder.duration, 40);
+        assert_eq!((remainder.fade_in, remainder.fade_out), (6, 0));
+    }
+
+    #[test]
+    fn an_overwrite_through_the_middle_leaves_each_half_the_fade_on_its_own_edge() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        fade(&mut f, vec![ids[0]], Some(6), Some(8));
+        insert(&mut f, 20, 0, 4);
+        let clips = &f.project.track(f.v1).unwrap().clips;
+        assert_eq!(clips.len(), 3);
+        assert_eq!((clips[0].fade_in, clips[0].fade_out), (6, 0));
+        assert_eq!((clips[1].fade_in, clips[1].fade_out), (0, 0));
+        assert_eq!((clips[2].fade_in, clips[2].fade_out), (0, 8));
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn the_gain_of_a_sound_is_set_and_clamped_at_both_ends() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        let set = |f: &mut Fixture, gain: Milli| {
+            run(
+                &mut f.project,
+                EditCommand::SetClipsGain {
+                    clip_ids: vec![ids[1]],
+                    gain,
+                },
+            );
+            f.project.validate().unwrap();
+            clip_of(&f.project, ids[1]).gain
+        };
+        assert_eq!(set(&mut f, -6000), -6000);
+        assert_eq!(set(&mut f, 12_345), 12_345);
+        assert_eq!(set(&mut f, -999_999), MIN_GAIN);
+        assert_eq!(set(&mut f, 999_999), MAX_GAIN);
+        assert_eq!(set(&mut f, 0), 0);
+    }
+
+    #[test]
+    fn a_picture_has_no_level_to_set() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsGain {
+                clip_ids: vec![ids[0]],
+                gain: -3000,
+            },
+        );
+        assert_eq!(result.unwrap_err(), EditError::WrongTrackKind);
+    }
+
+    #[test]
+    fn the_level_does_not_reach_the_other_half_of_a_pair() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        run(
+            &mut f.project,
+            EditCommand::SetClipsGain {
+                clip_ids: vec![ids[1]],
+                gain: -3000,
+            },
+        );
+        assert_eq!(clip_of(&f.project, ids[0]).gain, 0);
+        assert_eq!(clip_of(&f.project, ids[1]).gain, -3000);
+        assert_eq!(
+            clip_of(&f.project, ids[0]).link,
+            clip_of(&f.project, ids[1]).link,
+            "and the link is still whole"
+        );
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn a_level_on_a_locked_track_is_refused() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        lock(&mut f.project, f.a1);
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsGain {
+                clip_ids: vec![ids[1]],
+                gain: -3000,
+            },
+        );
+        assert!(matches!(result, Err(EditError::TrackLocked { .. })));
+    }
+
+    #[test]
+    fn setting_an_effect_of_a_kind_the_clip_has_replaces_it() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(2000));
+        effect(&mut f, ids[0], blur(5000));
+        assert_eq!(clip_of(&f.project, ids[0]).effects, vec![blur(5000)]);
+    }
+
+    #[test]
+    fn effects_end_up_sorted_by_kind_whatever_order_they_were_set_in() {
+        let key = Effect::ChromaKey {
+            color: crate::effect::Rgb { r: 0, g: 255, b: 0 },
+            similarity: 300,
+            blend: 100,
+        };
+        let color = Effect::Color {
+            brightness: 100,
+            contrast: 1000,
+            saturation: 1000,
+            gamma: 1000,
+        };
+        let orders = [
+            vec![key.clone(), blur(1000), color.clone(), Effect::Deinterlace],
+            vec![Effect::Deinterlace, color.clone(), blur(1000), key.clone()],
+            vec![blur(1000), key.clone(), Effect::Deinterlace, color.clone()],
+        ];
+        for order in orders {
+            let mut f = fixture(10);
+            let ids = insert(&mut f, 0, 0, 48);
+            for e in order {
+                effect(&mut f, ids[0], e);
+            }
+            assert_eq!(
+                kinds_of(&f, ids[0]),
+                vec![
+                    EffectKind::Deinterlace,
+                    EffectKind::Color,
+                    EffectKind::Blur,
+                    EffectKind::ChromaKey
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn sound_effects_are_sorted_too() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(
+            &mut f,
+            ids[1],
+            Effect::Loudness {
+                target_lufs: -14_000,
+            },
+        );
+        effect(&mut f, ids[1], Effect::Pan { balance: -500 });
+        assert_eq!(
+            kinds_of(&f, ids[1]),
+            vec![EffectKind::Pan, EffectKind::Loudness]
+        );
+    }
+
+    #[test]
+    fn an_effect_does_not_reach_the_other_half_of_a_pair() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(1000));
+        assert!(clip_of(&f.project, ids[1]).effects.is_empty());
+    }
+
+    #[test]
+    fn an_effect_that_changes_nothing_is_not_stored() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(0));
+        effect(
+            &mut f,
+            ids[0],
+            Effect::Color {
+                brightness: 0,
+                contrast: 1000,
+                saturation: 1000,
+                gamma: 1000,
+            },
+        );
+        effect(&mut f, ids[1], Effect::Pan { balance: 0 });
+        assert!(clip_of(&f.project, ids[0]).effects.is_empty());
+        assert!(clip_of(&f.project, ids[1]).effects.is_empty());
+    }
+
+    #[test]
+    fn setting_a_neutral_effect_removes_the_one_of_that_kind() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(4000));
+        effect(&mut f, ids[0], Effect::Sharpen { amount: 1000 });
+        effect(&mut f, ids[0], blur(0));
+        assert_eq!(kinds_of(&f, ids[0]), vec![EffectKind::Sharpen]);
+    }
+
+    #[test]
+    fn effect_numbers_are_clamped_not_refused() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(9_000_000));
+        effect(
+            &mut f,
+            ids[0],
+            Effect::Color {
+                brightness: 9000,
+                contrast: -5,
+                saturation: 99_000,
+                gamma: 0,
+            },
+        );
+        effect(&mut f, ids[0], Effect::Sharpen { amount: -4 });
+        effect(
+            &mut f,
+            ids[0],
+            Effect::ChromaKey {
+                color: crate::effect::Rgb { r: 1, g: 2, b: 3 },
+                similarity: 0,
+                blend: 5000,
+            },
+        );
+        let effects = &clip_of(&f.project, ids[0]).effects;
+        assert_eq!(
+            effects,
+            &vec![
+                Effect::Color {
+                    brightness: MILLI,
+                    contrast: 0,
+                    saturation: 3 * MILLI,
+                    gamma: 100,
+                },
+                blur(100 * MILLI),
+                Effect::ChromaKey {
+                    color: crate::effect::Rgb { r: 1, g: 2, b: 3 },
+                    similarity: 10,
+                    blend: MILLI,
+                },
+            ],
+            "the sharpen clamped to zero is neutral, so it is not kept"
+        );
+        effect(&mut f, ids[1], Effect::Pan { balance: 9000 });
+        effect(&mut f, ids[1], Effect::Loudness { target_lufs: 0 });
+        assert_eq!(
+            clip_of(&f.project, ids[1]).effects,
+            vec![
+                Effect::Pan { balance: MILLI },
+                Effect::Loudness { target_lufs: -5000 }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_picture_effect_on_a_sound_and_a_sound_effect_on_a_picture_are_refused() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        for (clip, effect) in [
+            (ids[1], blur(1000)),
+            (ids[1], Effect::Deinterlace),
+            (ids[0], Effect::Pan { balance: 100 }),
+            (
+                ids[0],
+                Effect::Loudness {
+                    target_lufs: -14_000,
+                },
+            ),
+        ] {
+            let result = apply(
+                &f.project,
+                &EditCommand::SetClipsEffect {
+                    clip_ids: vec![clip],
+                    effect: effect.clone(),
+                },
+            );
+            assert_eq!(result.unwrap_err(), EditError::WrongTrackKind, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn a_lookup_table_needs_a_safe_absolute_path() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        for bad in [
+            "luts/look.cube",
+            "/luts/look.png",
+            "/luts/it's.cube",
+            "/luts/a:b.cube",
+            "/luts/a,b.cube",
+            "",
+        ] {
+            let result = apply(
+                &f.project,
+                &EditCommand::SetClipsEffect {
+                    clip_ids: vec![ids[0]],
+                    effect: Effect::Lut { path: bad.into() },
+                },
+            );
+            assert!(
+                matches!(result, Err(EditError::InvalidArgument { .. })),
+                "{bad:?}"
+            );
+        }
+        effect(
+            &mut f,
+            ids[0],
+            Effect::Lut {
+                path: "/luts/Film Look.cube".into(),
+            },
+        );
+        assert_eq!(kinds_of(&f, ids[0]), vec![EffectKind::Lut]);
+    }
+
+    #[test]
+    fn an_effect_on_a_locked_track_is_refused() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        lock(&mut f.project, f.v1);
+        let result = apply(
+            &f.project,
+            &EditCommand::SetClipsEffect {
+                clip_ids: vec![ids[0]],
+                effect: blur(1000),
+            },
+        );
+        assert!(matches!(result, Err(EditError::TrackLocked { .. })));
+        let result = apply(
+            &f.project,
+            &EditCommand::RemoveClipsEffect {
+                clip_ids: vec![ids[0]],
+                kind: EffectKind::Blur,
+            },
+        );
+        assert!(matches!(result, Err(EditError::TrackLocked { .. })));
+    }
+
+    #[test]
+    fn removing_an_effect_takes_off_that_kind_only() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(1000));
+        effect(&mut f, ids[0], Effect::Deinterlace);
+        run(
+            &mut f.project,
+            EditCommand::RemoveClipsEffect {
+                clip_ids: vec![ids[0]],
+                kind: EffectKind::Blur,
+            },
+        );
+        assert_eq!(kinds_of(&f, ids[0]), vec![EffectKind::Deinterlace]);
+        f.project.validate().unwrap();
+    }
+
+    #[test]
+    fn removing_a_kind_the_clip_lacks_changes_nothing_and_records_no_history() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        let before = f.project.clone();
+        let mut editor = crate::history::Editor::opened(f.project);
+        editor
+            .apply(&EditCommand::RemoveClipsEffect {
+                clip_ids: vec![ids[0]],
+                kind: EffectKind::Blur,
+            })
+            .unwrap();
+        assert_eq!(editor.project(), &before);
+        let state = editor.history_state();
+        assert!(!state.can_undo, "nothing to undo");
+        assert!(!state.dirty);
+    }
+
+    #[test]
+    fn removing_an_effect_from_a_clip_that_does_not_exist_is_refused() {
+        let f = fixture(10);
+        let result = apply(
+            &f.project,
+            &EditCommand::RemoveClipsEffect {
+                clip_ids: vec![ClipId::new()],
+                kind: EffectKind::Blur,
+            },
+        );
+        assert!(matches!(result, Err(EditError::NotFound { .. })));
+    }
+
+    #[test]
+    fn effects_speed_and_gain_survive_a_split_on_the_halves_that_own_them() {
+        let mut f = fixture(10);
+        let ids = insert(&mut f, 0, 0, 48);
+        effect(&mut f, ids[0], blur(3000));
+        retime(&mut f, vec![ids[0]], 2 * MILLI);
+        run(
+            &mut f.project,
+            EditCommand::SetClipsGain {
+                clip_ids: vec![ids[1]],
+                gain: -2000,
+            },
+        );
+        let created = run(
+            &mut f.project,
+            EditCommand::SplitClips {
+                clip_ids: vec![ids[0]],
+                at: 10,
+            },
+        )
+        .created_clips;
+        assert_eq!(clip_of(&f.project, created[0]).effects, vec![blur(3000)]);
+        assert_eq!(clip_of(&f.project, created[1]).gain, -2000);
+        assert_eq!(clip_of(&f.project, created[1]).speed, 2 * MILLI);
+        f.project.validate().unwrap();
+    }
 }
 
 #[cfg(test)]

@@ -286,4 +286,192 @@ mod tests {
         let audio = &value["tracks"]["children"][1]["children"][1];
         assert!(audio["metadata"]["studio"]["transform"].is_null());
     }
+
+    // ---- speed, fades, level and effects ----
+
+    use crate::edit::EditCommand;
+    use crate::effect::Effect;
+    use crate::ids::ClipId;
+
+    /// `sample_edit` after the commands `build` returns for the first picture clip and
+    /// the first sound clip (both 12..60 on the timeline), as the text of the file.
+    fn exported_after(build: impl FnOnce(ClipId, ClipId) -> Vec<EditCommand>) -> String {
+        let mut project = sample_edit();
+        let tracks = &project.first_sequence().tracks;
+        let (video, audio) = (tracks[0].clips[0].id, tracks[1].clips[0].id);
+        for command in build(video, audio) {
+            project = crate::edit::apply(&project, &command).unwrap().0;
+        }
+        export(&project, project.first_sequence())
+    }
+
+    fn parsed(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn retime(factor: crate::model::Milli) -> impl FnOnce(ClipId, ClipId) -> Vec<EditCommand> {
+        move |video, _| {
+            vec![EditCommand::SetClipsSpeed {
+                clip_ids: vec![video],
+                speed: factor,
+            }]
+        }
+    }
+
+    #[test]
+    fn a_project_nothing_was_done_to_writes_none_of_the_new_keys() {
+        let project = sample_edit();
+        let text = export(&project, project.first_sequence());
+        for key in [
+            "LinearTimeWarp",
+            "time_scalar",
+            "\"speed\"",
+            "\"fadeIn\"",
+            "\"fadeOut\"",
+            "\"gain\"",
+            "\"effects\": [\n",
+        ] {
+            // An empty `effects` list is written on every item and is how it always
+            // was; one with something in it opens onto a new line.
+            assert!(!text.contains(key), "{key} in {text}");
+        }
+        let value = parsed(&text);
+        let clip = &value["tracks"]["children"][0]["children"][1];
+        assert_eq!(clip["effects"], json!([]));
+        assert_eq!(
+            clip["metadata"]["studio"].as_object().unwrap().len(),
+            3,
+            "clipId, mediaId and link, as before"
+        );
+    }
+
+    #[test]
+    fn a_retimed_clip_writes_a_linear_time_warp_and_the_length_of_media_it_reads() {
+        // 48 frames of media from frame 6, at 2x: 24 frames of timeline.
+        let value = parsed(&exported_after(retime(2000)));
+        let video = &value["tracks"]["children"][0]["children"][1];
+        assert_eq!(video["source_range"]["start_time"]["value"], 6.0);
+        assert_eq!(
+            video["source_range"]["duration"]["value"], 48.0,
+            "the media read, not the 24 frames it fills"
+        );
+        let effects = video["effects"].as_array().unwrap();
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0]["OTIO_SCHEMA"], "LinearTimeWarp.1");
+        assert_eq!(effects[0]["effect_name"], "LinearTimeWarp");
+        assert_eq!(effects[0]["time_scalar"], 2.0);
+        // The timeline around it is laid out by the length it has there.
+        let schemas: Vec<_> = value["tracks"]["children"][0]["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["OTIO_SCHEMA"].as_str().unwrap(),
+                    c["source_range"]["duration"]["value"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            schemas,
+            vec![
+                ("Gap.1", 12.0),
+                ("Clip.2", 48.0),
+                ("Gap.1", 64.0),
+                ("Clip.2", 24.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sound_of_a_retimed_pair_is_retimed_in_the_file_too() {
+        let value = parsed(&exported_after(retime(2000)));
+        let sound = &value["tracks"]["children"][1]["children"][1];
+        assert_eq!(sound["effects"][0]["time_scalar"], 2.0);
+        assert_eq!(sound["source_range"]["duration"]["value"], 48.0);
+    }
+
+    #[test]
+    fn a_slowed_clip_writes_a_scalar_below_one_and_rounds_the_media_up() {
+        // Half speed would be 96 frames, but the next clip is 88 frames on, so it stops
+        // there and reads 44 frames of media.
+        let value = parsed(&exported_after(retime(500)));
+        let video = &value["tracks"]["children"][0]["children"][1];
+        assert_eq!(video["effects"][0]["time_scalar"], 0.5);
+        assert_eq!(video["source_range"]["duration"]["value"], 44.0);
+
+        let value = parsed(&exported_after(retime(1500)));
+        let video = &value["tracks"]["children"][0]["children"][1];
+        assert_eq!(video["effects"][0]["time_scalar"], 1.5);
+        // 32 frames at 1.5x read 48.
+        assert_eq!(video["source_range"]["duration"]["value"], 48.0);
+    }
+
+    #[test]
+    fn speed_is_also_carried_in_studios_metadata_so_an_importer_gets_the_document_back() {
+        let value = parsed(&exported_after(retime(2000)));
+        let video = &value["tracks"]["children"][0]["children"][1];
+        assert_eq!(video["metadata"]["studio"]["speed"], 2000);
+    }
+
+    #[test]
+    fn fades_gain_and_effects_ride_in_studios_metadata_only() {
+        let text = exported_after(|video, audio| {
+            vec![
+                EditCommand::SetClipsFade {
+                    clip_ids: vec![video],
+                    fade_in: Some(6),
+                    fade_out: Some(9),
+                },
+                EditCommand::SetClipsGain {
+                    clip_ids: vec![audio],
+                    gain: -4500,
+                },
+                EditCommand::SetClipsEffect {
+                    clip_ids: vec![video],
+                    effect: Effect::Blur { radius: 2500 },
+                },
+            ]
+        });
+        let value = parsed(&text);
+        let video = &value["tracks"]["children"][0]["children"][1];
+        let sound = &value["tracks"]["children"][1]["children"][1];
+        assert_eq!(video["metadata"]["studio"]["fadeIn"], 6);
+        assert_eq!(video["metadata"]["studio"]["fadeOut"], 9);
+        assert_eq!(
+            video["metadata"]["studio"]["effects"],
+            json!([{"type": "blur", "radius": 2500}])
+        );
+        // The fade is the same on the sound, because it reached the whole pair.
+        assert_eq!(sound["metadata"]["studio"]["fadeIn"], 6);
+        assert_eq!(sound["metadata"]["studio"]["gain"], -4500);
+        assert!(video["metadata"]["studio"]["gain"].is_null());
+        // None of it is an OTIO effect a reader would act on, and none is a retime.
+        assert_eq!(video["effects"], json!([]));
+        assert_eq!(sound["effects"], json!([]));
+        assert!(!text.contains("LinearTimeWarp"));
+        // The clips that were not touched say nothing.
+        let other = &value["tracks"]["children"][0]["children"][3];
+        assert!(other["metadata"]["studio"]["fadeIn"].is_null());
+    }
+
+    #[test]
+    fn a_clip_at_normal_speed_after_a_retime_back_exports_the_file_it_always_did() {
+        let mut project = sample_edit();
+        let base = export(&project, project.first_sequence());
+        let video = project.first_sequence().tracks[0].clips[0].id;
+        for speed in [2000, 1000] {
+            project = crate::edit::apply(
+                &project,
+                &EditCommand::SetClipsSpeed {
+                    clip_ids: vec![video],
+                    speed,
+                },
+            )
+            .unwrap()
+            .0;
+        }
+        // Nothing of the retime is left in the file.
+        assert_eq!(export(&project, project.first_sequence()), base);
+    }
 }

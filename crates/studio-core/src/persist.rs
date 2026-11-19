@@ -299,6 +299,139 @@ mod tests {
         ));
     }
 
+    const V4_CLIP_FIELDS: [&str; 5] = ["speed", "fadeIn", "fadeOut", "gain", "effects"];
+
+    /// A current document with the fields a version before 4 never had taken out of
+    /// every clip, the way an old file on disk looks.
+    fn without_v4_fields(project: &Project) -> Value {
+        let mut value = serde_json::to_value(project).unwrap();
+        for sequence in value["sequences"].as_array_mut().unwrap() {
+            for track in sequence["tracks"].as_array_mut().unwrap() {
+                for clip in track["clips"].as_array_mut().unwrap() {
+                    for field in V4_CLIP_FIELDS {
+                        clip.as_object_mut().unwrap().remove(field);
+                    }
+                }
+            }
+        }
+        value
+    }
+
+    #[test]
+    fn migrates_a_v3_document_by_giving_every_clip_normal_speed_no_fades_no_gain_and_no_effects() {
+        let original = edited_project();
+        let mut value = without_v4_fields(&original);
+        value["schemaVersion"] = Value::from(3);
+
+        let project = from_json(&value.to_string()).expect("v3 document should migrate");
+        assert_eq!(project.schema_version, SCHEMA_VERSION);
+        let mut clips = project.first_sequence().clips().peekable();
+        assert!(clips.peek().is_some(), "clips survive");
+        for (_, clip) in clips {
+            assert_eq!(clip.speed, MILLI);
+            assert_eq!((clip.fade_in, clip.fade_out), (0, 0));
+            assert_eq!(clip.gain, 0);
+            assert!(clip.effects.is_empty());
+        }
+        // Nothing else moved: the migrated document is the one that was saved.
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn a_migration_does_not_overwrite_a_field_the_clip_already_has() {
+        // A document that claims to be v3 but already carries a speed keeps it, as the
+        // v3 migration does for a transform.
+        let mut value = without_v4_fields(&edited_project());
+        // Both halves of the linked pair, which have to agree.
+        for track in 0..2 {
+            value["sequences"][0]["tracks"][track]["clips"][0]["speed"] = Value::from(500);
+        }
+        value["schemaVersion"] = Value::from(3);
+        let project = from_json(&value.to_string()).unwrap();
+        assert_eq!(project.first_sequence().tracks[0].clips[0].speed, 500);
+    }
+
+    #[test]
+    fn migrates_a_v1_document_all_the_way_to_the_current_shape() {
+        // v1 held one `sequence` and its clips had neither a transform nor anything
+        // added since.
+        let original = edited_project();
+        let mut value = without_v4_fields(&original);
+        for track in value["sequences"][0]["tracks"].as_array_mut().unwrap() {
+            for clip in track["clips"].as_array_mut().unwrap() {
+                clip.as_object_mut().unwrap().remove("transform");
+            }
+        }
+        let object = value.as_object_mut().unwrap();
+        let sequence = object.remove("sequences").unwrap()[0].clone();
+        object.insert("sequence".into(), sequence);
+        object.insert("schemaVersion".into(), Value::from(1));
+
+        let project = from_json(&value.to_string()).expect("v1 document should migrate");
+        assert_eq!(project.schema_version, SCHEMA_VERSION);
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn a_v4_document_missing_a_new_clip_field_is_rejected() {
+        // Not a serde default: a file claiming to be current has to be current.
+        for field in V4_CLIP_FIELDS {
+            let mut value = serde_json::to_value(edited_project()).unwrap();
+            value["sequences"][0]["tracks"][0]["clips"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            assert!(
+                matches!(
+                    from_json(&value.to_string()).unwrap_err(),
+                    PersistError::Parse(_)
+                ),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn speed_fades_gain_and_effects_round_trip_through_a_file() {
+        use crate::effect::Effect;
+        let mut project = edited_project();
+        let video = project.first_sequence().tracks[0].clips[0].id;
+        let audio = project.first_sequence().tracks[1].clips[0].id;
+        let mut editor = Editor::new(project);
+        for command in [
+            EditCommand::SetClipsSpeed {
+                clip_ids: vec![video],
+                speed: 2000,
+            },
+            EditCommand::SetClipsFade {
+                clip_ids: vec![video],
+                fade_in: Some(3),
+                fade_out: Some(4),
+            },
+            EditCommand::SetClipsGain {
+                clip_ids: vec![audio],
+                gain: -6000,
+            },
+            EditCommand::SetClipsEffect {
+                clip_ids: vec![video],
+                effect: Effect::Blur { radius: 2500 },
+            },
+            EditCommand::SetClipsEffect {
+                clip_ids: vec![audio],
+                effect: Effect::Pan { balance: -250 },
+            },
+        ] {
+            editor.apply(&command).unwrap();
+        }
+        project = editor.project().clone();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.studio");
+        save(&project, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, project);
+        let clip = &loaded.first_sequence().tracks[0].clips[0];
+        assert_eq!((clip.speed, clip.fade_in, clip.fade_out), (2000, 3, 4));
+    }
     #[test]
     fn rejects_missing_version() {
         assert!(matches!(

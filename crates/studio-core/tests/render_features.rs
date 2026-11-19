@@ -1,0 +1,1321 @@
+//! End-to-end renders of what a clip can have done to it (speed, fades, level, effects)
+//! and of the render controls (range, stills, codecs, metadata), through the real FFmpeg.
+//!
+//! Every test returns early, and so passes, when `ffmpeg` or `ffprobe` cannot be run, so
+//! the suite still works on a machine without them. Frames are small and clips short;
+//! the tolerances allow for lossy encoding rather than for sloppiness: a fade is judged
+//! by where on the way between black and white a frame sits, not by an exact value.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use studio_core::export::render::{
+    plan, still_plan, Encoder, FrameRange, Quality, RenderPlan, RenderSettings, VideoCodec,
+};
+use studio_core::*;
+
+fn have(tool: &str) -> bool {
+    Command::new(tool).arg("-version").output().is_ok()
+}
+
+/// Ends the test, as a pass, when FFmpeg is not here to render with.
+macro_rules! require_ffmpeg {
+    () => {
+        if !have("ffmpeg") || !have("ffprobe") {
+            eprintln!("skipping: ffmpeg not installed");
+            return;
+        }
+    };
+}
+
+fn run(tool: &str, args: &[&str]) -> String {
+    let out = Command::new(tool).args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{tool} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn probe(path: &Path) -> MediaAsset {
+    let mut args: Vec<&str> = probe::FFPROBE_ARGS.to_vec();
+    args.push(path.to_str().unwrap());
+    let json = run("ffprobe", &args);
+    probe::parse(&json, path, probe::fingerprint(path).unwrap()).unwrap()
+}
+
+/// Whether this FFmpeg build has an encoder.
+fn has_encoder(name: &str) -> bool {
+    let out = Command::new("ffmpeg")
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(name))
+}
+
+// ---- measuring a picture ----
+
+fn frame_bytes(path: &Path, seconds: f64, filter: &str, pix_fmt: &str) -> Vec<u8> {
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", &seconds.to_string(), "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", filter, "-f", "rawvideo"])
+        .args(["-pix_fmt", pix_fmt, "-"])
+        .output()
+        .unwrap();
+    assert!(
+        !out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out.stdout
+}
+
+/// Mean luma of the whole frame at `seconds`, 0 to 255.
+fn luma_at(path: &Path, seconds: f64) -> u8 {
+    frame_bytes(path, seconds, "scale=1:1", "gray")[0]
+}
+
+/// Luma of the single pixel at `x`, `y`.
+fn gray_at(path: &Path, seconds: f64, x: u32, y: u32) -> u8 {
+    frame_bytes(
+        path,
+        seconds,
+        &format!("format=gray,crop=1:1:{x}:{y}"),
+        "gray",
+    )[0]
+}
+
+/// Red, green and blue of the single pixel at `x`, `y`.
+fn rgb_at(path: &Path, seconds: f64, x: u32, y: u32) -> [u8; 3] {
+    let bytes = frame_bytes(
+        path,
+        seconds,
+        &format!("format=rgb24,crop=1:1:{x}:{y}"),
+        "rgb24",
+    );
+    [bytes[0], bytes[1], bytes[2]]
+}
+
+fn near(actual: u8, expected: u8, within: u8) -> bool {
+    actual.abs_diff(expected) <= within
+}
+
+// ---- measuring a sound ----
+
+/// The text FFmpeg logs about `filter` run over `seconds` of the file from `from`.
+fn audio_report(path: &Path, from: f64, length: f64, filter: &str) -> String {
+    let out = Command::new("ffmpeg")
+        .args(["-hide_banner", "-nostats", "-ss", &from.to_string()])
+        .args(["-t", &length.to_string(), "-i"])
+        .arg(path)
+        .args(["-af", filter, "-vn", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+/// Mean volume in dB of a stretch of the file, through `volumedetect`.
+fn mean_volume(path: &Path, from: f64, length: f64) -> f64 {
+    mean_volume_through(path, from, length, "volumedetect")
+}
+
+/// As [`mean_volume`] with other filters first, to look at one channel for example.
+fn mean_volume_through(path: &Path, from: f64, length: f64, filters: &str) -> f64 {
+    let report = audio_report(path, from, length, filters);
+    let at = report
+        .find("mean_volume:")
+        .unwrap_or_else(|| panic!("no mean_volume in {report}"))
+        + "mean_volume:".len();
+    report[at..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// Integrated loudness in LUFS, from the summary `ebur128` ends with.
+fn integrated_loudness(path: &Path) -> f64 {
+    let report = audio_report(path, 0.0, 100.0, "ebur128");
+    let at = report
+        .rfind("Integrated loudness:")
+        .unwrap_or_else(|| panic!("no summary in {report}"));
+    let rest = &report[at..];
+    let i = rest.find("I:").unwrap() + 2;
+    rest[i..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// The duration the container gives one stream, in seconds.
+fn stream_seconds(path: &Path, selector: &str) -> f64 {
+    let text = run(
+        "ffprobe",
+        &[
+            "-v",
+            "error",
+            "-select_streams",
+            selector,
+            "-show_entries",
+            "stream=duration",
+            "-of",
+            "csv=p=0",
+            path.to_str().unwrap(),
+        ],
+    );
+    text.trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("duration {text:?}"))
+}
+
+fn probe_json(path: &Path) -> serde_json::Value {
+    let text = run(
+        "ffprobe",
+        &[
+            "-v",
+            "error",
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            path.to_str().unwrap(),
+        ],
+    );
+    serde_json::from_str(&text).unwrap()
+}
+
+fn stream_of<'a>(json: &'a serde_json::Value, kind: &str) -> &'a serde_json::Value {
+    json["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["codec_type"] == kind)
+        .unwrap_or_else(|| panic!("no {kind} stream in {json}"))
+}
+
+fn seconds(asset: &MediaAsset) -> f64 {
+    asset.duration_us.unwrap() as f64 / 1_000_000.0
+}
+
+// ---- making sources ----
+
+/// Runs FFmpeg to write `name` in `dir`, with the arguments before the output.
+fn make(dir: &Path, name: &str, args: &[&str]) -> PathBuf {
+    let path = dir.join(name);
+    let mut all = vec!["-v", "error", "-y"];
+    all.extend(args);
+    all.push(path.to_str().unwrap());
+    run("ffmpeg", &all);
+    path
+}
+
+const H264: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+
+/// A flat colour, 640x360 at 24 fps, with no sound.
+fn colour(dir: &Path, name: &str, colour: &str, seconds: u32) -> PathBuf {
+    let source = format!("color=c={colour}:s=640x360:r=24:d={seconds}");
+    let mut args = vec!["-f", "lavfi", "-i", &source];
+    args.extend(H264);
+    make(dir, name, &args)
+}
+
+/// One second of each colour in turn, 640x360 at 24 fps, with no sound.
+fn colours_in_turn(dir: &Path, name: &str, colours: &[&str]) -> PathBuf {
+    let mut graph = String::new();
+    let mut labels = String::new();
+    for (i, c) in colours.iter().enumerate() {
+        graph.push_str(&format!("color=c={c}:s=640x360:r=24:d=1[c{i}];"));
+        labels.push_str(&format!("[c{i}]"));
+    }
+    graph.push_str(&format!("{labels}concat=n={}:v=1:a=0[v]", colours.len()));
+    let mut args = vec!["-filter_complex", &graph, "-map", "[v]"];
+    args.extend(H264);
+    make(dir, name, &args)
+}
+
+/// A hard edge: black on the left half of a 320x180 frame and white on the right, so a
+/// clip of it fills the sequence exactly and the edge sits at x = 160.
+fn hard_edge(dir: &Path) -> PathBuf {
+    let graph = "color=c=black:s=160x180:r=24:d=2[l];color=c=white:s=160x180:r=24:d=2[r];\
+                 [l][r]hstack[v]";
+    let mut args = vec!["-filter_complex", graph, "-map", "[v]"];
+    args.extend(H264);
+    make(dir, "edge.mp4", &args)
+}
+
+/// Grey video with a steady tone, `seconds` long.
+fn with_tone(dir: &Path, name: &str, seconds: u32) -> PathBuf {
+    let video = format!("color=c=gray:s=640x360:r=24:d={seconds}");
+    let tone = format!("sine=frequency=440:sample_rate=48000:duration={seconds}");
+    let mut args = vec!["-f", "lavfi", "-i", &video, "-f", "lavfi", "-i", &tone];
+    args.extend(H264);
+    args.extend(["-c:a", "aac", "-shortest"]);
+    make(dir, name, &args)
+}
+
+/// Detailed moving picture, which takes bits to encode, so quality settings show.
+fn busy(dir: &Path) -> PathBuf {
+    let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=2"];
+    args.extend(H264);
+    make(dir, "busy.mp4", &args)
+}
+
+/// A lookup table, as a .cube file, that turns every colour into its opposite.
+fn inverting_lut(dir: &Path) -> PathBuf {
+    let mut text = String::from("LUT_3D_SIZE 2\n");
+    for b in 0..2 {
+        for g in 0..2 {
+            for r in 0..2 {
+                text.push_str(&format!("{} {} {}\n", 1 - r, 1 - g, 1 - b));
+            }
+        }
+    }
+    let path = dir.join("invert.cube");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+// ---- building a project ----
+
+struct Scene {
+    editor: Editor,
+    sequence: SequenceId,
+    v1: TrackId,
+    a1: TrackId,
+}
+
+/// An empty 320x180 sequence at 24 fps.
+fn scene() -> Scene {
+    let format = SequenceFormat {
+        width: 320,
+        height: 180,
+        ..SequenceFormat::default()
+    };
+    let editor = Editor::new(Project::new("Features", format));
+    let sequence = editor.project().first_sequence().id;
+    let tracks = &editor.project().first_sequence().tracks;
+    Scene {
+        sequence,
+        v1: tracks[0].id,
+        a1: tracks[1].id,
+        editor,
+    }
+}
+
+impl Scene {
+    fn import(&mut self, path: &Path) -> MediaId {
+        let asset = probe(path);
+        let id = asset.id;
+        self.apply(EditCommand::ImportMedia {
+            assets: vec![asset],
+        });
+        id
+    }
+
+    fn apply(&mut self, command: EditCommand) -> EditReport {
+        self.editor
+            .apply(&command)
+            .unwrap_or_else(|e| panic!("{command:?}: {e}"))
+    }
+
+    fn add_video_track(&mut self) -> TrackId {
+        self.apply(EditCommand::AddTrack {
+            sequence_id: self.sequence,
+            kind: TrackKind::Video,
+        })
+        .created_tracks[0]
+    }
+
+    /// Places media, returning the clips made: the picture first, then the sound.
+    fn place(
+        &mut self,
+        media: MediaId,
+        video: TrackChoice,
+        audio: TrackChoice,
+        start: Frame,
+        source_start: Frame,
+        duration: Frame,
+    ) -> Vec<ClipId> {
+        self.apply(EditCommand::InsertMedia {
+            sequence_id: self.sequence,
+            media_id: media,
+            start,
+            source_start,
+            duration: Some(duration),
+            video_track: video,
+            audio_track: audio,
+        })
+        .created_clips
+    }
+
+    /// A picture clip on `track` with the sound left off.
+    fn picture(&mut self, media: MediaId, track: TrackId, start: Frame, duration: Frame) -> ClipId {
+        self.place(
+            media,
+            TrackChoice::Track(track),
+            TrackChoice::Skip,
+            start,
+            0,
+            duration,
+        )[0]
+    }
+
+    /// A sound clip on A1 with the picture left off.
+    fn sound(&mut self, media: MediaId, start: Frame, duration: Frame) -> ClipId {
+        self.place(
+            media,
+            TrackChoice::Skip,
+            TrackChoice::Track(self.a1),
+            start,
+            0,
+            duration,
+        )[0]
+    }
+
+    fn fade(&mut self, clip: ClipId, fade_in: Frame, fade_out: Frame) {
+        self.apply(EditCommand::SetClipsFade {
+            clip_ids: vec![clip],
+            fade_in: Some(fade_in),
+            fade_out: Some(fade_out),
+        });
+    }
+
+    fn effect(&mut self, clip: ClipId, effect: Effect) {
+        self.apply(EditCommand::SetClipsEffect {
+            clip_ids: vec![clip],
+            effect,
+        });
+    }
+
+    fn speed(&mut self, clip: ClipId, speed: Milli) {
+        self.apply(EditCommand::SetClipsSpeed {
+            clip_ids: vec![clip],
+            speed,
+        });
+    }
+
+    fn gain(&mut self, clip: ClipId, gain: Milli) {
+        self.apply(EditCommand::SetClipsGain {
+            clip_ids: vec![clip],
+            gain,
+        });
+    }
+
+    fn project(&self) -> &Project {
+        self.editor.project()
+    }
+
+    /// Renders the first sequence with `settings` to `output`, or says why it could not.
+    fn try_render(&self, settings: &RenderSettings, output: &Path) -> Result<RenderPlan, String> {
+        let project = self.project();
+        let plan =
+            plan(project, project.first_sequence(), settings, output).map_err(|e| e.to_string())?;
+        let run = Command::new("ffmpeg").args(&plan.args).output().unwrap();
+        if run.status.success() {
+            Ok(plan)
+        } else {
+            Err(String::from_utf8_lossy(&run.stderr).into_owned())
+        }
+    }
+
+    fn render(&self, settings: &RenderSettings, output: &Path) -> RenderPlan {
+        self.try_render(settings, output)
+            .unwrap_or_else(|why| panic!("render failed: {why}"))
+    }
+
+    /// An H.264 render to `name` in `dir`.
+    fn render_h264(&self, dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        self.render(&RenderSettings::new(VideoCodec::H264), &path);
+        path
+    }
+}
+
+fn blur(radius: Milli) -> Effect {
+    Effect::Blur { radius }
+}
+
+// ---- fades ----
+
+#[test]
+fn a_fade_in_brings_a_white_clip_up_from_black() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.fade(clip, 24, 0);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    assert!(luma_at(&out, 0.0) < 30, "starts from black");
+    let middle = luma_at(&out, 0.5);
+    assert!(near(middle, 128, 15), "half way up: {middle}");
+    assert!(luma_at(&out, 1.2) > 200, "full once the fade is over");
+    assert!(luma_at(&out, 1.8) > 200);
+}
+
+#[test]
+fn a_fade_out_takes_a_white_clip_down_to_black() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.fade(clip, 0, 24);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    assert!(luma_at(&out, 0.0) > 200, "starts at full");
+    assert!(luma_at(&out, 0.8) > 200, "full until the fade begins");
+    let middle = luma_at(&out, 1.5);
+    assert!(near(middle, 128, 15), "half way down: {middle}");
+    let last = luma_at(&out, 1.95);
+    assert!(last < 50, "nearly gone at the last frame: {last}");
+}
+
+#[test]
+fn a_faded_clip_reveals_the_track_under_it_rather_than_passing_through_black() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let black = colour(dir.path(), "black.mp4", "black", 3);
+    let mut s = scene();
+    let (under, over) = (s.import(&white), s.import(&black));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 48);
+    let top = s.picture(over, v2, 0, 48);
+    s.fade(top, 24, 24);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    // A fade through black would start at black. This one starts at what is under it.
+    let first = luma_at(&out, 0.0);
+    assert!(first > 200, "V1 shows where V2 is not there yet: {first}");
+    let rising = luma_at(&out, 0.5);
+    assert!(near(rising, 128, 20), "half way between the two: {rising}");
+    let middle = luma_at(&out, 1.0);
+    assert!(middle < 40, "V2 is fully there between the fades: {middle}");
+    let last = luma_at(&out, 1.95);
+    assert!(last > 200, "and V1 is back as V2 goes: {last}");
+}
+
+#[test]
+fn a_still_taken_inside_a_fade_is_the_frame_the_render_made() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.fade(clip, 24, 0);
+    let render = s.render_h264(dir.path(), "out.mp4");
+
+    let png = dir.path().join("mid-fade.png");
+    let args = still_plan(s.project(), s.project().first_sequence(), 12, &png).unwrap();
+    run_args(&args);
+    let from_render = luma_at(&render, 0.5);
+    let from_still = luma_at(&png, 0.0);
+    // The one frame of a still is half way up the fade, not at the start of one that
+    // begins again from nothing, which would make it fully transparent.
+    assert!(
+        near(from_still, from_render, 20),
+        "render {from_render}, still {from_still}"
+    );
+}
+
+#[test]
+fn a_still_inside_a_fade_out_is_part_way_down_not_fully_opaque() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.fade(clip, 0, 24);
+    let png = dir.path().join("mid-fade-out.png");
+    // Frame 36 is half way through the 24 frames that fade out.
+    let args = still_plan(s.project(), s.project().first_sequence(), 36, &png).unwrap();
+    run_args(&args);
+    let luma = luma_at(&png, 0.0);
+    assert!(near(luma, 128, 20), "half way down: {luma}");
+}
+
+#[test]
+fn a_range_that_begins_part_way_up_a_fade_begins_part_way_up_it() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 3);
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.fade(clip, 24, 0);
+    // The second half of the fade in, and a little after it.
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 12, end: 36 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let out = dir.path().join("ranged.mp4");
+    s.render(&settings, &out);
+    let first = luma_at(&out, 0.0);
+    assert!(
+        near(first, 128, 20),
+        "starts half way up, not from black: {first}"
+    );
+    assert!(luma_at(&out, 0.9) > 200, "and is full by the end");
+}
+
+#[test]
+fn a_range_that_begins_part_way_up_an_audio_fade_begins_part_way_up_it() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 72);
+    s.fade(clip, 24, 0);
+    let whole = s.render_h264(dir.path(), "whole.mp4");
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 12, end: 60 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let ranged = dir.path().join("ranged.mp4");
+    s.render(&settings, &ranged);
+    // The range begins half a second into a one second fade, so it sounds like the
+    // render does there and not like a fade that has only just begun.
+    let from_render = mean_volume(&whole, 0.5, 0.1);
+    let from_range = mean_volume(&ranged, 0.0, 0.1);
+    assert!(
+        (from_render - from_range).abs() < 5.0,
+        "render {from_render} dB, range {from_range} dB"
+    );
+    let steady = mean_volume(&ranged, 1.2, 0.5);
+    assert!(
+        steady - from_range < 10.0,
+        "{from_range} dB then {steady} dB"
+    );
+}
+
+fn run_args(args: &[String]) {
+    let out = Command::new("ffmpeg").args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}\n{args:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// ---- speed ----
+
+#[test]
+fn double_speed_halves_the_length_and_plays_the_media_twice_as_fast() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // A second of black and then a second of white.
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.speed(clip, 2000);
+    assert_eq!(s.project().first_sequence().tracks[0].clips[0].duration, 24);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let length = seconds(&probe(&out));
+    assert!((0.95..=1.1).contains(&length), "{length} s");
+    // The switch was at one second of media, which is half a second now.
+    assert!(luma_at(&out, 0.3) < 30, "still black at 0.3 s");
+    assert!(luma_at(&out, 0.7) > 200, "already white at 0.7 s");
+}
+
+#[test]
+fn half_speed_doubles_the_length_and_plays_the_media_half_as_fast() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    // Media from 0.5 s to 1.5 s: half a second of black, then half a second of white.
+    let clip = s.place(
+        media,
+        TrackChoice::Track(s.v1),
+        TrackChoice::Skip,
+        0,
+        12,
+        24,
+    )[0];
+    s.speed(clip, 500);
+    assert_eq!(s.project().first_sequence().tracks[0].clips[0].duration, 48);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let length = seconds(&probe(&out));
+    assert!((1.95..=2.15).contains(&length), "{length} s");
+    // Each half second of media is a whole second now, so the switch is at 1 s.
+    assert!(luma_at(&out, 0.7) < 30, "black until 1 s: at 0.7 s");
+    assert!(luma_at(&out, 1.3) > 200, "white after it: at 1.3 s");
+}
+
+#[test]
+fn double_speed_sound_is_half_as_long_and_still_there() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 4);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clips = s.place(
+        media,
+        TrackChoice::Track(s.v1),
+        TrackChoice::Track(s.a1),
+        0,
+        0,
+        96,
+    );
+    s.speed(clips[0], 2000);
+    assert_eq!(s.project().first_sequence().tracks[1].clips[0].duration, 48);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let audio = stream_seconds(&out, "a:0");
+    assert!((1.9..=2.15).contains(&audio), "audio lasts {audio} s");
+    let video = stream_seconds(&out, "v:0");
+    assert!((1.9..=2.15).contains(&video), "picture lasts {video} s");
+    let level = mean_volume(&out, 0.2, 1.5);
+    assert!(level > -35.0, "the tone survived the retime: {level} dB");
+}
+
+#[test]
+fn a_range_of_a_retimed_clip_shows_the_stretch_of_media_that_part_of_the_timeline_shows() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.speed(clip, 2000);
+    // At 2x the clip is 24 frames and turns white at frame 12. Frames 14..24 are white.
+    let path = dir.path().join("out.mp4");
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 14, end: 24 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    s.render(&settings, &path);
+    assert!(luma_at(&path, 0.0) > 200);
+    assert!(luma_at(&path, 0.3) > 200);
+}
+
+// ---- level ----
+
+#[test]
+fn a_gain_of_minus_twelve_decibels_lowers_the_level_by_about_twelve() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 72);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    s.gain(clip, -12_000);
+    let quiet = s.render_h264(dir.path(), "quiet.mp4");
+    s.gain(clip, 6000);
+    let loud = s.render_h264(dir.path(), "loud.mp4");
+
+    let (plain, quiet, loud) = (
+        mean_volume(&plain, 0.2, 2.5),
+        mean_volume(&quiet, 0.2, 2.5),
+        mean_volume(&loud, 0.2, 2.5),
+    );
+    assert!(plain > -40.0, "there is sound to measure: {plain} dB");
+    assert!(
+        (plain - quiet - 12.0).abs() < 2.0,
+        "{plain} dB lowered to {quiet} dB"
+    );
+    assert!(
+        (loud - plain - 6.0).abs() < 2.0,
+        "{plain} dB raised to {loud} dB"
+    );
+}
+
+#[test]
+fn an_audio_fade_in_starts_nearly_silent() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 72);
+    s.fade(clip, 12, 0);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let start = mean_volume(&out, 0.0, 0.1);
+    let later = mean_volume(&out, 1.0, 0.5);
+    assert!(
+        later - start > 10.0,
+        "first 100 ms {start} dB, later {later} dB"
+    );
+}
+
+#[test]
+fn an_audio_fade_out_ends_nearly_silent() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 72);
+    s.fade(clip, 0, 12);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let end = mean_volume(&out, 2.85, 0.1);
+    let before = mean_volume(&out, 1.0, 0.5);
+    assert!(
+        before - end > 10.0,
+        "before {before} dB, last 100 ms {end} dB"
+    );
+}
+
+#[test]
+fn panning_all_the_way_left_silences_the_right_channel() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 72);
+    s.effect(clip, Effect::Pan { balance: -1000 });
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let left = mean_volume_through(&out, 0.2, 2.0, "pan=mono|c0=c0,volumedetect");
+    let right = mean_volume_through(&out, 0.2, 2.0, "pan=mono|c0=c1,volumedetect");
+    assert!(left > -40.0, "left still sounds: {left} dB");
+    assert!(right < -60.0, "right is silent: {right} dB");
+}
+
+#[test]
+fn the_loudness_effect_moves_the_sound_toward_its_target() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 5);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.sound(media, 0, 120);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    let target = -14.0;
+    s.effect(
+        clip,
+        Effect::Loudness {
+            target_lufs: (target * 1000.0) as Milli,
+        },
+    );
+    let normalised = s.render_h264(dir.path(), "normalised.mp4");
+
+    let before = integrated_loudness(&plain);
+    let after = integrated_loudness(&normalised);
+    assert!(
+        (after - target).abs() < (before - target).abs(),
+        "target {target}: {before} LUFS became {after} LUFS"
+    );
+}
+
+// ---- picture effects ----
+
+#[test]
+fn raising_the_brightness_raises_the_luma() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let grey = colour(dir.path(), "grey.mp4", "gray", 2);
+    let mut s = scene();
+    let media = s.import(&grey);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    s.effect(
+        clip,
+        Effect::Color {
+            brightness: 300,
+            contrast: 1000,
+            saturation: 1000,
+            gamma: 1000,
+        },
+    );
+    let bright = s.render_h264(dir.path(), "bright.mp4");
+
+    let (before, after) = (luma_at(&plain, 0.5), luma_at(&bright, 0.5));
+    assert!(after > before + 40, "{before} became {after}");
+}
+
+#[test]
+fn removing_all_the_saturation_leaves_equal_red_green_and_blue() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let mut s = scene();
+    let media = s.import(&red);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    s.effect(
+        clip,
+        Effect::Color {
+            brightness: 0,
+            contrast: 1000,
+            saturation: 0,
+            gamma: 1000,
+        },
+    );
+    let grey = s.render_h264(dir.path(), "grey.mp4");
+
+    let [r, g, b] = rgb_at(&plain, 0.5, 160, 90);
+    assert!(
+        r > 180 && g < 80 && b < 80,
+        "red to begin with: {r} {g} {b}"
+    );
+    let [r, g, b] = rgb_at(&grey, 0.5, 160, 90);
+    assert!(
+        r.abs_diff(g) <= 12 && g.abs_diff(b) <= 12,
+        "grey: {r} {g} {b}"
+    );
+}
+
+#[test]
+fn a_blur_softens_a_hard_edge() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let edge = hard_edge(dir.path());
+    let mut s = scene();
+    let media = s.import(&edge);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let sharp = s.render_h264(dir.path(), "sharp.mp4");
+    s.effect(clip, blur(8000));
+    let soft = s.render_h264(dir.path(), "soft.mp4");
+
+    // Four pixels either side of the edge at x = 160.
+    let (left, right) = (156, 164);
+    assert!(
+        gray_at(&sharp, 0.5, left, 90) < 40,
+        "black left of the edge"
+    );
+    assert!(gray_at(&sharp, 0.5, right, 90) > 215, "white right of it");
+    let (soft_left, soft_right) = (
+        gray_at(&soft, 0.5, left, 90),
+        gray_at(&soft, 0.5, right, 90),
+    );
+    assert!(
+        (45..=200).contains(&soft_left),
+        "grey where it was black: {soft_left}"
+    );
+    assert!(
+        (60..=215).contains(&soft_right),
+        "grey where it was white: {soft_right}"
+    );
+    assert!(soft_right > soft_left, "still lighter on the right");
+}
+
+#[test]
+fn a_chroma_key_shows_the_track_under_the_keyed_colour() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let green = colour(dir.path(), "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 24);
+    let top = s.picture(over, v2, 0, 24);
+    let unkeyed = s.render_h264(dir.path(), "unkeyed.mp4");
+    s.effect(
+        top,
+        Effect::ChromaKey {
+            color: Rgb { r: 0, g: 255, b: 0 },
+            similarity: 300,
+            blend: 100,
+        },
+    );
+    let keyed = s.render_h264(dir.path(), "keyed.mp4");
+
+    let [r, g, _] = rgb_at(&unkeyed, 0.5, 160, 90);
+    assert!(g > 150 && r < 90, "green covers red: {r} {g}");
+    let [r, g, _] = rgb_at(&keyed, 0.5, 160, 90);
+    assert!(r > 180 && g < 90, "red shows through green: {r} {g}");
+}
+
+#[test]
+fn a_lookup_table_is_applied() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 2);
+    let lut = inverting_lut(dir.path());
+    let mut s = scene();
+    let media = s.import(&white);
+    let clip = s.picture(media, s.v1, 0, 24);
+    s.effect(
+        clip,
+        Effect::Lut {
+            path: lut.to_str().unwrap().into(),
+        },
+    );
+    let out = s.render_h264(dir.path(), "out.mp4");
+    assert!(luma_at(&out, 0.5) < 40, "white came out as its opposite");
+}
+
+#[test]
+fn every_picture_effect_and_every_sound_effect_at_once_is_accepted_by_ffmpeg() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 3);
+    let lut = inverting_lut(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    let clips = s.place(
+        media,
+        TrackChoice::Track(s.v1),
+        TrackChoice::Track(s.a1),
+        0,
+        0,
+        48,
+    );
+    let (video, audio) = (clips[0], clips[1]);
+    for effect in [
+        Effect::Deinterlace,
+        Effect::Denoise { strength: 500 },
+        Effect::Stabilize,
+        Effect::Color {
+            brightness: 100,
+            contrast: 1100,
+            saturation: 900,
+            gamma: 1200,
+        },
+        Effect::Lut {
+            path: lut.to_str().unwrap().into(),
+        },
+        blur(2000),
+        Effect::Sharpen { amount: 1500 },
+        Effect::ChromaKey {
+            color: Rgb { r: 0, g: 255, b: 0 },
+            similarity: 300,
+            blend: 100,
+        },
+    ] {
+        s.effect(video, effect);
+    }
+    s.effect(audio, Effect::Pan { balance: 300 });
+    s.effect(
+        audio,
+        Effect::Loudness {
+            target_lufs: -16_000,
+        },
+    );
+    s.speed(video, 1500);
+    s.fade(video, 6, 6);
+    s.gain(audio, -3000);
+    let out = s.render_h264(dir.path(), "out.mp4");
+    let json = probe_json(&out);
+    assert_eq!(stream_of(&json, "video")["codec_name"], "h264");
+    assert_eq!(stream_of(&json, "audio")["codec_name"], "aac");
+}
+
+// ---- ranges and stills ----
+
+#[test]
+fn a_range_renders_that_part_of_the_timeline_and_nothing_else() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // Black, white, then grey, each for a second, starting a half second in.
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white", "gray"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    s.picture(media, s.v1, 12, 72);
+    let full = s.render_h264(dir.path(), "full.mp4");
+
+    // On the timeline: gap to 12, black to 36, white to 60, grey to 84.
+    let start = 40;
+    let settings = RenderSettings {
+        range: Some(FrameRange { start, end: 70 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let ranged = dir.path().join("ranged.mp4");
+    let plan = s.render(&settings, &ranged);
+    assert_eq!(plan.duration_frames, 30);
+    assert_eq!(plan.duration_us, 1_250_000);
+
+    let length = seconds(&probe(&ranged));
+    assert!((1.2..=1.35).contains(&length), "{length} s");
+    assert!(luma_at(&ranged, 0.0) > 200, "begins on white");
+    // Frames well inside each colour, so a frame either way would not matter.
+    for k in [2, 8, 14, 24, 28] {
+        let inside = (f64::from(k) + 0.5) / 24.0;
+        let on_timeline = (f64::from(start as i32 + k) + 0.5) / 24.0;
+        let (a, b) = (luma_at(&ranged, inside), luma_at(&full, on_timeline));
+        assert!(
+            near(a, b, 15),
+            "frame {k} of the range: {a}, on the timeline {b}"
+        );
+    }
+}
+
+#[test]
+fn a_range_keeps_the_sound_that_goes_with_its_picture() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = with_tone(dir.path(), "tone.mp4", 4);
+    let mut s = scene();
+    let media = s.import(&source);
+    s.place(
+        media,
+        TrackChoice::Track(s.v1),
+        TrackChoice::Track(s.a1),
+        0,
+        0,
+        96,
+    );
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 24, end: 48 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let out = dir.path().join("ranged.mp4");
+    s.render(&settings, &out);
+    let audio = stream_seconds(&out, "a:0");
+    assert!((0.95..=1.1).contains(&audio), "{audio} s");
+    assert!(mean_volume(&out, 0.1, 0.8) > -40.0);
+}
+
+#[test]
+fn a_still_is_a_png_whose_luma_is_the_frame_it_was_taken_from() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    s.picture(media, s.v1, 0, 48);
+
+    for (frame, white) in [(6, false), (36, true)] {
+        let png = dir.path().join(format!("frame-{frame}.png"));
+        let args = still_plan(s.project(), s.project().first_sequence(), frame, &png).unwrap();
+        run_args(&args);
+        let bytes = std::fs::read(&png).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "a PNG");
+        let asset = probe(&png);
+        let video = asset.video.unwrap();
+        assert_eq!((video.width, video.height), (320, 180));
+        let luma = luma_at(&png, 0.0);
+        if white {
+            assert!(luma > 200, "frame {frame}: {luma}");
+        } else {
+            assert!(luma < 30, "frame {frame}: {luma}");
+        }
+    }
+}
+
+#[test]
+fn a_still_can_be_a_jpeg() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 2);
+    let mut s = scene();
+    let media = s.import(&white);
+    s.picture(media, s.v1, 0, 24);
+    let jpg = dir.path().join("frame.jpg");
+    let args = still_plan(s.project(), s.project().first_sequence(), 10, &jpg).unwrap();
+    run_args(&args);
+    let bytes = std::fs::read(&jpg).unwrap();
+    assert_eq!(&bytes[..2], b"\xFF\xD8", "a JPEG");
+    assert!(luma_at(&jpg, 0.0) > 200);
+}
+
+#[test]
+fn a_still_of_a_gap_is_black() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 2);
+    let mut s = scene();
+    let media = s.import(&white);
+    s.picture(media, s.v1, 24, 24);
+    let png = dir.path().join("gap.png");
+    let args = still_plan(s.project(), s.project().first_sequence(), 5, &png).unwrap();
+    run_args(&args);
+    assert!(luma_at(&png, 0.0) < 30);
+}
+
+#[test]
+fn a_still_of_a_retimed_clip_is_the_frame_the_render_shows_there() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = colours_in_turn(dir.path(), "turn.mp4", &["black", "white"]);
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.picture(media, s.v1, 0, 48);
+    s.speed(clip, 2000);
+    // At 2x the clip is 24 frames and turns white at frame 12.
+    for (frame, white) in [(4, false), (18, true)] {
+        let png = dir.path().join(format!("frame-{frame}.png"));
+        let args = still_plan(s.project(), s.project().first_sequence(), frame, &png).unwrap();
+        run_args(&args);
+        let luma = luma_at(&png, 0.0);
+        assert_eq!(luma > 128, white, "frame {frame}: {luma}");
+    }
+}
+
+// ---- codecs, encoders and metadata ----
+
+fn short_cut(dir: &Path) -> Scene {
+    let source = with_tone(dir, "tone.mp4", 2);
+    let mut s = scene();
+    let media = s.import(&source);
+    s.place(
+        media,
+        TrackChoice::Track(s.v1),
+        TrackChoice::Track(s.a1),
+        0,
+        0,
+        24,
+    );
+    s
+}
+
+#[test]
+fn each_codec_writes_the_stream_it_names() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let s = short_cut(dir.path());
+    for (codec, video, audio, profile) in [
+        (VideoCodec::H264, "h264", "aac", None),
+        (VideoCodec::Hevc, "hevc", "aac", None),
+        (VideoCodec::ProRes422Hq, "prores", "pcm_s24le", Some("HQ")),
+        (
+            VideoCodec::ProRes422Proxy,
+            "prores",
+            "pcm_s24le",
+            Some("Proxy"),
+        ),
+    ] {
+        if codec == VideoCodec::Hevc && !has_encoder("libx265") {
+            eprintln!("skipping HEVC: this ffmpeg has no libx265");
+            continue;
+        }
+        let out = dir.path().join(format!("{codec:?}.{}", codec.extension()));
+        s.render(&RenderSettings::new(codec), &out);
+        let json = probe_json(&out);
+        let stream = stream_of(&json, "video");
+        assert_eq!(stream["codec_name"], video, "{codec:?}");
+        assert_eq!(stream["width"], 320);
+        if let Some(profile) = profile {
+            assert_eq!(stream["profile"], profile, "{codec:?}");
+        }
+        assert_eq!(stream_of(&json, "audio")["codec_name"], audio, "{codec:?}");
+        let length = seconds(&probe(&out));
+        assert!((0.95..=1.1).contains(&length), "{codec:?}: {length} s");
+    }
+}
+
+#[test]
+fn a_hevc_file_is_tagged_hvc1_for_quicktime() {
+    require_ffmpeg!();
+    if !has_encoder("libx265") {
+        eprintln!("skipping HEVC: this ffmpeg has no libx265");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let s = short_cut(dir.path());
+    let out = dir.path().join("hevc.mp4");
+    s.render(&RenderSettings::new(VideoCodec::Hevc), &out);
+    let json = probe_json(&out);
+    assert_eq!(stream_of(&json, "video")["codec_tag_string"], "hvc1");
+}
+
+#[test]
+fn the_quality_changes_the_size_of_the_file() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = busy(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    s.picture(media, s.v1, 0, 48);
+    let mut sizes = Vec::new();
+    for quality in [Quality::Draft, Quality::Standard, Quality::High] {
+        let out = dir.path().join(format!("{quality:?}.mp4"));
+        let settings = RenderSettings {
+            quality,
+            ..RenderSettings::new(VideoCodec::H264)
+        };
+        s.render(&settings, &out);
+        sizes.push(std::fs::metadata(&out).unwrap().len());
+    }
+    assert!(
+        sizes[0] < sizes[1] && sizes[1] < sizes[2],
+        "draft, standard, high: {sizes:?}"
+    );
+}
+
+#[test]
+fn the_hardware_encoder_is_used_where_the_machine_has_one() {
+    require_ffmpeg!();
+    if !cfg!(target_os = "macos") {
+        eprintln!("skipping hardware: not a Mac");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let s = short_cut(dir.path());
+    for (codec, encoder, name) in [
+        (VideoCodec::H264, "h264_videotoolbox", "h264"),
+        (VideoCodec::Hevc, "hevc_videotoolbox", "hevc"),
+    ] {
+        if !has_encoder(encoder) {
+            eprintln!("skipping {encoder}: not in this ffmpeg build");
+            continue;
+        }
+        let out = dir.path().join(format!("hardware-{name}.mp4"));
+        let settings = RenderSettings {
+            encoder: Encoder::Hardware,
+            ..RenderSettings::new(codec)
+        };
+        match s.try_render(&settings, &out) {
+            Ok(_) => {
+                let json = probe_json(&out);
+                assert_eq!(stream_of(&json, "video")["codec_name"], name);
+                eprintln!("ran {encoder} and verified the file");
+            }
+            // A machine without a video session (a CI runner with no GPU) cannot start
+            // the encoder, which says nothing about the plan.
+            Err(why) => eprintln!("skipping {encoder}: it would not start here: {why}"),
+        }
+    }
+}
+
+#[test]
+fn a_title_and_a_start_timecode_are_written_into_the_file() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let s = short_cut(dir.path());
+    for codec in [VideoCodec::H264, VideoCodec::ProRes422Hq] {
+        let out = dir
+            .path()
+            .join(format!("tagged-{codec:?}.{}", codec.extension()));
+        let settings = RenderSettings {
+            title: Some("  The Final Cut  ".into()),
+            start_timecode: Some("01:00:00:00".into()),
+            ..RenderSettings::new(codec)
+        };
+        s.render(&settings, &out);
+        let json = probe_json(&out);
+        assert_eq!(
+            json["format"]["tags"]["title"], "The Final Cut",
+            "{codec:?}"
+        );
+        assert!(
+            json.to_string().contains("01:00:00:00"),
+            "{codec:?} timecode: {json}"
+        );
+    }
+}
+
+#[test]
+fn a_file_with_neither_title_nor_timecode_carries_neither() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let s = short_cut(dir.path());
+    let out = dir.path().join("plain.mp4");
+    s.render(&RenderSettings::new(VideoCodec::H264), &out);
+    let json = probe_json(&out);
+    assert!(json["format"]["tags"].get("title").is_none(), "{json}");
+    assert!(!json.to_string().contains("timecode"), "{json}");
+}

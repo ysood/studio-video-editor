@@ -475,6 +475,324 @@ mod tests {
         p.validate().unwrap();
     }
 
+    // ---- speed, fades, level and effects ----
+
+    use crate::effect::{Effect, Rgb};
+
+    const VIDEO: usize = 0;
+    const AUDIO: usize = 1;
+
+    /// A project with one clip of 24 frames on the track at `track_index`.
+    fn with_clip(track_index: usize) -> Project {
+        let mut p = project_with(vec![media_with_av(10)]);
+        clip_on(&mut p, track_index, 0, 24);
+        p
+    }
+
+    fn only_clip(p: &mut Project, track_index: usize) -> &mut Clip {
+        &mut p.first_sequence_mut().tracks[track_index].clips[0]
+    }
+
+    fn assert_timing_rejected(p: &Project) {
+        assert!(
+            matches!(p.validate(), Err(ValidationError::InvalidTiming { .. })),
+            "{:?}",
+            p.validate()
+        );
+    }
+
+    fn assert_effects_rejected(p: &Project) {
+        assert!(
+            matches!(p.validate(), Err(ValidationError::InvalidEffects { .. })),
+            "{:?}",
+            p.validate()
+        );
+    }
+
+    fn blur(radius: Milli) -> Effect {
+        Effect::Blur { radius }
+    }
+
+    #[test]
+    fn a_clip_with_nothing_done_to_it_is_valid() {
+        with_clip(VIDEO).validate().unwrap();
+        with_clip(AUDIO).validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_a_speed_outside_a_tenth_to_sixteen_times() {
+        for speed in [0, -1000, MIN_SPEED - 1, MAX_SPEED + 1, i32::MAX] {
+            let mut p = with_clip(VIDEO);
+            only_clip(&mut p, VIDEO).speed = speed;
+            assert_timing_rejected(&p);
+        }
+    }
+
+    #[test]
+    fn accepts_the_speeds_at_both_ends_of_the_range() {
+        for speed in [MIN_SPEED, MILLI, MAX_SPEED] {
+            let mut p = with_clip(VIDEO);
+            let clip = only_clip(&mut p, VIDEO);
+            // Ten frames at 16x read 160 of the 240 the media has.
+            clip.duration = 10;
+            clip.speed = speed;
+            p.validate().unwrap_or_else(|e| panic!("{speed}: {e}"));
+        }
+    }
+
+    #[test]
+    fn rejects_fades_that_together_exceed_the_clip() {
+        for (fade_in, fade_out) in [(25, 0), (0, 25), (13, 12), (24, 1)] {
+            let mut p = with_clip(VIDEO);
+            let clip = only_clip(&mut p, VIDEO);
+            clip.fade_in = fade_in;
+            clip.fade_out = fade_out;
+            assert_timing_rejected(&p);
+        }
+    }
+
+    #[test]
+    fn rejects_a_negative_fade() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).fade_in = -1;
+        assert_timing_rejected(&p);
+        // Not rescued by a long fade out that makes the sum fit.
+        let mut p = with_clip(AUDIO);
+        let clip = only_clip(&mut p, AUDIO);
+        clip.fade_in = -5;
+        clip.fade_out = 10;
+        assert_timing_rejected(&p);
+    }
+
+    #[test]
+    fn accepts_fades_that_exactly_fill_the_clip() {
+        let mut p = with_clip(VIDEO);
+        let clip = only_clip(&mut p, VIDEO);
+        clip.fade_in = 12;
+        clip.fade_out = 12;
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_a_level_on_a_video_clip() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).gain = 1;
+        assert_timing_rejected(&p);
+    }
+
+    #[test]
+    fn rejects_a_level_outside_the_range_on_an_audio_clip() {
+        for gain in [MIN_GAIN - 1, MAX_GAIN + 1] {
+            let mut p = with_clip(AUDIO);
+            only_clip(&mut p, AUDIO).gain = gain;
+            assert_timing_rejected(&p);
+        }
+    }
+
+    #[test]
+    fn accepts_the_levels_at_both_ends_of_the_range() {
+        for gain in [MIN_GAIN, 0, MAX_GAIN] {
+            let mut p = with_clip(AUDIO);
+            only_clip(&mut p, AUDIO).gain = gain;
+            p.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_effects_out_of_the_order_they_apply_in() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).effects = vec![blur(1000), Effect::Deinterlace];
+        assert_effects_rejected(&p);
+        only_clip(&mut p, VIDEO).effects = vec![Effect::Deinterlace, blur(1000)];
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_two_effects_of_one_kind() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).effects = vec![blur(1000), blur(2000)];
+        assert_effects_rejected(&p);
+    }
+
+    #[test]
+    fn rejects_an_effect_that_changes_nothing() {
+        for neutral in [
+            blur(0),
+            Effect::Sharpen { amount: 0 },
+            Effect::Denoise { strength: 0 },
+            Effect::Color {
+                brightness: 0,
+                contrast: MILLI,
+                saturation: MILLI,
+                gamma: MILLI,
+            },
+        ] {
+            let mut p = with_clip(VIDEO);
+            only_clip(&mut p, VIDEO).effects = vec![neutral.clone()];
+            assert_effects_rejected(&p);
+        }
+        let mut p = with_clip(AUDIO);
+        only_clip(&mut p, AUDIO).effects = vec![Effect::Pan { balance: 0 }];
+        assert_effects_rejected(&p);
+    }
+
+    #[test]
+    fn rejects_a_sound_effect_on_a_picture_and_a_picture_effect_on_a_sound() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).effects = vec![Effect::Pan { balance: 200 }];
+        assert_effects_rejected(&p);
+        let mut p = with_clip(AUDIO);
+        only_clip(&mut p, AUDIO).effects = vec![blur(1000)];
+        assert_effects_rejected(&p);
+    }
+
+    #[test]
+    fn rejects_an_effect_with_a_number_out_of_range_or_a_path_unsafe_in_a_filter() {
+        for bad in [
+            blur(MILLI * 1000),
+            Effect::Sharpen { amount: -1 },
+            Effect::ChromaKey {
+                color: Rgb { r: 0, g: 255, b: 0 },
+                similarity: 5,
+                blend: 0,
+            },
+            Effect::Lut {
+                path: "relative.cube".into(),
+            },
+            Effect::Lut {
+                path: "/luts/a,b.cube".into(),
+            },
+        ] {
+            let mut p = with_clip(VIDEO);
+            only_clip(&mut p, VIDEO).effects = vec![bad.clone()];
+            assert_effects_rejected(&p);
+        }
+        let mut p = with_clip(AUDIO);
+        only_clip(&mut p, AUDIO).effects = vec![Effect::Loudness { target_lufs: 0 }];
+        assert_effects_rejected(&p);
+    }
+
+    #[test]
+    fn accepts_a_full_valid_set_of_effects_in_order() {
+        let mut p = with_clip(VIDEO);
+        only_clip(&mut p, VIDEO).effects = vec![
+            Effect::Deinterlace,
+            Effect::Denoise { strength: 500 },
+            Effect::Stabilize,
+            Effect::Color {
+                brightness: 100,
+                contrast: MILLI,
+                saturation: MILLI,
+                gamma: MILLI,
+            },
+            Effect::Lut {
+                path: "/luts/look.cube".into(),
+            },
+            blur(2000),
+            Effect::Sharpen { amount: 1000 },
+            Effect::ChromaKey {
+                color: Rgb { r: 0, g: 255, b: 0 },
+                similarity: 300,
+                blend: 100,
+            },
+        ];
+        p.validate().unwrap();
+        let mut p = with_clip(AUDIO);
+        only_clip(&mut p, AUDIO).effects = vec![
+            Effect::Pan { balance: -300 },
+            Effect::Loudness {
+                target_lufs: -14_000,
+            },
+        ];
+        p.validate().unwrap();
+    }
+
+    /// A linked picture and sound, both 24 frames from source 0.
+    fn linked_pair() -> Project {
+        let mut p = project_with(vec![media_with_av(10)]);
+        clip_on(&mut p, VIDEO, 0, 24);
+        clip_on(&mut p, AUDIO, 0, 24);
+        let link = LinkId::new();
+        only_clip(&mut p, VIDEO).link = Some(link);
+        only_clip(&mut p, AUDIO).link = Some(link);
+        p
+    }
+
+    #[test]
+    fn rejects_a_link_group_whose_members_differ_in_speed() {
+        let mut p = linked_pair();
+        p.validate().unwrap();
+        only_clip(&mut p, AUDIO).speed = 2 * MILLI;
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::InvalidLink { .. })
+        ));
+    }
+
+    #[test]
+    fn accepts_a_link_group_that_shares_a_speed() {
+        let mut p = linked_pair();
+        only_clip(&mut p, VIDEO).speed = 2 * MILLI;
+        only_clip(&mut p, AUDIO).speed = 2 * MILLI;
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn a_link_group_may_differ_in_fades_level_and_effects() {
+        // Those belong to one side of a pair, unlike the timing that keeps it in step.
+        let mut p = linked_pair();
+        only_clip(&mut p, VIDEO).fade_in = 5;
+        only_clip(&mut p, VIDEO).effects = vec![blur(1000)];
+        only_clip(&mut p, AUDIO).gain = -6000;
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_a_retimed_clip_that_reads_past_the_end_of_its_media() {
+        // 2 s of media is 48 frames. Thirty timeline frames at 2x read sixty.
+        let mut p = project_with(vec![media_with_av(2)]);
+        clip_on(&mut p, VIDEO, 0, 30);
+        only_clip(&mut p, VIDEO).speed = 2 * MILLI;
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::SourceOutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn a_retimed_clip_may_run_up_to_the_last_frame_of_its_media_and_no_further() {
+        let mut p = project_with(vec![media_with_av(2)]);
+        clip_on(&mut p, VIDEO, 0, 24);
+        only_clip(&mut p, VIDEO).speed = 2 * MILLI;
+        p.validate().unwrap();
+
+        // At half speed, 96 frames read 48, but 97 read 48.5, which rounds up to 49.
+        let mut p = project_with(vec![media_with_av(2)]);
+        clip_on(&mut p, VIDEO, 0, 96);
+        only_clip(&mut p, VIDEO).speed = MILLI / 2;
+        p.validate().unwrap();
+        only_clip(&mut p, VIDEO).duration = 97;
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::SourceOutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn a_slow_clip_can_be_longer_than_its_media() {
+        let mut p = project_with(vec![media_with_av(2)]);
+        clip_on(&mut p, VIDEO, 0, 480);
+        only_clip(&mut p, VIDEO).speed = MIN_SPEED;
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn a_still_image_is_not_limited_by_its_speed() {
+        let mut p = project_with(vec![still_image()]);
+        clip_on(&mut p, VIDEO, 0, 24 * 60);
+        only_clip(&mut p, VIDEO).speed = MAX_SPEED;
+        p.validate().unwrap();
+    }
     #[test]
     fn still_image_has_no_length_limit() {
         let mut p = project_with(vec![still_image()]);
