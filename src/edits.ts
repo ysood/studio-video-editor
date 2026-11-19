@@ -148,6 +148,10 @@ export function setTransform(clipIds: string[], patch: TransformPatch): EditComm
 // Speed, fades, level and effects. Each is one command that takes a list of clips, so a
 // panel changes every selected clip at once and that is one step to undo.
 
+export function setRamp(clipIds: string[], ramp: number): EditCommand {
+  return { type: "SetClipsRamp", clipIds, ramp };
+}
+
 export function setSpeed(clipIds: string[], speed: number): EditCommand {
   return { type: "SetClipsSpeed", clipIds, speed };
 }

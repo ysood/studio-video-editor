@@ -21,7 +21,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use studio_core::analysis::{self, Span, Window};
-use studio_core::model::{timeline_frames, Clip, MediaAsset, Sequence};
+use studio_core::model::{Clip, MediaAsset, Sequence};
 use studio_core::select;
 use studio_core::time::{timecode, Frame, Micros};
 
@@ -204,7 +204,7 @@ impl<'a> Target<'a> {
     fn frame_at(&self, micros: Micros) -> Frame {
         let rate = self.sequence.format.frame_rate;
         let source = rate.micros_to_frames_floor(micros.max(0));
-        let offset = timeline_frames(source, self.clip.speed);
+        let offset = self.clip.timeline_offset_for(source);
         (self.clip.start + offset).clamp(self.clip.start, self.clip.end())
     }
 

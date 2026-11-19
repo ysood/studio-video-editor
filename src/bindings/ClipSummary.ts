@@ -44,6 +44,11 @@ hasTransform: boolean,
  */
 speed: number, 
 /**
+ * How the speed changes across the clip, in thousandths: 0 for one steady speed,
+ * 500 for starting at half `speed` and ending at one and a half times it.
+ */
+ramp: number, 
+/**
  * Frames the clip takes to come up from nothing, and to go back down to it.
  */
 fadeIn: number, fadeOut: number, 

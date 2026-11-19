@@ -2603,3 +2603,82 @@ fn a_colour_set_on_keyframes_changes_over_the_clip_and_reads_back() {
         json!({ "clipId": "V1#1", "frame": 30, "color": { "brightness": 0, "tint": 5 } }),
     );
 }
+
+// --------------------------------------------------------------------------- speed ramps
+
+#[test]
+fn a_ramp_reaches_the_linked_sound_keeps_the_clips_length_and_reads_back() {
+    let mut session = session();
+    let before = clip_of(&session, 0, 0).clone();
+    let out = ok(
+        &mut session,
+        "clip.set_ramp",
+        json!({ "clipIds": ["V1#1"], "ramp": 500 }),
+    );
+    assert_eq!(changes_of(&out, "V1#1"), ["retimed"]);
+    let (picture, sound) = (clip_of(&session, 0, 0), clip_of(&session, 1, 0));
+    assert_eq!((picture.ramp, sound.ramp), (500, 500));
+    // Nothing about where the clip is or what it reads has moved.
+    assert_eq!(
+        (picture.start, picture.duration),
+        (before.start, before.duration)
+    );
+    assert_eq!(picture.source_end(), before.source_end());
+    assert_eq!(
+        clip_in(&timeline(&mut session, "concise"), "V1#1")["ramp"],
+        json!(500)
+    );
+    // Out of range lands on the limit, and nought takes it off again.
+    ok(
+        &mut session,
+        "clip.set_ramp",
+        json!({ "clipIds": ["V1#1"], "ramp": 5000 }),
+    );
+    assert_eq!(clip_of(&session, 0, 0).ramp, 900);
+    ok(
+        &mut session,
+        "clip.set_ramp",
+        json!({ "clipIds": ["V1#1"], "ramp": 0 }),
+    );
+    assert!(clip_in(&timeline(&mut session, "concise"), "V1#1")
+        .get("ramp")
+        .is_none());
+}
+
+#[test]
+fn an_analysis_of_a_ramped_clip_answers_where_on_the_timeline_the_ramp_puts_it() {
+    let mut session = session();
+    ok(
+        &mut session,
+        "clip.set_ramp",
+        json!({ "clipIds": ["A1#1"], "ramp": 500 }),
+    );
+    // A silence from one second to one and a half seconds into the stretch analysed:
+    // media frames 24 to 36 of the clip's 48. At a steady speed those are frames 24
+    // to 36 of the clip; with the clip starting slow they come later.
+    let host = Fake::saying(
+        "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 1.5 | silence_duration: 0.5\n",
+    );
+    let out = ok_on(
+        &mut session,
+        &host,
+        "media.find_silence",
+        json!({ "clip": "A1#1" }),
+    );
+    let clip = clip_of(&session, 1, 0);
+    let silence = &out["silences"][0];
+    let (start, end) = (
+        silence["start"].as_i64().unwrap(),
+        silence["end"].as_i64().unwrap(),
+    );
+    assert!(
+        start > clip.start + 24,
+        "later than a steady clip would have it: {start}"
+    );
+    // And they are the frames at which the clip really is showing that media.
+    assert_eq!(
+        clip.source_frame_at(start - clip.start) - clip.source.source_start(),
+        24
+    );
+    assert!((clip.source_frame_at(end - clip.start) - clip.source.source_start() - 36).abs() <= 1);
+}

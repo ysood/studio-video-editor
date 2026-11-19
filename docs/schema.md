@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **11**
+Current `SCHEMA_VERSION`: **12**
 
 ## Shape
 
@@ -96,6 +96,26 @@ opaque it is. It is the document's half of compositing; the other half is track 
   edit parts the two, rather than refusing the edit.
 - `gain` is thousandths of a decibel from the level as recorded. It is zero on a clip on
   a video track for the same reason an audio clip's transform is the identity.
+
+## Speed ramps
+
+`ramp` (version 12) is how a clip's speed changes across it, in thousandths from -900 to
+900. Nought is one steady speed. Otherwise `speed` is the average, and the clip starts
+at `speed * (1 - ramp)` and ends at `speed * (1 + ramp)`, changing steadily between.
+
+The clip reads the same stretch of media in the same number of frames whatever its
+ramp is. That is the whole of the design: `duration`, `source_duration` and
+`source_end` do not know a ramp exists, so trims, the room a retime may take, and the
+check that a clip stays inside its media are exactly what they were. What changes is
+`Clip::source_frame_at`, which every reader already asks: after a share `u` of the
+clip it has covered `u + r(u² - u)` of its media. `Clip::timeline_offset_for` is that
+turned round, for the analysis tools, and the frontend's `sourceFrameAt` is the same
+arithmetic.
+
+A piece of a ramp is a ramp, so an edit that cuts a clip down (`retimed_within`) gives
+each piece the speed and the ramp that play its stretch as the whole did, to within
+the one frame that rounding a speed to a thousandth can cost. Linked clips share a
+ramp as they share a speed. A still has none.
 
 ## Effects
 
@@ -218,6 +238,7 @@ yet arrange.
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
 | `dissolveIn` implies `fadeIn > 0` | A dissolve is a kind of fade in |
 | An audio clip's `blend` is `normal` | It has no picture to combine |
+| `ramp` is within ±900, and equal across a link group | A clip never stops or runs backwards, and a picture and its sound stay in step |
 | `keyframes` are in order, one to a frame, inside the clip, each in range, and `transform` equals the first | One rule for what the clip does at any frame, and a sensible reading for a tool that ignores them |
 | An audio clip has no `keyframes` | It has no picture to move |
 | `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |

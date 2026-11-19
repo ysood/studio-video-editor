@@ -94,6 +94,9 @@ pub struct ClipSummary {
     pub has_transform: bool,
     /// Thousandths of normal speed: 1000 plays the media at its own rate.
     pub speed: Milli,
+    /// How the speed changes across the clip, in thousandths: 0 for one steady speed,
+    /// 500 for starting at half `speed` and ending at one and a half times it.
+    pub ramp: Milli,
     /// Frames the clip takes to come up from nothing, and to go back down to it.
     #[ts(type = "number")]
     pub fade_in: Frame,
@@ -206,6 +209,7 @@ pub fn clip_summary(
         link_group: project.link_group(clip.id),
         has_transform: !clip.transform.is_identity(),
         speed: clip.speed,
+        ramp: clip.ramp,
         fade_in: clip.fade_in,
         fade_out: clip.fade_out,
         dissolve_in: clip.dissolve_in,

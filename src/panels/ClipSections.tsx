@@ -4,8 +4,8 @@
 
 import type { Clip } from "../bindings/Clip";
 import type { Rational } from "../bindings/Rational";
-import { SPEED_RANGE } from "../clip";
-import { setDissolve, setFade, setSpeed } from "../edits";
+import { RAMP_LIMIT, SPEED_RANGE } from "../clip";
+import { setDissolve, setFade, setRamp, setSpeed } from "../edits";
 import { useEditor } from "../store";
 import { MILLI, milli, units } from "../transform";
 import { Field, IconButton, Note, Param, Section, Switch } from "../ui";
@@ -31,14 +31,16 @@ export function SectionReset({ label, show, onClick }: { label: string; show: bo
 
 export function SpeedSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const editAll = useEditor((s) => s.editAll);
   return (
     <Section
       title="Speed"
       action={
         <SectionReset
           label="Reset speed"
-          show={!locked && clip.speed !== MILLI}
-          onClick={() => void edit(setSpeed(ids, MILLI))}
+          show={!locked && (clip.speed !== MILLI || clip.ramp !== 0)}
+          // One step to undo: putting the section back is one thing to have done.
+          onClick={() => void editAll([setSpeed(ids, MILLI), setRamp(ids, 0)])}
         />
       }
     >
@@ -55,6 +57,26 @@ export function SpeedSection({ clip, ids, locked }: Selected) {
         disabled={locked}
         onCommit={(percent) => void edit(setSpeed(ids, milli(percent / 100)))}
       />
+      {/* How the speed leans across the clip. Nought is one steady speed; to the right
+          it starts slower than the speed above and ends faster, to the left the other
+          way. The clip stays the same length and shows the same media either way. */}
+      <Param
+        label="Ramp %"
+        value={Math.round(units(clip.ramp) * 100)}
+        min={-RAMP_LIMIT / 10}
+        max={RAMP_LIMIT / 10}
+        step={1}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(percent) => void edit(setRamp(ids, milli(percent / 100)))}
+      />
+      {clip.ramp !== 0 && (
+        <Note>
+          Starts at {Math.round(units(clip.speed) * (100 - units(clip.ramp) * 100))}% and ends at{" "}
+          {Math.round(units(clip.speed) * (100 + units(clip.ramp) * 100))}%. The viewer plays it at its average speed; the
+          export ramps it.
+        </Note>
+      )}
       {clip.link !== null && <Note>The linked clip changes speed with it.</Note>}
     </Section>
   );

@@ -21,12 +21,13 @@ export const PLAIN = {
   blend: "normal",
   keyframes: [] as Keyframe[],
   speed: MILLI,
+  ramp: 0,
   fadeIn: 0,
   dissolveIn: false,
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
-} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
+} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "ramp" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;
@@ -44,8 +45,33 @@ export function timelineFrames(source: number, speed: number): number {
 
 /** Which frame of its media shows `offset` frames into the clip. Mirrors `source_frame_at`. */
 export function sourceFrameAt(clip: Clip, offset: number): number {
-  return clip.source.sourceStart + Math.floor((offset * clip.speed) / MILLI);
+  if (clip.ramp === 0 || clip.duration < 1) {
+    return clip.source.sourceStart + Math.floor((offset * clip.speed) / MILLI);
+  }
+  // A ramped clip covers the same media by its end, but not at an even rate: after a
+  // share u of its length it has covered u + r(u² - u) of it. Past its own end, where
+  // a dissolve holds it on, it carries on at the speed it ended at.
+  const total = sourceFrames(clip.duration, clip.speed);
+  const [d, r] = [clip.duration, clip.ramp];
+  if (offset >= d) {
+    const ending = Math.floor((clip.speed * (MILLI + r)) / MILLI);
+    return clip.source.sourceStart + total + Math.floor(((offset - d) * ending) / MILLI);
+  }
+  const o = Math.max(0, offset);
+  return clip.source.sourceStart + Math.floor((total * (o * d * MILLI + r * (o * o - o * d))) / (d * d * MILLI));
 }
+
+/**
+ * How fast a clip is playing `offset` frames in, as a factor of its media's own speed:
+ * its speed, leaned by its ramp. For a player that has to be told a rate.
+ */
+export function rateAt(clip: Clip, offset: number): number {
+  const share = clip.duration > 1 ? Math.min(1, Math.max(0, offset / (clip.duration - 1))) : 0;
+  return units(clip.speed) * (1 + units(clip.ramp) * (2 * share - 1));
+}
+
+/** As `MAX_RAMP` in the core. */
+export const RAMP_LIMIT = 900;
 
 /**
  * How far up a fade the clip is at a timeline frame, from 0 (nothing) to 1 (all there).

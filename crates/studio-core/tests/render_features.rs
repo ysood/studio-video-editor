@@ -2940,3 +2940,146 @@ fn a_colour_on_two_keyframes_changes_over_the_clip_between_them() {
         "a cut does not disturb it"
     );
 }
+
+// ---- a speed that changes across a clip ----
+
+/// Four seconds whose brightness says how far through it a frame is: black at the
+/// start, rising two levels a frame, with a tone so there is sound to retime.
+fn rising(dir: &Path) -> PathBuf {
+    make(
+        dir,
+        "rising.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x180:r=24:d=4,geq=lum='16+N*2':cb=128:cr=128",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=4",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "8",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ],
+    )
+}
+
+#[test]
+fn a_ramp_reads_the_same_media_in_the_same_time_but_not_at_an_even_rate() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = rising(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    // All ninety-six frames in ninety-six frames: its own speed on average.
+    let clip = s.picture(media, s.v1, 0, 96);
+    let steady = s.render_h264(dir.path(), "steady.mp4");
+    s.apply(EditCommand::SetClipsRamp {
+        clip_ids: vec![clip],
+        ramp: 600,
+    });
+    let ramped = s.render_h264(dir.path(), "ramped.mp4");
+    // Which frame of the media is showing is read from how bright it is, against the
+    // steady render, where frame k of the timeline is frame k of the media.
+    let project = s.project();
+    let ramp = &project.first_sequence().tracks[0].clips[0];
+    let bright = |path: &Path, frame: Frame| i32::from(luma_at(path, frame as f64 / 24.0));
+    for frame in [24, 48, 72, 95] {
+        let expected = ramp.source_frame_at(frame);
+        let (got, wanted) = (bright(&ramped, frame), bright(&steady, expected));
+        assert!(
+            (got - wanted).abs() <= 6,
+            "frame {frame} should show media frame {expected}: {got} against {wanted}"
+        );
+    }
+    // Slow away, so behind a steady clip in the middle, and level with it at the end.
+    assert!(bright(&ramped, 48) + 20 < bright(&steady, 48));
+    assert!((bright(&ramped, 95) - bright(&steady, 95)).abs() <= 6);
+    // And it is exactly as long, picture and sound.
+    assert!((stream_seconds(&ramped, "v:0") - 4.0).abs() < 0.06);
+}
+
+#[test]
+fn a_ramped_clips_sound_is_as_long_as_its_picture_and_still_there() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = rising(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    let sound = s.sound(media, 0, 96);
+    s.apply(EditCommand::SetClipsRamp {
+        clip_ids: vec![sound],
+        ramp: -700,
+    });
+    let out = s.render_h264(dir.path(), "sound.mp4");
+    let length = stream_seconds(&out, "a:0");
+    assert!(
+        (length - 4.0).abs() < 0.1,
+        "four seconds of sound: {length}"
+    );
+    // A tone all the way through: no stretch of it fell silent at a join.
+    for from in [0.2, 1.5, 2.8, 3.6] {
+        let level = mean_volume(&out, from, 0.3);
+        assert!(level > -30.0, "sound at {from}s: {level} dB");
+    }
+}
+
+#[test]
+fn a_cut_through_a_ramp_leaves_each_frame_showing_what_it_showed() {
+    let p = studio_core::testing::sample_edit();
+    let id = p.first_sequence().tracks[0].clips[0].id;
+    let (p, _) = apply(
+        &p,
+        &EditCommand::SetClipsRamp {
+            clip_ids: vec![id],
+            ramp: 500,
+        },
+    )
+    .unwrap();
+    let whole = p.first_sequence().tracks[0].clips[0].clone();
+    assert_eq!(
+        p.first_sequence().tracks[1].clips[0].ramp,
+        500,
+        "its sound ramps with it"
+    );
+    let (p, _) = apply(
+        &p,
+        &EditCommand::SplitClips {
+            clip_ids: vec![id],
+            at: 36,
+        },
+    )
+    .unwrap();
+    let clips = &p.first_sequence().tracks[0].clips;
+    let (left, right) = (&clips[0], &clips[1]);
+    assert!(left.ramp > 0 && right.ramp > 0, "each half still ramps");
+    assert!(left.speed < right.speed, "and the later half is the faster");
+    // Each frame of the timeline shows the frame of media it showed, to within the
+    // one frame that rounding a speed to a whole thousandth can cost.
+    for frame in whole.start..whole.end() {
+        let was = whole.source_frame_at(frame - whole.start);
+        let (clip, into) = if frame < 36 {
+            (left, frame - left.start)
+        } else {
+            (right, frame - right.start)
+        };
+        assert!(
+            (clip.source_frame_at(into) - was).abs() <= 1,
+            "frame {frame}: {} against {was}",
+            clip.source_frame_at(into)
+        );
+    }
+    // And between them they read exactly the media the whole read, no more or less.
+    assert_eq!(left.source.source_start(), whole.source.source_start());
+    assert_eq!(right.source.source_start(), left.source_end());
+    assert_eq!(right.source_end(), whole.source_end());
+}

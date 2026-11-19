@@ -205,7 +205,17 @@ clipIds: Array<ClipId>,
  * Thousandths of normal speed: 1000 is unchanged, 2000 twice as fast, 500
  * half speed. From 100 to 16000.
  */
-speed: number, } | { "type": "SetClipsFade", 
+speed: number, } | { "type": "SetClipsRamp", 
+/**
+ * The clips to ramp.
+ */
+clipIds: Array<ClipId>, 
+/**
+ * Thousandths, from -900 to 900. 0 is one steady speed. 500 starts at half
+ * the clip's speed and ends at one and a half times it; -500 is the reverse,
+ * fast then slow.
+ */
+ramp: number, } | { "type": "SetClipsFade", 
 /**
  * The clips to fade.
  */

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -472,6 +472,14 @@ pub struct Clip {
     /// as fast. `duration` is always the length on the timeline, so a faster clip
     /// reads more of its media in the same number of frames.
     pub speed: Milli,
+    /// How the speed changes across the clip, in thousandths, from `-MAX_RAMP` to
+    /// `MAX_RAMP`. Nought plays at `speed` throughout. Otherwise `speed` is the
+    /// average, and the clip starts at `speed * (1 - ramp)` and ends at `speed * (1 +
+    /// ramp)`, changing steadily between: 500 starts at half the average and ends at
+    /// one and a half times it. The clip reads the same stretch of media in the same
+    /// time whatever this is; only how it travels through that stretch changes, which
+    /// is what lets everything that asks how long a clip is go on not caring.
+    pub ramp: Milli,
     /// Frames over which the clip comes up from nothing at its head: the picture from
     /// transparent, the sound from silence. Zero is a cut.
     #[ts(type = "number")]
@@ -497,6 +505,9 @@ pub struct Clip {
 /// Slowest and fastest a clip may play: a tenth of its speed to sixteen times it.
 pub const MIN_SPEED: Milli = MILLI / 10;
 pub const MAX_SPEED: Milli = 16 * MILLI;
+/// The most a clip's speed may lean one way or the other across it: nine tenths, so
+/// that the slow end still moves and the clip never stops or runs backwards.
+pub const MAX_RAMP: Milli = 900;
 /// Quietest and loudest a clip may be set: 60 dB down, which is silence for every
 /// practical purpose, to 24 dB up.
 pub const MIN_GAIN: Milli = -60 * MILLI;
@@ -639,6 +650,7 @@ impl Clip {
             blend: BlendMode::Normal,
             keyframes: Vec::new(),
             speed: MILLI,
+            ramp: 0,
             fade_in: 0,
             dissolve_in: false,
             fade_out: 0,
@@ -667,10 +679,112 @@ impl Clip {
 
     /// Which frame of its media is showing `offset` frames into the clip.
     pub fn source_frame_at(&self, offset: Frame) -> Frame {
-        self.source.source_start().saturating_add(
-            offset
-                .saturating_mul(Frame::from(self.speed))
-                .div_euclid(Frame::from(MILLI)),
+        self.source
+            .source_start()
+            .saturating_add(self.source_travelled(offset))
+    }
+
+    /// How many frames of media the clip has got through `offset` frames in.
+    ///
+    /// At a steady speed that is the offset times the speed. With a ramp the clip
+    /// covers the same media by its end but not at an even rate: after a share `u` of
+    /// its length it has covered `u + r(u² - u)` of its media, which is what a speed
+    /// going steadily from `1 - r` to `1 + r` of the average adds up to. Past its own
+    /// end, where the clip before a dissolve is held on, it carries on at the speed it
+    /// ended at.
+    fn source_travelled(&self, offset: Frame) -> Frame {
+        let steady = |frames: Frame, speed: i128| -> Frame {
+            let got = i128::from(frames) * speed / i128::from(MILLI);
+            Frame::try_from(got).unwrap_or(Frame::MAX)
+        };
+        if self.ramp == 0 || self.duration < 1 {
+            return steady(offset, i128::from(self.speed));
+        }
+        let (d, r) = (i128::from(self.duration), i128::from(self.ramp));
+        let total = i128::from(self.source_duration());
+        if offset >= self.duration {
+            let ending = i128::from(self.speed) * (i128::from(MILLI) + r) / i128::from(MILLI);
+            let past = steady(offset - self.duration, ending);
+            return Frame::try_from(total)
+                .unwrap_or(Frame::MAX)
+                .saturating_add(past);
+        }
+        let o = i128::from(offset.max(0));
+        let unit = i128::from(MILLI);
+        // total * (u + r(u² - u)), with u = o / d, kept whole until the last division.
+        let got = total * (o * d * unit + r * (o * o - o * d)) / (d * d * unit);
+        Frame::try_from(got).unwrap_or(Frame::MAX)
+    }
+
+    /// How far into the clip the frame `source_into` frames into its stretch of media
+    /// is showing: the other way through [`Clip::source_frame_at`]. The last frame of
+    /// the clip that has not yet gone past that point of the media.
+    pub fn timeline_offset_for(&self, source_into: Frame) -> Frame {
+        if self.ramp == 0 {
+            return timeline_frames(source_into, self.speed);
+        }
+        // The media covered only ever grows along the clip, so the place is found by
+        // halving, against the same arithmetic that says what is showing.
+        let (mut low, mut high) = (0, self.duration.max(0));
+        while low < high {
+            let middle = low + (high - low + 1) / 2;
+            if self.source_travelled(middle) <= source_into {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
+    }
+
+    /// The media a stretch of the clip reads: where it starts and how many frames.
+    pub fn source_span(&self, into: Frame, length: Frame) -> (Frame, Frame) {
+        let from = self.source_frame_at(into);
+        if self.ramp == 0 {
+            return (from, source_frames(length, self.speed));
+        }
+        (from, (self.source_frame_at(into + length) - from).max(1))
+    }
+
+    /// The speed and the ramp a clip cut down to the stretch from `from` lasting
+    /// `length` has to have, to play that stretch exactly as this clip does.
+    ///
+    /// A piece of a ramp is a ramp: it starts and ends at the speeds the whole had at
+    /// its two ends, so its average is different and it leans less. The speed is the
+    /// one whose rounding gives exactly the media that stretch covered. When there is
+    /// no such speed in range, which takes a cut a frame or two from the end of an
+    /// extreme ramp, the piece plays at the clip's own speed without a ramp rather
+    /// than not being cut at all.
+    pub fn retimed_within(&self, from: Frame, length: Frame) -> (Milli, Milli) {
+        if self.ramp == 0 || length < 1 || self.duration < 1 {
+            return (self.speed, 0);
+        }
+        let covered = self.source_travelled(from + length) - self.source_travelled(from);
+        let speed = i128::from(covered) * i128::from(MILLI) / i128::from(length);
+        let speed = Milli::try_from(speed).unwrap_or(Milli::MAX);
+        let fits =
+            (MIN_SPEED..=MAX_SPEED).contains(&speed) && source_frames(length, speed) == covered;
+        if !fits {
+            return (self.speed, 0);
+        }
+        let (d, r, unit) = (
+            i128::from(self.duration),
+            i128::from(self.ramp),
+            i128::from(MILLI),
+        );
+        let (from, length) = (i128::from(from), i128::from(length));
+        // The average of 1 + r(2u - 1) over the stretch, times d, in thousandths.
+        let average = d * unit + r * (2 * from + length - d);
+        let ramp = if average > 0 {
+            r * length * unit / average
+        } else {
+            0
+        };
+        (
+            speed,
+            Milli::try_from(ramp)
+                .unwrap_or(0)
+                .clamp(-MAX_RAMP, MAX_RAMP),
         )
     }
 

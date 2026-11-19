@@ -261,6 +261,19 @@ pub enum EditCommand {
         /// half speed. From 100 to 16000.
         speed: Milli,
     },
+    /// Makes clips change speed across themselves instead of playing at one speed:
+    /// a ramp. The clip still reads the same stretch of media in the same time, so
+    /// nothing else on the timeline moves; it starts slower and ends faster than its
+    /// speed, or the other way. Reaches the whole link group, and the pitch of the
+    /// sound is kept. A still has no speed to ramp.
+    SetClipsRamp {
+        /// The clips to ramp.
+        clip_ids: Vec<ClipId>,
+        /// Thousandths, from -900 to 900. 0 is one steady speed. 500 starts at half
+        /// the clip's speed and ends at one and a half times it; -500 is the reverse,
+        /// fast then slow.
+        ramp: Milli,
+    },
     /// Brings clips up from nothing at their head, or down to nothing at their tail:
     /// the picture from or to transparent, the sound from or to silence. A field left
     /// out keeps the value it had. Reaches the whole link group. The two fades
@@ -413,6 +426,7 @@ impl EditCommand {
             EditCommand::RenameClip { .. } => "RenameClip",
             EditCommand::SetClipsTransform { .. } => "SetClipsTransform",
             EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
+            EditCommand::SetClipsRamp { .. } => "SetClipsRamp",
             EditCommand::SetClipsFade { .. } => "SetClipsFade",
             EditCommand::SetClipsDissolve { .. } => "SetClipsDissolve",
             EditCommand::SetClipKeyframe { .. } => "SetClipKeyframe",
@@ -448,6 +462,7 @@ impl EditCommand {
             EditCommand::RenameClip { .. } => "Rename clip",
             EditCommand::SetClipsTransform { .. } => "Change transform",
             EditCommand::SetClipsSpeed { .. } => "Change speed",
+            EditCommand::SetClipsRamp { .. } => "Change speed ramp",
             EditCommand::SetClipsFade { .. } => "Change fade",
             EditCommand::SetClipsDissolve { .. } => "Change dissolve",
             EditCommand::SetClipKeyframe { .. } => "Set keyframe",
@@ -698,6 +713,22 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             opacity,
         } => set_clips_transform(p, clip_ids, *position, *scale, *rotation, *anchor, *opacity)?,
         EditCommand::SetClipsSpeed { clip_ids, speed } => set_clips_speed(p, clip_ids, *speed)?,
+        EditCommand::SetClipsRamp { clip_ids, ramp } => {
+            let ids = expand_groups(p, clip_ids)?;
+            ensure_clips_unlocked(p, &ids)?;
+            let ramp = (*ramp).clamp(-crate::model::MAX_RAMP, crate::model::MAX_RAMP);
+            // A still is one frame held: there is no speed for it to change.
+            let still = |p: &Project, id: &ClipId| {
+                p.find_clip(*id).is_some_and(|(_, c)| {
+                    p.media(c.source.media_id())
+                        .is_some_and(|m| m.kind == crate::model::MediaKind::Image)
+                })
+            };
+            if ramp != 0 && ids.iter().any(|id| still(p, id)) {
+                return Err(invalid("a still image has no speed to ramp"));
+            }
+            for_each_clip_mut(p, &ids, |c| c.ramp = ramp);
+        }
         EditCommand::SetClipsFade {
             clip_ids,
             fade_in,
@@ -1255,6 +1286,7 @@ fn clear_range(
                 // whatever edge the cut left behind.
                 (true, false) => {
                     clip.keyframes = clip.keyframes_within(0, start - clip.start);
+                    (clip.speed, clip.ramp) = clip.retimed_within(0, start - clip.start);
                     clip.duration = start - clip.start;
                     clip.fade_out = 0;
                     kept.push(clip);
@@ -1262,7 +1294,9 @@ fn clear_range(
                 (false, true) => {
                     let cut = end - clip.start;
                     clip.keyframes = clip.keyframes_within(cut, clip.duration - cut);
+                    let retimed = clip.retimed_within(cut, clip.duration - cut);
                     clip.source = clip.source.with_source_start(clip.source_frame_at(cut));
+                    (clip.speed, clip.ramp) = retimed;
                     clip.start = end;
                     clip.duration -= cut;
                     clip.fade_in = 0;
@@ -1278,9 +1312,11 @@ fn clear_range(
                     right.start = end;
                     right.duration = clip.end() - end;
                     right.keyframes = clip.keyframes_within(cut, right.duration);
+                    (right.speed, right.ramp) = clip.retimed_within(cut, right.duration);
                     right.fade_in = 0;
                     right.dissolve_in = false;
                     clip.keyframes = clip.keyframes_within(0, start - clip.start);
+                    (clip.speed, clip.ramp) = clip.retimed_within(0, start - clip.start);
                     clip.duration = start - clip.start;
                     clip.fade_out = 0;
                     kept.push(clip);
@@ -1590,6 +1626,12 @@ fn trim_clip(
             // A keyframe stays at the frame of the timeline it was set at. Trimmed
             // in, the clip opens on whatever it was doing there; trimmed out, it
             // holds its first keyframe for longer before it.
+            // And a ramp is cut down to the piece of it that is left.
+            let retimed = if delta > 0 {
+                clip.retimed_within(delta, clip.duration - delta)
+            } else {
+                (clip.speed, clip.ramp)
+            };
             if delta > 0 {
                 clip.keyframes = clip.keyframes_within(delta, clip.duration - delta);
             } else {
@@ -1600,11 +1642,13 @@ fn trim_clip(
             clip.start = target;
             clip.duration -= delta;
             clip.source = clip.source.with_source_start(source);
+            (clip.speed, clip.ramp) = retimed;
         }
         ClipEdge::End => {
             let length = target - clip.start;
             if length < clip.duration {
                 clip.keyframes = clip.keyframes_within(0, length);
+                (clip.speed, clip.ramp) = clip.retimed_within(0, length);
             }
             clip.duration = length;
         }
@@ -1637,8 +1681,12 @@ fn split_clips(p: &mut Project, clip_ids: &[ClipId], at: Frame) -> Result<Vec<Cl
         right.duration = left.duration - cut;
         // A cut through a move leaves both halves moving as the whole did.
         right.keyframes = left.keyframes_within(cut, right.duration);
+        (right.speed, right.ramp) = left.retimed_within(cut, right.duration);
         left.keyframes = left.keyframes_within(0, cut);
+        // Read while the clip is still whole: what it is doing at the cut depends on
+        // its ramp, which the next line cuts down.
         right.source = left.source.with_source_start(left.source_frame_at(cut));
+        (left.speed, left.ramp) = left.retimed_within(0, cut);
         // Each half keeps the fade on the edge it kept; the cut itself is a cut.
         right.fade_in = 0;
         right.dissolve_in = false;

@@ -9,9 +9,8 @@ import type { Project } from "../bindings/Project";
 import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
 import type { Transform } from "../bindings/Transform";
-import { fadeLevel, gainFactor, sourceFrameAt, transformAt } from "../clip";
+import { fadeLevel, gainFactor, rateAt, sourceFrameAt, transformAt } from "../clip";
 import { framesToSeconds } from "../format";
-import { units } from "../transform";
 import type { Rational } from "../bindings/Rational";
 
 export interface ActiveClip {
@@ -51,7 +50,7 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
       track,
       media,
       sourceSeconds: framesToSeconds(sourceFrameAt(c, frame - c.start), rate),
-      rate: units(c.speed),
+      rate: rateAt(c, frame - c.start),
       level,
       volume: gainFactor(c.gain),
       transform: transformAt(c, frame - c.start),

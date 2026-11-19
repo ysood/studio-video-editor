@@ -158,7 +158,9 @@ impl Project {
                 if source_start < 0 {
                     return Err(ValidationError::InvalidRange { clip: clip.id });
                 }
-                if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed) {
+                if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed)
+                    || clip.ramp.abs() > crate::model::MAX_RAMP
+                {
                     return Err(ValidationError::InvalidTiming { clip: clip.id });
                 }
                 if let Some(available) = media.frames_at(rate) {
@@ -217,6 +219,7 @@ impl Project {
                         && c.duration == first.duration
                         && c.source == first.source
                         && c.speed == first.speed
+                        && c.ramp == first.ramp
                 });
             if !consistent {
                 return Err(ValidationError::InvalidLink { link });

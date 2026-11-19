@@ -150,6 +150,13 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 11 {
+            for_each_clip(value, |clip| {
+                // v12 lets a clip's speed change across it. Every clip before that
+                // played at one speed.
+                clip.entry("ramp").or_insert_with(|| Value::from(0));
+            });
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

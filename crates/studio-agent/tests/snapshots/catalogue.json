@@ -1299,6 +1299,59 @@
         "openWorld": false,
         "readOnly": false
       },
+      "default": false,
+      "description": "Makes clips change speed across themselves instead of playing at one speed:\na ramp. The clip still reads the same stretch of media in the same time, so\nnothing else on the timeline moves; it starts slower and ends faster than its\nspeed, or the other way. Reaches the whole link group, and the pitch of the\nsound is kept. A still has no speed to ramp.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Makes clips change speed across themselves instead of playing at one speed:\na ramp. The clip still reads the same stretch of media in the same time, so\nnothing else on the timeline moves; it starts slower and ends faster than its\nspeed, or the other way. Reaches the whole link group, and the pitch of the\nsound is kept. A still has no speed to ramp.",
+        "properties": {
+          "clipIds": {
+            "description": "The clips to ramp. Clips, each named as a selector.",
+            "items": {
+              "description": "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
+              "type": [
+                "string"
+              ]
+            },
+            "type": "array"
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ramp": {
+            "description": "Thousandths, from -900 to 900. 0 is one steady speed. 500 starts at half\nthe clip's speed and ends at one and a half times it; -500 is the reverse,\nfast then slow.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "clipIds",
+          "ramp"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_ramp",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Make a clip speed up or slow down across itself"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
       "default": true,
       "description": "Makes clips play faster or slower. Each clip keeps the stretch of media it was\nshowing and changes length on the timeline to fit: twice as fast is half as\nlong. A clip that would grow into the one after it stops there instead, and\nshows less. Reaches the whole link group, so a picture and its sound stay in\nstep, and the pitch of the sound is kept.",
       "inputSchema": {
@@ -3928,5 +3981,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.16.0"
+  "version": "2.17.0"
 }

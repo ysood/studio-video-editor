@@ -46,6 +46,16 @@ keyframes: Array<Keyframe>,
  */
 speed: number, 
 /**
+ * How the speed changes across the clip, in thousandths, from `-MAX_RAMP` to
+ * `MAX_RAMP`. Nought plays at `speed` throughout. Otherwise `speed` is the
+ * average, and the clip starts at `speed * (1 - ramp)` and ends at `speed * (1 +
+ * ramp)`, changing steadily between: 500 starts at half the average and ends at
+ * one and a half times it. The clip reads the same stretch of media in the same
+ * time whatever this is; only how it travels through that stretch changes, which
+ * is what lets everything that asks how long a clip is go on not caring.
+ */
+ramp: number, 
+/**
  * Frames over which the clip comes up from nothing at its head: the picture from
  * transparent, the sound from silence. Zero is a cut.
  */

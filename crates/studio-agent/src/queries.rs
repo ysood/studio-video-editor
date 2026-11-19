@@ -108,6 +108,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
     // about to change a clip most needs to know.
     for (key, ordinary) in [
         ("speed", json!(1000)),
+        ("ramp", json!(0)),
         ("fadeIn", json!(0)),
         ("fadeOut", json!(0)),
         ("dissolveIn", json!(false)),

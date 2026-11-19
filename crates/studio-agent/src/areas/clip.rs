@@ -84,6 +84,15 @@ pub(crate) const SPECS: &[Spec] = &[
         names: &[("clipIds", Names::Clips)],
     },
     Spec {
+        variant: "SetClipsRamp",
+        name: "clip.set_ramp",
+        area: Area::Clip,
+        title: "Make a clip speed up or slow down across itself",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
         variant: "SetClipKeyframe",
         name: "clip.set_keyframe",
         area: Area::Clip,

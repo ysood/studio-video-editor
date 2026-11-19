@@ -160,6 +160,9 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if clip.speed != MILLI {
         studio["speed"] = json!(clip.speed);
     }
+    if clip.ramp != 0 {
+        studio["ramp"] = json!(clip.ramp);
+    }
     if clip.fade_in != 0 || clip.fade_out != 0 {
         studio["fadeIn"] = json!(clip.fade_in);
         studio["fadeOut"] = json!(clip.fade_out);

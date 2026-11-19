@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "./bindings/Clip";
-import { PLAIN, colorAt, fadeLevel, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
+import { PLAIN, colorAt, fadeLevel, rateAt, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
 import { moveClips } from "./edits";
 import { IDENTITY, MILLI } from "./transform";
 
@@ -153,6 +153,26 @@ describe("colorAt", () => {
     expect(colorAt(changing, 99)?.brightness).toBe(670);
     // And the preview grades with it, at the frame it is asked for.
     expect(previewFilter(changing, 10)).toContain("brightness(1.300)");
+  });
+});
+
+describe("a ramped clip", () => {
+  // The same clip and the same numbers as `a_cut_through_a_ramp` in the core's tests:
+  // 48 frames from frame 6 of its media, starting at half speed and ending at one and a half.
+  const ramped = clip({ start: 12, duration: 48, speed: MILLI, ramp: 500, source: { type: "media", mediaId: "m", sourceStart: 6 } });
+
+  it("shows the frame of media the core says it shows", () => {
+    expect(sourceFrameAt(ramped, 0)).toBe(6);
+    expect(sourceFrameAt(ramped, 24)).toBe(24);
+    expect(sourceFrameAt(ramped, 48)).toBe(54);
+    // Half way through the clip it is only three eighths of the way through the media.
+    expect(sourceFrameAt(ramped, 24) - 6).toBeLessThan(24);
+  });
+
+  it("plays slower than its speed at the start and faster at the end", () => {
+    expect(rateAt(ramped, 0)).toBeCloseTo(0.5);
+    expect(rateAt(ramped, 47)).toBeCloseTo(1.5);
+    expect(rateAt(clip(), 10)).toBe(1);
   });
 });
 

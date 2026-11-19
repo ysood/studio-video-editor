@@ -20,8 +20,7 @@
 
 use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace, Tone};
 use crate::model::{
-    source_frames, units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind,
-    Transform, MILLI,
+    units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MILLI,
 };
 use crate::time::{parse_timecode, Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
@@ -293,10 +292,7 @@ impl<'a> Piece<'a> {
 
     /// Where in the media this stretch starts, and how much of the media it reads.
     fn source(&self) -> (Frame, Frame) {
-        (
-            self.clip.source_frame_at(self.into),
-            source_frames(self.length, self.clip.speed),
-        )
+        self.clip.source_span(self.into, self.length)
     }
 
     /// The fades of the clip that this stretch of it reaches, timed on the clip's own
@@ -513,7 +509,7 @@ fn build(
                 TrackKind::Audio => {
                     let label = format!("a{input}");
                     let _ = write!(filters, "[{input}:a]");
-                    audio_chain(&mut filters, &piece, rate, sr);
+                    audio_chain(&mut filters, &piece, rate, sr, input);
                     let _ = write!(filters, "[{label}];");
                     audio.push(label);
                 }
@@ -742,14 +738,35 @@ fn video_chain(
         chain.push("yadif".into());
     }
     // A still is one frame held for as long as it is asked for; it has no speed.
-    if clip.speed != MILLI && !still {
+    if clip.ramp != 0 && !still {
+        // A speed that changes across the clip. Each frame of the media is put at
+        // the moment of the timeline it is due, which is the clip's own rule for what
+        // is showing when (`Clip::source_frame_at`) turned round: a share `v` of the
+        // media has been covered after a share `u` of the clip where v = u + r(u² - u),
+        // so u = (sqrt(q² + 4rv) - q) / 2r with q = 1 - r. The frame rate conform that
+        // follows then picks, for every frame of the timeline, the frame of media
+        // that had been reached by then.
+        let r = units(clip.ramp);
+        let q = 1.0 - r;
+        let covered =
+            rate.frames_to_seconds(clip.source_frame_at(piece.into) - clip.source.source_start());
+        let whole = rate.frames_to_seconds(clip.source_duration().max(1));
+        let length = rate.frames_to_seconds(clip.duration);
+        let before = rate.frames_to_seconds(piece.into);
+        chain.push(format!(
+            "setpts=((sqrt({qq:.9}+{four_r:.9}*((PTS-STARTPTS)*TB+{covered:.6})/{whole:.6})-{q:.9})/{two_r:.9}*{length:.6}-{before:.6})/TB",
+            qq = q * q,
+            four_r = 4.0 * r,
+            two_r = 2.0 * r,
+        ));
+    } else if clip.speed != MILLI && !still {
         chain.push(format!(
             "setpts=(PTS-STARTPTS)*{:.6}",
             1.0 / units(clip.speed)
         ));
     }
     chain.push(format!("fps={fps}"));
-    if clip.speed != MILLI && !still {
+    if (clip.speed != MILLI || clip.ramp != 0) && !still {
         // A retimed stretch reads its media rounded up to a whole frame, and slowed
         // down that one extra frame is several on the timeline: at a tenth of the
         // speed, ten. Cut to the length the clip has, so nothing of it runs on into the
@@ -1192,15 +1209,21 @@ pub fn title_font() -> Option<PathBuf> {
 }
 
 /// Everything done to one stretch of sound, up to but not including the mix.
-fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
+///
+/// `n` is a number no other stretch has, for the labels a ramp needs inside it.
+fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32, n: usize) {
     let clip = piece.clip;
     let mut chain = vec![
         format!("aresample={sr}"),
         "aformat=sample_fmts=fltp:channel_layouts=stereo".to_string(),
         "asetpts=PTS-STARTPTS".to_string(),
     ];
-    chain.extend(tempo(clip.speed));
-    if clip.speed != MILLI {
+    if clip.ramp == 0 {
+        chain.extend(tempo(clip.speed));
+    } else {
+        chain.push(ramped_sound(piece, rate, n));
+    }
+    if clip.speed != MILLI || clip.ramp != 0 {
         // The same over-read as the picture's, which for sound would be heard under
         // whatever comes next on the track.
         chain.push(format!("atrim=end={}", seconds(rate, piece.length)));
@@ -1268,6 +1291,59 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
 
 /// The filters that change a sound's speed without changing its pitch.
 ///
+/// The sound of a ramped stretch: cut into short lengths, each played at the speed
+/// the clip has there, and joined again.
+///
+/// The filter that changes a sound's speed without changing its pitch takes one speed
+/// for the whole of what it is given, so a speed that changes has to be handed over a
+/// little at a time. A quarter of a second or so each: short enough that the steps
+/// from one to the next are not heard as steps, and long enough for the filter to
+/// work with. Each length is exactly the media the picture reads over the same
+/// frames, so the two stay together to the frame however long the clip is.
+fn ramped_sound(piece: &Piece<'_>, rate: Rational, n: usize) -> String {
+    let clip = piece.clip;
+    // Frames of timeline to a length, and no more than sixty-four lengths.
+    let quarter = (rate.micros_to_frames_floor(250_000)).max(1);
+    let step = quarter.max((piece.length + 63) / 64).max(1);
+    let edges: Vec<Frame> = (0..piece.length)
+        .step_by(usize::try_from(step).unwrap_or(1))
+        .chain([piece.length])
+        .collect();
+    let lengths = edges.len() - 1;
+    let read = |frames: Frame| {
+        clip.source_frame_at(piece.into + frames) - clip.source_frame_at(piece.into)
+    };
+    let mut out = format!("asplit={lengths}");
+    for index in 0..lengths {
+        let _ = write!(out, "[rs{n}_{index}]");
+    }
+    let mut joined = String::new();
+    for (index, pair) in edges.windows(2).enumerate() {
+        let (from, to) = (read(pair[0]), read(pair[1]));
+        // What this length has to be squeezed or stretched by to last as long on the
+        // timeline as the frames it covers.
+        let factor = rate.frames_to_seconds((to - from).max(1))
+            / rate.frames_to_seconds((pair[1] - pair[0]).max(1));
+        let speed = ((factor * f64::from(MILLI)).round() as Milli).max(1);
+        // A length that happens to play at its own speed needs nothing done, and a
+        // chain has to have something in it.
+        let retime = match tempo(speed) {
+            steps if steps.is_empty() => "anull".to_string(),
+            steps => steps.join(","),
+        };
+        let _ = write!(
+            out,
+            ";[rs{n}_{index}]atrim=start={}:end={},asetpts=PTS-STARTPTS,{}[rt{n}_{index}]",
+            seconds(rate, from),
+            seconds(rate, to.max(from + 1)),
+            retime
+        );
+        let _ = write!(joined, "[rt{n}_{index}]");
+    }
+    let _ = write!(out, ";{joined}concat=n={lengths}:v=0:a=1");
+    out
+}
+
 /// One `atempo` is only trusted between half and double speed, so a larger change is
 /// made of several: four times as fast is twice as fast, twice.
 fn tempo(speed: Milli) -> Vec<String> {

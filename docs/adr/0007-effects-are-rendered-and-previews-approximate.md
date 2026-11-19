@@ -38,6 +38,11 @@ exact.
   clip on underneath. The native preview shows it as a fade in: a composition track
   cannot hold two clips at once, and giving every dissolve a lane of its own is a
   change to how the preview is built rather than an addition to it.
+- **A speed ramp is in the render and the browser preview.** The native preview plays
+  the clip at its average speed: it shows the right stretch of media for the right
+  length of time, and is ahead or behind in between. Giving the composition a piece
+  for each quarter second would be exact, and would mean a clip's fades and keyframes
+  were worked out per piece instead of per clip.
 - **A proxy is in the previews and never in the render.** It is the one thing here
   that goes that way round, and on purpose: it exists so the viewer can keep up.
 - **Keyframed motion is in the render and both previews.** The browser preview works
