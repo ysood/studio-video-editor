@@ -546,9 +546,9 @@ const MOTION_MARGIN: u32 = 8;
 fn over_time(
     keys: &[crate::model::Keyframe],
     frame: &str,
-    value: impl Fn(&Transform) -> f64,
+    value: impl Fn(&crate::model::Keyframe) -> f64,
 ) -> String {
-    let values: Vec<f64> = keys.iter().map(|k| value(&k.transform)).collect();
+    let values: Vec<f64> = keys.iter().map(value).collect();
     let last = *values.last().expect("a keyframed clip has keyframes");
     if values.iter().all(|v| (*v - last).abs() < 1e-9) {
         return format!("{last:.6}");
@@ -594,7 +594,7 @@ fn motion(piece: &Piece<'_>, w: u32, h: u32) -> Vec<String> {
     let (cx, cy) = (wide / 2.0, tall / 2.0);
     // `on` counts the frames perspective has put out, from one.
     let frame = format!("(on-1+{})", piece.into);
-    let track = |value: fn(&Transform) -> f64| over_time(keys, &frame, value);
+    let track = |value: fn(&Transform) -> f64| over_time(keys, &frame, |k| value(&k.transform));
     let (px, py) = (track(|t| t.position_px().0), track(|t| t.position_px().1));
     let (ax, ay) = (track(|t| t.anchor_px().0), track(|t| t.anchor_px().1));
     let (sx, sy) = (track(|t| t.scale_factor().0), track(|t| t.scale_factor().1));
@@ -628,7 +628,7 @@ fn motion(piece: &Piece<'_>, w: u32, h: u32) -> Vec<String> {
     ];
     // `geq` counts its frames from nought.
     let frame = format!("(N+{})", piece.into);
-    let opacity = over_time(keys, &frame, |t| t.opacity_factor());
+    let opacity = over_time(keys, &frame, |k| k.transform.opacity_factor());
     if opacity.starts_with("if(") {
         out.push(format!(
             "geq=lum={p}:cb={p}:cr={p}:a={a}",
@@ -846,6 +846,25 @@ fn video_chain(
             | Effect::Pan { .. }
             | Effect::Loudness { .. } => {}
         }
+    }
+    if clip.keyframes.first().is_some_and(|k| k.color.is_some()) {
+        // A colour that changes over the clip: the same filter a colour effect is,
+        // with each number worked out again for every frame. Where a still grade
+        // would have gone, so everything after it sees a graded picture either way.
+        // `eq` counts its frames from nought.
+        let frame = format!("(n+{})", piece.into);
+        let grade = |pick: fn(crate::effect::Grade) -> Milli| {
+            filter_value(&over_time(&clip.keyframes, &frame, |k| {
+                units(pick(k.color.unwrap_or(crate::effect::Grade::NEUTRAL)))
+            }))
+        };
+        chain.push(format!(
+            "eq=brightness={}:contrast={}:saturation={}:gamma={}:eval=frame",
+            grade(|g| g.brightness),
+            grade(|g| g.contrast),
+            grade(|g| g.saturation),
+            grade(|g| g.gamma)
+        ));
     }
     chain.push("format=yuva420p".into());
     if let Some(Effect::ChromaKey {

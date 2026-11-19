@@ -138,6 +138,18 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 10 {
+            // v11 lets a clip's colour change over its keyframes. No keyframe before
+            // that carried one.
+            for_each_clip(value, |clip| {
+                let keys = clip.get_mut("keyframes").and_then(Value::as_array_mut);
+                for key in keys.into_iter().flatten() {
+                    if let Some(key) = key.as_object_mut() {
+                        key.entry("color").or_insert(Value::Null);
+                    }
+                }
+            });
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

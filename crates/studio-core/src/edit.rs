@@ -324,6 +324,13 @@ pub enum EditCommand {
         /// rate, or `smooth`, starting and ending gently. Left out, a new keyframe is
         /// linear and an existing one keeps what it had.
         ease: Option<Ease>,
+        /// The grade at this frame, to make the clip's colour change over time:
+        /// brightness, contrast, saturation and gamma, as the colour effect has them.
+        /// The first time one is given, every keyframe of the clip takes the colour
+        /// the clip had, so nothing else changes; from then on the clip's colour is
+        /// what its keyframes say, and clip.set_effect with a colour no longer
+        /// applies to it. Left out, a keyframe keeps the colour the clip has there.
+        color: Option<crate::effect::Grade>,
     },
     /// Takes keyframes off a clip: the one at a frame, or all of them. With none left
     /// the clip sits still again, where its first keyframe had it.
@@ -743,6 +750,7 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             anchor,
             opacity,
             ease,
+            color,
         } => {
             let ids = [*clip_id];
             ensure_kind(p, &ids, TrackKind::Video)?;
@@ -768,13 +776,49 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             if !exists && clip.keyframes.len() >= MAX_KEYFRAMES {
                 return Err(invalid("a clip has at most 32 keyframes"));
             }
+            let color = color.map(crate::effect::Grade::clamped);
             for_each_clip_mut(p, &ids, |c| {
-                c.keyframes.retain(|k| k.at != at);
-                c.keyframes.push(Keyframe {
-                    at,
-                    transform,
-                    ease,
-                });
+                // The first colour a keyframe is given turns the clip's colour from
+                // an effect into something its keyframes say. Every keyframe starts
+                // from the colour the clip had, so that only the one being set moves.
+                let keyed = c.keyframes.first().is_some_and(|k| k.color.is_some());
+                if color.is_some() && !keyed {
+                    let had = match c.effect(EffectKind::Color) {
+                        Some(Effect::Color {
+                            brightness,
+                            contrast,
+                            saturation,
+                            gamma,
+                        }) => crate::effect::Grade {
+                            brightness: *brightness,
+                            contrast: *contrast,
+                            saturation: *saturation,
+                            gamma: *gamma,
+                        },
+                        _ => crate::effect::Grade::NEUTRAL,
+                    };
+                    for key in &mut c.keyframes {
+                        key.color = Some(had);
+                    }
+                    c.effects.retain(|e| e.kind() != EffectKind::Color);
+                    c.keyframes.retain(|k| k.at != at);
+                    c.keyframes.push(Keyframe {
+                        at,
+                        transform,
+                        ease,
+                        color,
+                    });
+                } else {
+                    // Otherwise what the clip already has there, coloured or not.
+                    let here = color.or_else(|| c.color_at(at));
+                    c.keyframes.retain(|k| k.at != at);
+                    c.keyframes.push(Keyframe {
+                        at,
+                        transform,
+                        ease,
+                        color: here,
+                    });
+                }
                 c.keyframes.sort_by_key(|k| k.at);
             });
         }
@@ -797,7 +841,16 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             for_each_clip_mut(p, &ids, |c| {
                 // Where it starts is where it stays, when the last one goes.
                 c.transform = c.transform_at(0);
+                let colour = c.color_at(0);
                 c.keyframes.retain(|k| at.is_some_and(|at| k.at != at));
+                // And the colour it started with is its colour again, as an effect.
+                if let (true, Some(grade)) = (c.keyframes.is_empty(), colour) {
+                    let effect = grade.as_effect();
+                    if !effect.is_neutral() {
+                        c.effects.push(effect);
+                        c.effects.sort_by_key(Effect::kind);
+                    }
+                }
             });
         }
         EditCommand::SetClipsBlend { clip_ids, mode } => {
@@ -815,6 +868,12 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             let kind = effect.kind();
             ensure_kind(p, clip_ids, effect_track(kind))?;
             ensure_clips_unlocked(p, clip_ids)?;
+            if kind == EffectKind::Color && colour_is_keyed(p, clip_ids) {
+                return Err(invalid(
+                    "that clip's colour is set by its keyframes, so it has no one colour to set; \
+                     set the colour on a keyframe, or remove the colour effect to stop it changing",
+                ));
+            }
             let effect = effect.clone().clamped();
             if !effect.is_valid() {
                 // Numbers are clamped, so what is left to refuse is the two things
@@ -846,7 +905,16 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 }
             }
             ensure_clips_unlocked(p, clip_ids)?;
-            for_each_clip_mut(p, clip_ids, |c| c.effects.retain(|e| e.kind() != *kind));
+            for_each_clip_mut(p, clip_ids, |c| {
+                c.effects.retain(|e| e.kind() != *kind);
+                // A colour that lives on the keyframes is taken off there: the clip
+                // goes back to having no grade at all, and keeps its keyframes.
+                if *kind == EffectKind::Color {
+                    for key in &mut c.keyframes {
+                        key.color = None;
+                    }
+                }
+            });
         }
         EditCommand::UnlinkClips { clip_ids } => {
             let ids = expand_groups(p, clip_ids)?;
@@ -854,6 +922,14 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
         }
     }
     Ok(report)
+}
+
+/// Whether any of these clips has its colour on its keyframes.
+fn colour_is_keyed(p: &Project, ids: &[ClipId]) -> bool {
+    ids.iter().any(|id| {
+        p.find_clip(*id)
+            .is_some_and(|(_, c)| c.keyframes.first().is_some_and(|k| k.color.is_some()))
+    })
 }
 
 /// Change part of the transform on each listed clip.
@@ -3592,6 +3668,7 @@ mod keyframe_tests {
             anchor: None,
             opacity,
             ease: None,
+            color: None,
         }
     }
 
@@ -3649,6 +3726,7 @@ mod keyframe_tests {
             anchor: None,
             opacity: Some(500),
             ease: None,
+            color: None,
         };
         assert!(apply(&p, &on_sound).is_err());
     }
@@ -3768,5 +3846,120 @@ mod keyframe_tests {
         let clip = video(&p);
         assert_eq!(clip.duration, 24);
         assert_eq!(xs(clip), [(0, 0), (23, 470_000)]);
+    }
+}
+
+#[cfg(test)]
+mod keyed_colour_tests {
+    use super::*;
+    use crate::effect::Grade;
+    use crate::testing::sample_edit;
+
+    fn video(p: &Project) -> &Clip {
+        &p.first_sequence().tracks[0].clips[0]
+    }
+
+    fn key(p: &Project, frame: Frame, color: Option<Grade>) -> EditCommand {
+        EditCommand::SetClipKeyframe {
+            clip_id: video(p).id,
+            frame,
+            position: None,
+            scale: None,
+            rotation: None,
+            anchor: None,
+            opacity: None,
+            ease: None,
+            color,
+        }
+    }
+
+    fn after(p: &Project, command: EditCommand) -> Project {
+        apply(p, &command).expect("the edit applies").0
+    }
+
+    fn bright(brightness: Milli) -> Option<Grade> {
+        Some(Grade {
+            brightness,
+            ..Grade::NEUTRAL
+        })
+    }
+
+    #[test]
+    fn the_first_keyed_colour_starts_every_keyframe_from_the_colour_the_clip_had() {
+        let p = sample_edit();
+        let id = video(&p).id;
+        // A grade as an ordinary effect, and two keyframes that say nothing of colour.
+        let p = after(
+            &p,
+            EditCommand::SetClipsEffect {
+                clip_ids: vec![id],
+                effect: bright(200).unwrap().as_effect(),
+            },
+        );
+        let p = after(&p, key(&p, 12, None));
+        let p = after(&p, key(&p, 59, None));
+        assert!(video(&p).keyframes.iter().all(|k| k.color.is_none()));
+
+        // The last keyframe is given a colour. The first takes the clip's own, the
+        // effect is gone, and in between the colour goes from one to the other.
+        let p = after(&p, key(&p, 59, bright(670)));
+        let clip = video(&p);
+        assert!(clip.effect(EffectKind::Color).is_none());
+        assert_eq!(clip.keyframes[0].color, bright(200));
+        assert_eq!(clip.color_at(10).unwrap().brightness, 300);
+        assert_eq!(clip.color_at(47).unwrap().brightness, 670);
+
+        // One colour for the whole clip no longer means anything.
+        let set = EditCommand::SetClipsEffect {
+            clip_ids: vec![id],
+            effect: bright(0).unwrap().as_effect(),
+        };
+        assert!(apply(&p, &set).is_err());
+
+        // Taking the colour effect off takes it off the keyframes and keeps them.
+        let off = after(
+            &p,
+            EditCommand::RemoveClipsEffect {
+                clip_ids: vec![id],
+                kind: EffectKind::Color,
+            },
+        );
+        assert_eq!(video(&off).keyframes.len(), 2);
+        assert!(video(&off).color_at(10).is_none());
+        assert!(apply(&off, &set).is_ok());
+
+        // Taking every keyframe off leaves the colour it started with, as an effect.
+        let flat = after(
+            &p,
+            EditCommand::RemoveClipKeyframes {
+                clip_id: id,
+                frame: None,
+            },
+        );
+        assert_eq!(
+            video(&flat).effect(EffectKind::Color),
+            Some(&bright(200).unwrap().as_effect())
+        );
+    }
+
+    #[test]
+    fn a_new_keyframe_on_a_coloured_clip_takes_the_colour_the_clip_has_there() {
+        let p = sample_edit();
+        let p = after(&p, key(&p, 12, bright(0)));
+        let p = after(&p, key(&p, 59, bright(470)));
+        let p = after(&p, key(&p, 22, None));
+        let clip = video(&p);
+        assert_eq!(clip.keyframes[1].color, bright(100));
+        // And a cut puts the colour on both sides of itself with the transform.
+        let p = after(
+            &p,
+            EditCommand::SplitClips {
+                clip_ids: vec![clip.id],
+                at: 42,
+            },
+        );
+        let clips = &p.first_sequence().tracks[0].clips;
+        assert_eq!(clips[0].keyframes.last().unwrap().color, bright(290));
+        assert_eq!(clips[1].keyframes[0].color, bright(300));
     }
 }

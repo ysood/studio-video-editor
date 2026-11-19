@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **10**
+Current `SCHEMA_VERSION`: **11**
 
 ## Shape
 
@@ -149,7 +149,16 @@ everything else, and the frontend's `transformAt` is the same arithmetic.
   `Ease::progress` gives the share of the leg as a whole-number fraction, so the
   result is still exact thousandths. A cut through a smooth leg is the one edit that
   cannot leave the picture moving just as it did: each half eases on its own.
-- Effects are not keyed. Their numbers are one value for the clip.
+- `color` on a keyframe (version 11) is the grade at that frame, for a colour that
+  changes over the clip. Every keyframe of a clip has one or none does. When they do,
+  the clip has no `color` effect: its colour is what its keyframes say, interpolated as
+  the transform is, and `SetClipsEffect` with a colour is refused as `SetClipsTransform`
+  is. Giving one keyframe a colour for the first time starts every keyframe from the
+  colour the clip had; `RemoveClipsEffect` for `color` takes it off the keyframes and
+  keeps them; removing every keyframe leaves the opening colour as an effect again.
+- The other effects are not keyed. FFmpeg's `eq` takes an expression for each of its
+  numbers and works it out per frame; its blur, sharpen, key and the rest take a
+  number, so there is nothing to hand a changing value to.
 
 ## Proxies
 

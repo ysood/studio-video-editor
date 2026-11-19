@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -334,6 +334,10 @@ pub struct Keyframe {
     /// How the picture leaves this keyframe for the next: at a steady rate, or
     /// starting and ending gently.
     pub ease: Ease,
+    /// The grade at that frame, when the clip's colour changes over it. Every
+    /// keyframe of a clip has one or none does, and a clip whose keyframes do has no
+    /// colour effect of its own: its colour is what its keyframes say.
+    pub color: Option<crate::effect::Grade>,
 }
 
 /// How a picture travels from one keyframe to the next.
@@ -543,6 +547,33 @@ impl Clip {
             .toward(b.transform, a.ease.progress(into - a.at, b.at - a.at))
     }
 
+    /// The grade the clip has `into` frames from its first, when its keyframes carry
+    /// one: between two it goes from one to the other as the transform does, and it
+    /// holds before the first and after the last. None for a clip whose colour does
+    /// not change, whose grade (if it has one) is an ordinary effect.
+    pub fn color_at(&self, into: Frame) -> Option<crate::effect::Grade> {
+        let keys = &self.keyframes;
+        let (first, last) = (keys.first()?, keys.last()?);
+        let (from, to) = (first.color?, last.color?);
+        if into <= first.at {
+            return Some(from);
+        }
+        if into >= last.at {
+            return Some(to);
+        }
+        let next = keys.partition_point(|k| k.at <= into);
+        let (a, b) = (keys[next - 1], keys[next]);
+        let (ga, gb) = (a.color?, b.color?);
+        let (done, of) = a.ease.progress(into - a.at, b.at - a.at);
+        let mix = |x, y| between(x, y, done, of);
+        Some(crate::effect::Grade {
+            brightness: mix(ga.brightness, gb.brightness),
+            contrast: mix(ga.contrast, gb.contrast),
+            saturation: mix(ga.saturation, gb.saturation),
+            gamma: mix(ga.gamma, gb.gamma),
+        })
+    }
+
     /// The keyframes of the stretch of this clip that starts `from` frames in and
     /// lasts `length`, counted from that stretch's own first frame: what a clip made
     /// by cutting this one down to that stretch has to have to move as this one did.
@@ -566,6 +597,7 @@ impl Clip {
             at: 0,
             transform: self.transform_at(from),
             ease: ease_at(from),
+            color: self.color_at(from),
         }];
         out.extend(
             self.keyframes
@@ -581,6 +613,7 @@ impl Clip {
                 at: last,
                 transform: self.transform_at(from + last),
                 ease: ease_at(from + last),
+                color: self.color_at(from + last),
             });
         }
         out

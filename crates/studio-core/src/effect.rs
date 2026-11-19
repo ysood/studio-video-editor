@@ -125,6 +125,52 @@ impl Tone {
     }
 }
 
+/// A grade as numbers alone: what a colour effect is set to, without being one. A
+/// keyframe holds one of these when a clip's colour changes over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Grade {
+    /// -1000 is black, 0 unchanged, 1000 white.
+    pub brightness: Milli,
+    /// 1000 is unchanged, 0 is flat grey, up to 3000.
+    pub contrast: Milli,
+    /// 1000 is unchanged, 0 is black and white, up to 3000.
+    pub saturation: Milli,
+    /// 1000 is unchanged, from 100 to 10000.
+    pub gamma: Milli,
+}
+
+impl Grade {
+    /// The grade that changes nothing.
+    pub const NEUTRAL: Self = Self {
+        brightness: 0,
+        contrast: MILLI,
+        saturation: MILLI,
+        gamma: MILLI,
+    };
+
+    pub fn clamped(self) -> Self {
+        Self {
+            brightness: self.brightness.clamp(-MILLI, MILLI),
+            contrast: self.contrast.clamp(0, MAX_GRADE),
+            saturation: self.saturation.clamp(0, MAX_GRADE),
+            gamma: self.gamma.clamp(MIN_GAMMA, MAX_GAMMA),
+        }
+    }
+
+    /// The same numbers as an effect.
+    pub fn as_effect(self) -> Effect {
+        Effect::Color {
+            brightness: self.brightness,
+            contrast: self.contrast,
+            saturation: self.saturation,
+            gamma: self.gamma,
+        }
+    }
+}
+
 /// The fewest points that enclose anything, and as many as a mask drawn by hand needs.
 pub const MIN_MASK_POINTS: usize = 3;
 pub const MAX_MASK_POINTS: usize = 16;

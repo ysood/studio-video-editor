@@ -1106,6 +1106,39 @@
               }
             ]
           },
+          "Grade": {
+            "additionalProperties": false,
+            "description": "A grade as numbers alone: what a colour effect is set to, without being one. A\nkeyframe holds one of these when a clip's colour changes over it.",
+            "properties": {
+              "brightness": {
+                "description": "-1000 is black, 0 unchanged, 1000 white.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "contrast": {
+                "description": "1000 is unchanged, 0 is flat grey, up to 3000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "gamma": {
+                "description": "1000 is unchanged, from 100 to 10000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "saturation": {
+                "description": "1000 is unchanged, 0 is black and white, up to 3000.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "brightness",
+              "contrast",
+              "saturation",
+              "gamma"
+            ],
+            "type": "object"
+          },
           "Offset": {
             "additionalProperties": false,
             "description": "A point in the frame, as an offset from its centre in thousandths of a pixel.\n\nCentre relative rather than absolute, which is how Resolve measures pan and tilt and\nunlike Premiere's Position. Two reasons: the identity transform is then all zeros, and\na centred clip stays centred when the sequence is resized, so no default has to be\nrecomputed when the format changes.",
@@ -1166,6 +1199,17 @@
             "type": [
               "string"
             ]
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Grade"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grade at this frame, to make the clip's colour change over time:\nbrightness, contrast, saturation and gamma, as the colour effect has them.\nThe first time one is given, every keyframe of the clip takes the colour\nthe clip had, so nothing else changes; from then on the clip's colour is\nwhat its keyframes say, and clip.set_effect with a colour no longer\napplies to it. Left out, a keyframe keeps the colour the clip has there."
           },
           "ease": {
             "anyOf": [
@@ -3884,5 +3928,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.15.0"
+  "version": "2.16.0"
 }

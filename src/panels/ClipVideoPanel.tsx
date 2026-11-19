@@ -6,7 +6,7 @@ import type { Effect } from "../bindings/Effect";
 import type { EffectKind } from "../bindings/EffectKind";
 import type { Rgb } from "../bindings/Rgb";
 import type { Track } from "../bindings/Track";
-import { effectOf, frameInClip, transformAt } from "../clip";
+import { colorAt, effectOf, frameInClip, transformAt } from "../clip";
 import type { BlendMode } from "../bindings/BlendMode";
 import type { MaskShape } from "../bindings/MaskShape";
 import type { SourceSpace } from "../bindings/SourceSpace";
@@ -318,19 +318,49 @@ function CompositeSection({ clip, ids, clips, locked }: Selected) {
 
 function ColorSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
-  const color = effectOf(clip, "color") ?? NEUTRAL_COLOR;
-  const change = (patch: Partial<typeof color>) => void edit(setEffect(ids, { ...color, ...patch }));
+  const editAll = useEditor((s) => s.editAll);
+  const fail = useEditor((s) => s.fail);
+  const playhead = useEditor((s) => s.playhead);
+  const frame = frameInClip(clip, playhead);
+  // A colour that changes over the clip lives on its keyframes. The rows then show
+  // the colour at the playhead, and a change is made there, as a keyframe.
+  const keyed = colorAt(clip, frame - clip.start);
+  const color = keyed ? { type: "color" as const, ...keyed } : (effectOf(clip, "color") ?? NEUTRAL_COLOR);
+  const grade = (c: typeof color) => ({ brightness: c.brightness, contrast: c.contrast, saturation: c.saturation, gamma: c.gamma });
+  const change = (patch: Partial<typeof color>) =>
+    void edit(
+      keyed ? setKeyframe(clip.id, frame, { color: grade({ ...color, ...patch }) }) : setEffect(ids, { ...color, ...patch }),
+    ).catch(fail);
   return (
     <Section
       title="Color"
       action={
         <SectionReset
           label="Reset color"
-          show={!locked && effectOf(clip, "color") !== undefined}
+          show={!locked && (keyed !== null || effectOf(clip, "color") !== undefined)}
           onClick={() => void edit(removeEffect(ids, "color"))}
         />
       }
     >
+      {clip.keyframes.length > 0 && (
+        <Field label="Change over time">
+          {/* Only a clip with keyframes can have a colour that changes between them.
+              On, the grade moves onto the keyframes, each starting from what it was;
+              off, it is one grade again, the one the clip opens on. */}
+          <Switch
+            checked={keyed !== null}
+            disabled={locked}
+            ariaLabel="Let the color change from one keyframe to the next"
+            onChange={(on) => {
+              const opening = colorAt(clip, 0);
+              void (on
+                ? edit(setKeyframe(clip.id, frame, { color: grade(color) }))
+                : editAll([removeEffect([clip.id], "color"), ...(opening ? [setEffect([clip.id], { type: "color", ...opening })] : [])])
+              ).catch(fail);
+            }}
+          />
+        </Field>
+      )}
       <Param
         label="Brightness"
         value={asPercent(color.brightness)}

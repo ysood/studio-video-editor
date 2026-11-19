@@ -178,7 +178,7 @@ export function ViewerPanel() {
         // The fade multiplies whatever opacity the transform already set, as it does
         // in the render, where both land on the same alpha channel.
         element.style.opacity = String(Number(style.opacity) * layer.level);
-        element.style.filter = previewFilter(layer.clip);
+        element.style.filter = previewFilter(layer.clip, layer.into);
         element.style.mixBlendMode = previewBlend(layer.clip.blend);
       }
       if (!(element instanceof HTMLVideoElement)) continue;

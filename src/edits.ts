@@ -5,6 +5,7 @@ import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
 import { frameInClip } from "./clip";
 import type { Ease } from "./bindings/Ease";
+import type { Grade } from "./bindings/Grade";
 import type { EditCommand } from "./bindings/EditCommand";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
@@ -165,7 +166,7 @@ export function setDissolve(clipIds: string[], frames: number): EditCommand {
 export function setKeyframe(
   clipId: string,
   frame: number,
-  patch: TransformPatch & { ease?: Ease },
+  patch: TransformPatch & { ease?: Ease; color?: Grade },
 ): EditCommand {
   return {
     type: "SetClipKeyframe",
@@ -177,6 +178,7 @@ export function setKeyframe(
     anchor: null,
     opacity: null,
     ease: null,
+    color: null,
     ...patch,
   };
 }

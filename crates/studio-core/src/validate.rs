@@ -279,6 +279,22 @@ fn keyframes_ok(clip: &Clip, kind: TrackKind) -> bool {
             .iter()
             .all(|k| (0..clip.duration).contains(&k.at) && in_range(k.transform))
         && keys[0].transform == clip.transform
+        && colour_ok(clip)
+}
+
+/// A colour on every keyframe or on none, each in range, and when it is on the
+/// keyframes no colour effect beside it to disagree with them.
+fn colour_ok(clip: &Clip) -> bool {
+    let keys = &clip.keyframes;
+    let coloured = keys.iter().filter(|k| k.color.is_some()).count();
+    if coloured == 0 {
+        return true;
+    }
+    coloured == keys.len()
+        && keys
+            .iter()
+            .all(|k| k.color.is_some_and(|g| g.clamped() == g))
+        && clip.effect(crate::effect::EffectKind::Color).is_none()
 }
 
 /// Fades that fit inside the clip, and a level that is in range and only on sound.

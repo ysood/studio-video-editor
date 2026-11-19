@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "./bindings/Clip";
-import { PLAIN, fadeLevel, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
+import { PLAIN, colorAt, fadeLevel, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
 import { moveClips } from "./edits";
 import { IDENTITY, MILLI } from "./transform";
 
@@ -102,6 +102,7 @@ describe("transformAt", () => {
     at: frame,
     transform: { ...IDENTITY, position: { x, y: 0 }, opacity },
     ease: "linear" as const,
+    color: null,
   });
   const base = clip();
   const moving = { ...base, keyframes: [at(0, 0), at(47, 470_000, 0)] };
@@ -131,6 +132,30 @@ describe("transformAt", () => {
   });
 });
 
+describe("colorAt", () => {
+  const grade = (brightness: number) => ({ brightness, contrast: MILLI, saturation: MILLI, gamma: MILLI });
+  const key = (frame: number, brightness: number | null) => ({
+    at: frame,
+    transform: IDENTITY,
+    ease: "linear" as const,
+    color: brightness === null ? null : grade(brightness),
+  });
+
+  it("is null for a clip whose keyframes carry no colour", () => {
+    expect(colorAt(clip({ keyframes: [key(0, null), key(47, null)] }), 10)).toBeNull();
+    expect(colorAt(clip(), 10)).toBeNull();
+  });
+
+  it("goes from one keyframe's colour to the next as the core does", () => {
+    const changing = clip({ keyframes: [key(0, 200), key(47, 670)] });
+    expect(colorAt(changing, 10)?.brightness).toBe(300);
+    expect(colorAt(changing, -3)?.brightness).toBe(200);
+    expect(colorAt(changing, 99)?.brightness).toBe(670);
+    // And the preview grades with it, at the frame it is asked for.
+    expect(previewFilter(changing, 10)).toContain("brightness(1.300)");
+  });
+});
+
 describe("frameInClip", () => {
   it("is the playhead inside the clip and the nearest frame outside it", () => {
     const placed = clip({ start: 12, duration: 48 });
@@ -142,7 +167,7 @@ describe("frameInClip", () => {
 
 describe("moveClips", () => {
   const still = clip({ id: "still" });
-  const keyed = clip({ id: "keyed", start: 100, duration: 50, keyframes: [{ at: 0, transform: IDENTITY, ease: "linear" }] });
+  const keyed = clip({ id: "keyed", start: 100, duration: 50, keyframes: [{ at: 0, transform: IDENTITY, ease: "linear", color: null }] });
 
   it("sets one transform on the clips that sit still and a keyframe on each that does not", () => {
     const commands = moveClips([still, keyed], 120, { opacity: 500 });

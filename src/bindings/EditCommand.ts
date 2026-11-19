@@ -5,6 +5,7 @@ import type { ClipId } from "./ClipId";
 import type { Ease } from "./Ease";
 import type { Effect } from "./Effect";
 import type { EffectKind } from "./EffectKind";
+import type { Grade } from "./Grade";
 import type { MediaAsset } from "./MediaAsset";
 import type { MediaId } from "./MediaId";
 import type { Offset } from "./Offset";
@@ -261,7 +262,16 @@ opacity: number | null,
  * rate, or `smooth`, starting and ending gently. Left out, a new keyframe is
  * linear and an existing one keeps what it had.
  */
-ease: Ease | null, } | { "type": "RemoveClipKeyframes", 
+ease: Ease | null, 
+/**
+ * The grade at this frame, to make the clip's colour change over time:
+ * brightness, contrast, saturation and gamma, as the colour effect has them.
+ * The first time one is given, every keyframe of the clip takes the colour
+ * the clip had, so nothing else changes; from then on the clip's colour is
+ * what its keyframes say, and clip.set_effect with a colour no longer
+ * applies to it. Left out, a keyframe keeps the colour the clip has there.
+ */
+color: Grade | null, } | { "type": "RemoveClipKeyframes", 
 /**
  * The clip.
  */

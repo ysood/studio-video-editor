@@ -2570,3 +2570,36 @@ fn a_listing_that_is_cut_short_says_where_to_read_on_and_reading_on_gets_the_res
     };
     assert!(names(&first).iter().all(|n| !names(&rest).contains(n)));
 }
+
+#[test]
+fn a_colour_set_on_keyframes_changes_over_the_clip_and_reads_back() {
+    let mut session = session();
+    let grade = |brightness: i64| json!({ "brightness": brightness, "contrast": 1000, "saturation": 1000, "gamma": 1000 });
+    ok(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": 12, "color": grade(0) }),
+    );
+    ok(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": 59, "color": grade(470) }),
+    );
+    let clip = clip_of(&session, 0, 0);
+    assert_eq!(clip.color_at(10).map(|g| g.brightness), Some(100));
+    let full = clip_in(&timeline(&mut session, "full"), "V1#1");
+    assert_eq!(full["keyframes"][1]["color"]["brightness"], json!(470));
+    // One colour for the whole clip is refused, and says what applies instead.
+    let why = refused(
+        &mut session,
+        "clip.set_effect",
+        json!({ "clipIds": ["V1#1"], "effect": colour() }),
+    );
+    assert!(why.message.contains("keyframes"), "{}", why.message);
+    // A grade with a number the tool does not name is refused, not half applied.
+    refused(
+        &mut session,
+        "clip.set_keyframe",
+        json!({ "clipId": "V1#1", "frame": 30, "color": { "brightness": 0, "tint": 5 } }),
+    );
+}

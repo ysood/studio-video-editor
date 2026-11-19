@@ -9,6 +9,7 @@
 
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
+import type { Grade } from "./bindings/Grade";
 import type { Keyframe } from "./bindings/Keyframe";
 import type { Transform } from "./bindings/Transform";
 import type { Effect } from "./bindings/Effect";
@@ -78,9 +79,13 @@ export function effectOf<K extends EffectKind>(clip: Clip, kind: K): Extract<Eff
  * this shows the direction of a grade while it is being dialled in, and the render,
  * which `export.still` will show one frame of, is the truth.
  */
-export function previewFilter(clip: Clip): string {
+export function previewFilter(clip: Clip, into = 0): string {
   const parts: string[] = [];
-  for (const effect of clip.effects) {
+  // A colour that lives on the keyframes is shown as the colour effect it would be
+  // at this frame, ahead of the others, which is where the render grades.
+  const keyed = colorAt(clip, into);
+  const effects: Effect[] = keyed ? [{ type: "color", ...keyed }, ...clip.effects] : clip.effects;
+  for (const effect of effects) {
     if (effect.type === "color") {
       // `eq` adds brightness to the signal; CSS multiplies it. Close enough near zero.
       parts.push(`brightness(${(1 + units(effect.brightness)).toFixed(3)})`);
@@ -146,6 +151,34 @@ export function transformAt(clip: Clip, into: number): Transform {
     rotation: mix(s.rotation, t.rotation),
     anchor: { x: mix(s.anchor.x, t.anchor.x), y: mix(s.anchor.y, t.anchor.y) },
     opacity: mix(s.opacity, t.opacity),
+  };
+}
+
+/**
+ * The grade a clip has `into` frames from its first when its keyframes carry one, or
+ * null when its colour does not change: `Clip::color_at` in the core.
+ */
+export function colorAt(clip: Clip, into: number): Grade | null {
+  const keys = clip.keyframes;
+  const first = keys[0];
+  const last = keys[keys.length - 1];
+  if (!first?.color || !last?.color) return null;
+  if (into <= first.at) return first.color;
+  if (into >= last.at) return last.color;
+  const next = keys.findIndex((k) => k.at > into);
+  const a = keys[next - 1]!;
+  const b = keys[next]!;
+  if (!a.color || !b.color) return null;
+  const [done, of] = [into - a.at, b.at - a.at];
+  const SHARE = 1_000_000;
+  const [travelled, whole] =
+    a.ease === "smooth" ? [Math.round(((done * done * (3 * of - 2 * done)) / (of * of * of)) * SHARE), SHARE] : [done, of];
+  const mix = (from: number, to: number) => between(from, to, travelled, whole);
+  return {
+    brightness: mix(a.color.brightness, b.color.brightness),
+    contrast: mix(a.color.contrast, b.color.contrast),
+    saturation: mix(a.color.saturation, b.color.saturation),
+    gamma: mix(a.color.gamma, b.color.gamma),
   };
 }
 

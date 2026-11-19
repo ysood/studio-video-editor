@@ -2155,6 +2155,7 @@ fn key(clip: ClipId, frame: Frame) -> EditCommand {
         anchor: None,
         opacity: None,
         ease: None,
+        color: None,
     }
 }
 
@@ -2193,6 +2194,7 @@ fn moving(dir: &Path) -> (Scene, ClipId) {
             anchor: None,
             opacity: None,
             ease: None,
+            color: None,
         },
         other => other,
     });
@@ -2206,6 +2208,7 @@ fn moving(dir: &Path) -> (Scene, ClipId) {
             anchor: None,
             opacity: None,
             ease: None,
+            color: None,
         },
         other => other,
     });
@@ -2247,6 +2250,7 @@ fn a_keyframed_opacity_takes_the_picture_away_over_the_clip() {
             anchor: None,
             opacity: Some(0),
             ease: None,
+            color: None,
         },
         other => other,
     });
@@ -2272,6 +2276,7 @@ fn a_keyframed_turn_and_size_change_together() {
         anchor: None,
         opacity: None,
         ease: None,
+        color: None,
     };
     s.apply(bar(0, 0));
     s.apply(bar(47, 90_000));
@@ -2392,6 +2397,7 @@ fn a_clip_with_as_many_keyframes_as_it_may_have_still_renders() {
             anchor: None,
             opacity: Some(MILLI - index as Milli * 10),
             ease: None,
+            color: None,
         });
     }
     let out = s.render_h264(dir.path(), "many.mp4");
@@ -2419,6 +2425,7 @@ fn a_smooth_keyframe_starts_and_ends_gently_and_meets_a_linear_one_in_the_middle
             anchor: None,
             opacity: None,
             ease: Some(ease),
+            color: None,
         };
         s.apply(at(0, -100_000, ease));
         s.apply(at(47, 100_000, Ease::Linear));
@@ -2868,4 +2875,68 @@ fn a_cut_that_cannot_be_copied_is_refused_with_what_stands_in_the_way() {
     let clip = place(&mut s, media, 0, 24, 24);
     s.fade(clip, 6, 0);
     assert!(why(&s, media).contains("only a render applies"));
+}
+
+// ---- keyframed colour ----
+
+#[test]
+fn a_colour_on_two_keyframes_changes_over_the_clip_between_them() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let grey = colour(dir.path(), "grey.mp4", "0x808080", 2);
+    let mut s = scene();
+    let media = s.import(&grey);
+    let clip = s.picture(media, s.v1, 0, 48);
+    let at = |frame, brightness| EditCommand::SetClipKeyframe {
+        clip_id: clip,
+        frame,
+        position: None,
+        scale: None,
+        rotation: None,
+        anchor: None,
+        opacity: None,
+        ease: None,
+        color: Some(Grade {
+            brightness,
+            ..Grade::NEUTRAL
+        }),
+    };
+    s.apply(at(0, 0));
+    s.apply(at(47, 400));
+    let out = s.render_h264(dir.path(), "brightening.mp4");
+    let (start, middle, end) = (
+        luma_at(&out, 0.0),
+        luma_at(&out, 1.0),
+        luma_at(&out, 47.0 / 24.0),
+    );
+    assert!(near(start, 128, 12), "as recorded at the start: {start}");
+    assert!(
+        end > start + 60,
+        "much brighter by the end: {start} then {end}"
+    );
+    assert!(
+        middle > start + 20 && middle + 20 < end,
+        "and part of the way in between: {start} {middle} {end}"
+    );
+
+    // A range, and a cut, find the colour where the whole render had it.
+    let settings = RenderSettings {
+        range: Some(FrameRange { start: 24, end: 48 }),
+        ..RenderSettings::new(VideoCodec::H264)
+    };
+    let ranged = dir.path().join("ranged.mp4");
+    s.render(&settings, &ranged);
+    assert!(
+        near(luma_at(&ranged, 0.0), middle, 6),
+        "a range keeps the clock"
+    );
+    s.apply(EditCommand::SplitClips {
+        clip_ids: vec![clip],
+        at: 20,
+    });
+    let cut = s.render_h264(dir.path(), "cut.mp4");
+    assert!(
+        near(luma_at(&cut, 1.0), middle, 6),
+        "a cut does not disturb it"
+    );
 }

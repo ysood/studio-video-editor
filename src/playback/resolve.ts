@@ -28,6 +28,8 @@ export interface ActiveClip {
   volume: number;
   /** Where the picture is at this frame, which a clip with keyframes changes over time. */
   transform: Transform;
+  /** How many frames into the clip this is, for anything else that changes over it. */
+  into: number;
 }
 
 /**
@@ -53,6 +55,7 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
       level,
       volume: gainFactor(c.gain),
       transform: transformAt(c, frame - c.start),
+      into: frame - c.start,
     };
   };
   const out: (ActiveClip | null)[] = [];

@@ -23,7 +23,7 @@ pub mod validate;
 pub mod testing;
 
 pub use edit::{apply, ClipEdge, EditCommand, EditError, EditReport, TrackChoice};
-pub use effect::{Effect, EffectKind, MaskShape, Point, Rgb, SourceSpace, Tone};
+pub use effect::{Effect, EffectKind, Grade, MaskShape, Point, Rgb, SourceSpace, Tone};
 pub use history::{Editor, HistoryState};
 pub use ids::*;
 pub use model::*;
