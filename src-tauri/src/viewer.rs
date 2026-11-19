@@ -26,7 +26,8 @@ use objc2::runtime::AnyObject;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowOrderingMode,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSView, NSWindow,
+    NSWindowOrderingMode,
 };
 use objc2_av_foundation::{
     AVAudioMixInputParameters, AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo, AVMutableAudioMix,
@@ -295,6 +296,9 @@ struct Surface {
     /// The picture. A sublayer rather than the view's own layer, so the handles have
     /// somewhere to sit above it (ADR-0006).
     picture: Retained<AVPlayerLayer>,
+    /// One frame as the export would draw it, laid over the player's picture while
+    /// the playhead rests on a frame the player cannot show truly. Hidden otherwise.
+    still: Retained<CALayer>,
     /// The clip's box and its corner marks, hidden until something is selected.
     overlay: Retained<CALayer>,
     /// Must be held for as long as the observer should fire, and handed back to
@@ -316,11 +320,18 @@ impl Surface {
         let player = unsafe { AVPlayer::new(mtm) };
         let picture = unsafe { AVPlayerLayer::playerLayerWithPlayer(Some(&player)) };
         let overlay = overlay_layer();
+        let still = CALayer::layer();
+        still.setHidden(true);
+        // The frame is the sequence's shape and so is the stage, so filling the layer
+        // is fitting it; aspect is kept in case the two are ever a pixel apart.
+        still.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityResizeAspect });
+        still.setBackgroundColor(Some(&CGColor::new_srgb(0.0, 0.0, 0.0, 1.0)));
         // A plain host layer with the picture and the handles as sublayers, rather than
         // the player layer being the view's own layer. Nothing can be drawn over a
         // view's own layer, and the handles have to sit over the picture (ADR-0006).
         let host = CALayer::layer();
         host.addSublayer(&picture);
+        host.addSublayer(&still);
         host.addSublayer(&overlay);
         view.setLayer(Some(&host));
 
@@ -329,6 +340,7 @@ impl Surface {
             view,
             player,
             picture,
+            still,
             overlay,
             observer: RefCell::new(None),
             pointer: RefCell::new(None),
@@ -364,6 +376,40 @@ impl Surface {
             CGPoint::new(0.0, 0.0),
             CGSize::new(width, height),
         ));
+        self.still.setFrame(CGRect::new(
+            CGPoint::new(0.0, 0.0),
+            CGSize::new(width, height),
+        ));
+        CATransaction::commit();
+    }
+
+    /// Show an image file over the player's picture, or take it away.
+    ///
+    /// The player draws a clip where it is, how large, how turned and how faded, and
+    /// nothing else: no blend mode, mask, grade, title or ramp (ADR-0007). A frame the
+    /// export's own graph has drawn is the truth about all of those, and laying it
+    /// over the picture while the playhead rests is how the viewer shows it without
+    /// the player having to learn any of them.
+    fn set_still(&self, path: Option<&str>) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        let image = path.and_then(|path| {
+            NSImage::initWithContentsOfFile(
+                <NSImage as objc2::AnyThread>::alloc(),
+                &NSString::from_str(path),
+            )
+        });
+        match image {
+            Some(image) => {
+                // Safety: a layer's contents may be an NSImage, which is what this is.
+                unsafe { self.still.setContents(Some(&image)) };
+                self.still.setHidden(false);
+            }
+            None => {
+                self.still.setHidden(true);
+                unsafe { self.still.setContents(None) };
+            }
+        }
         CATransaction::commit();
     }
 
@@ -1084,6 +1130,11 @@ pub fn set_segments(ns_window: *mut c_void, segments: &[Segment], canvas: Canvas
     with_surface(ns_window, |surface, mtm| {
         surface.set_segments(segments, canvas, at_us, mtm)
     });
+}
+
+/// Lay one rendered frame over the picture, or take it away.
+pub fn set_still(ns_window: *mut c_void, path: Option<String>) {
+    with_surface(ns_window, |surface, _| surface.set_still(path.as_deref()));
 }
 
 /// Put the handles on the clip, or take them away (ADR-0006).

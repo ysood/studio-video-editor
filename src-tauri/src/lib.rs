@@ -46,6 +46,7 @@ pub fn run() {
             commands::render_start,
             commands::render_cancel,
             commands::media_make_proxy,
+            commands::viewer_exact_frame,
             commands::native_menu_active,
             commands::viewer_set_rect,
             commands::viewer_sync,

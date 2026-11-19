@@ -47,7 +47,7 @@ objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSGeometry", "NSArray"] }
 objc2-app-kit = { version = "0.3", features = [
-  "NSView", "NSWindow", "NSResponder", "NSGraphics", "NSEvent", "block2",
+  "NSView", "NSWindow", "NSResponder", "NSGraphics", "NSEvent", "NSImage", "block2",
 ] }
 objc2-quartz-core = { version = "0.3", features = ["CALayer", "objc2-core-graphics"] }
 # Only for CGColor: the overlay layers need a border and a fill, and CALayer takes one.

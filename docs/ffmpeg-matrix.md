@@ -49,14 +49,16 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Speed ramp: a clip that starts slower and ends faster than its speed, or the reverse, over the same media and the same length (`setpts` with the ramp inverted; the sound retimed a quarter second at a time with `atempo`) | Yes, one steady lean across the clip. Drawn speed curves with several points: No. The native viewer plays a ramped clip at its average speed | `clip.set_ramp` |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
-| Masks: rectangle or ellipse, feathered; or drawn point by point with straight sides; inverted (`geq` on the alpha) | Yes. Points are placed by clicking on the picture or by number, and are marked on it; sides are straight. The viewer marks the points and does not cut the picture by them: the cut is in the export and in `export.still` | `clip.set_effect` (`mask`) |
+| Masks: rectangle or ellipse, feathered; or drawn point by point with straight sides; inverted (`geq` on the alpha) | Yes. Points are placed by clicking on the picture or by number, and are marked on it; sides are straight. The viewer marks the points; the cut shows when it is paused, and in the export | `clip.set_effect` (`mask`) |
 | Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, each leg at a steady rate or eased (smooth in and out). Colour (brightness, contrast, saturation, gamma) can be keyed too, through `eq` evaluated per frame. The other effects take one number from FFmpeg and so have one value per clip. Speed that changes within a clip is its own row, below | `clip.set_keyframe`, `clip.remove_keyframes` |
 | Tone curve: shadows, midtones and highlights, for all channels and for red, green and blue separately (`curves`) | Yes, through three points a channel | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 
-Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). The native
-preview shows speed, fades and level but not picture effects; `export.still` shows any
-frame exactly as the render draws it (ADR-0007).
+Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). While playing,
+the native preview shows speed, fades and level but not picture effects. Paused, it
+shows the frame under the playhead as the render draws it, effects, blend modes, masks,
+titles and all, by rendering that one frame; `export.still` does the same for a caller
+(ADR-0007).
 
 ## Encode, output and jobs
 

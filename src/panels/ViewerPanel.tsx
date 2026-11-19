@@ -9,6 +9,7 @@ import { audioAt, sequenceEnd, videoStackAt } from "../playback/resolve";
 import { isBrowserPreview } from "../preview/mode";
 import { useEditor } from "../store";
 import { layerStyle } from "../transform";
+import { useExactFrame } from "../playback/exactFrame";
 import { useFraming } from "../viewer/useFraming";
 import { HANDLE_SIZE, type OverlayBox } from "../viewer/framing";
 import { IconButton, Panel, Timecode } from "../ui";
@@ -130,6 +131,9 @@ export function ViewerPanel() {
   // Dragging the clip itself. Works wherever the picture comes from; only the handles
   // are drawn differently (ADR-0006).
   const framing = useFraming(stageRef);
+  // While the playhead rests on a frame the player cannot show truly, the export's
+  // own drawing of it is laid over the picture.
+  useExactFrame(framing.dragging);
 
   // Clock: advance the playhead from wall time while playing.
   //

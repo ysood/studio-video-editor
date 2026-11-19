@@ -899,7 +899,7 @@ function PreviewNote({ clip, count }: { clip: Clip; count: number }) {
         <Note>
           {isBrowserPreview
             ? "The viewer approximates color and blur and leaves the other effects out. The export applies all of them."
-            : "The viewer shows this clip without its effects. The export applies them."}
+            : "While playing, the viewer shows this clip without its effects. Paused, it shows the frame as the export draws it."}
         </Note>
       )}
       {count > 1 && <Note>{count} clips selected. Changes apply to all of them.</Note>}

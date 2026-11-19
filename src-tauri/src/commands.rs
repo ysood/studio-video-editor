@@ -624,6 +624,82 @@ pub fn viewer_set_overlay(window: tauri::WebviewWindow, overlay: Option<ViewerOv
     let _ = (window, overlay);
 }
 
+/// The newest request to show a rendered frame. A render takes a moment, and by the
+/// time it is done the playhead may have moved on or started playing: only the
+/// newest request may put a frame on screen, or an old one would land on a new place.
+static EXACT_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Show one frame of a sequence in the viewer exactly as the export would draw it, or
+/// with no sequence go back to the player's own picture.
+///
+/// The player shows where a clip is and how it fades, and none of its effects. While
+/// the playhead rests on a frame that has any, this renders that one frame through the
+/// export's own graph and lays it over the picture, so a title can be placed and a
+/// mask judged by looking. Playing takes it away again. `token` rises with every
+/// request; one that is no longer the newest by the time its frame is ready is dropped.
+#[tauri::command(async)]
+pub fn viewer_exact_frame(
+    sequence_id: Option<SequenceId>,
+    frame: i64,
+    token: u64,
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> CommandResult<bool> {
+    use std::sync::atomic::Ordering;
+    EXACT_FRAME.fetch_max(token, Ordering::SeqCst);
+    let show = |path: Option<String>| {
+        #[cfg(target_os = "macos")]
+        let _ = window.with_webview(move |webview| {
+            // Asked again on the main thread: a newer request may have come in while
+            // this one waited its turn there.
+            if path.is_none() || EXACT_FRAME.load(Ordering::SeqCst) == token {
+                crate::viewer::set_still(webview.ns_window(), path);
+            }
+        });
+        #[cfg(not(target_os = "macos"))]
+        let _ = (&window, path);
+    };
+    let Some(sequence_id) = sequence_id else {
+        show(None);
+        return Ok(false);
+    };
+    // A copy, so the session is not held for as long as FFmpeg takes.
+    let project = {
+        let slot = state.session();
+        slot.as_ref()
+            .ok_or_else(no_project)?
+            .editor
+            .project()
+            .clone()
+    };
+    let sequence = project.sequence(sequence_id).ok_or_else(|| {
+        CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
+    })?;
+    let folder = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?;
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?;
+    // A name of its own for each request: the layer reads the file when it is told
+    // to, and a file being rewritten under it would be read half written.
+    let path = folder.join(format!("viewer-frame-{}.jpg", token % 4));
+    let plan = render::still_plan(&project, sequence, frame, &path)?;
+    let ffmpeg = state
+        .ffmpeg()
+        .ok_or_else(|| CommandError::new(ErrorCode::Io, "ffmpeg was not found"))?;
+    let ran = studio_agent::host::run_bounded(
+        Command::new(ffmpeg).args(&plan),
+        studio_agent::host::SHORT_JOB_LIMIT,
+    );
+    if !matches!(ran, Ok((true, _))) || EXACT_FRAME.load(Ordering::SeqCst) != token {
+        return Ok(false);
+    }
+    show(Some(path.display().to_string()));
+    Ok(true)
+}
+
 /// What the mouse did over the picture, for the web layer to interpret.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]

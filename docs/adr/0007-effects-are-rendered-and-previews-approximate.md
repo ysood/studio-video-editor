@@ -65,11 +65,23 @@ exact.
   CSS and is named as an approximation. The native preview draws the clip without them.
 - **The way to see an effect exactly is `export.still`**, which runs the render graph
   over one frame. It is the same code path as the export, so it cannot drift from it.
+- **The native viewer asks for that still by itself when it is paused.** When the
+  playhead rests for a quarter of a second on a frame whose clips have an effect, a
+  blend mode, a ramp, a keyed colour or a dissolve in progress, the app renders that
+  one frame through the render graph and lays it over the player's picture
+  (`viewer_exact_frame`, `src/playback/exactFrame.ts`). Playing, moving the playhead,
+  dragging on the picture or changing the document takes it away. So every statement
+  above about what the native preview leaves out is a statement about playback and
+  scrubbing; a frame that is rested on is the export's frame. A frame that fails to
+  render leaves the player's picture, which is what was there before.
 
 ## Consequences
 
-- The Inspector says, on a clip with picture effects, that the viewer is showing it
-  without them. Silence here would be read as the effect not working.
+- The Inspector says, on a clip with picture effects, that the viewer plays it without
+  them and shows them when paused. Silence here would be read as the effect not working.
+- The paused frame costs one FFmpeg run of a single frame, bounded by the short job
+  limit, and only on frames that need it. It is not a cache and not a compositor:
+  playback of effects still wants one, and this ADR is still where that starts.
 - A caller driving the document as an agent has a truthful way to look: a still.
 - If the native preview ever grows a custom compositor, this ADR is the thing to
   revisit, not the render.

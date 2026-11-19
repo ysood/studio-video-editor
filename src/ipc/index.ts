@@ -109,6 +109,13 @@ export const ipc = {
   /** Where to draw the handles, or null to take them away (ADR-0006). */
   viewerSetOverlay: (overlay: ViewerOverlay | null) =>
     invoke<void>("viewer_set_overlay", { overlay }),
+  /**
+   * Lay one frame over the native picture, rendered as the export would draw it, or
+   * with no sequence take it away. `token` rises with every call; a frame overtaken by
+   * a later call is never shown.
+   */
+  viewerExactFrame: (sequenceId: string | null, frame: number, token: number) =>
+    invoke<boolean>("viewer_exact_frame", { sequenceId, frame, token }),
   viewerPlay: () => invoke<void>("viewer_play"),
   viewerPause: () => invoke<void>("viewer_pause"),
   viewerSeek: (sequenceId: string, frame: number) =>

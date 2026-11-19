@@ -189,8 +189,8 @@ copies used media next to both files plus a provenance manifest.
 - No ripple edits, markers or keyframes: speed,
   fades, level and effects each hold one value for the whole clip.
 - Picture effects are defined by the render. The browser preview approximates colour and
-  blur and the native preview shows none of them (ADR-0007); `export.still` shows a frame
-  exactly.
+  blur and the native preview plays without them, then shows a paused frame exactly by
+  rendering it (ADR-0007); `export.still` shows a frame exactly.
 - A clip turned up past its recorded level is certain only in the render: AVFoundation
   documents volume up to one, and a browser element cannot exceed its file.
 - A flip is not a negative scale: scale stays positive because FFmpeg's `scale` filter
