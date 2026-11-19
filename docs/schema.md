@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **9**
+Current `SCHEMA_VERSION`: **10**
 
 ## Shape
 
@@ -112,6 +112,13 @@ tone mapped. `curves` moves the shadows, midtones and highlights separately, eac
 -1000 to 1000, as a curve through five points. `mask` shows only a rectangle or an
 ellipse of the picture, placed and sized in thousandths of the picture, with a feather
 and an invert.
+
+Version 10 added two things to those. `curves` has a `red`, a `green` and a `blue`, each
+with its own shadows, midtones and highlights, applied after the master curve: a cast
+taken out of the shadows, or the highlights warmed. And a `mask` may be a `polygon`,
+drawn point by point: `points` holds from 3 to 16 corners in order round it, in
+thousandths of the picture, and is empty for the other two shapes. A polygon is where
+its points are, with a hard edge; it does not use the centre, size or feather.
 
 ## Keyframes
 

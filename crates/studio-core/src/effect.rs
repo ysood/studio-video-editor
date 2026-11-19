@@ -84,7 +84,50 @@ pub enum SourceSpace {
 pub enum MaskShape {
     Rectangle,
     Ellipse,
+    /// A shape drawn point by point, with straight sides.
+    Polygon,
 }
+
+/// A point of a drawn mask, in thousandths of the picture: 0, 0 is its top left
+/// corner and 1000, 1000 its bottom right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Point {
+    pub x: Milli,
+    pub y: Milli,
+}
+
+/// How far one channel's dark, middle and bright parts are moved, each from -1000 to
+/// 1000 as the master curve's are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Tone {
+    pub shadows: Milli,
+    pub midtones: Milli,
+    pub highlights: Milli,
+}
+
+impl Tone {
+    fn clamped(self) -> Self {
+        Self {
+            shadows: self.shadows.clamp(-MILLI, MILLI),
+            midtones: self.midtones.clamp(-MILLI, MILLI),
+            highlights: self.highlights.clamp(-MILLI, MILLI),
+        }
+    }
+
+    pub fn is_flat(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// The fewest points that enclose anything, and as many as a mask drawn by hand needs.
+pub const MIN_MASK_POINTS: usize = 3;
+pub const MAX_MASK_POINTS: usize = 16;
 
 impl EffectKind {
     /// Whether this is done to sound rather than to a picture. A clip takes only the
@@ -163,6 +206,13 @@ pub enum Effect {
         midtones: Milli,
         /// The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.
         highlights: Milli,
+        /// The same three for the red channel alone, on top of the master curve: for
+        /// warming the highlights or taking a cast out of the shadows.
+        red: Tone,
+        /// The same three for the green channel alone.
+        green: Tone,
+        /// The same three for the blue channel alone.
+        blue: Tone,
     },
     /// A colour lookup table, as a .cube file.
     Lut {
@@ -191,8 +241,13 @@ pub enum Effect {
     /// Shows only part of the picture, so the layers under the clip show through the
     /// rest. It moves and turns with the clip.
     Mask {
-        /// The outline: `rectangle` or `ellipse`.
+        /// The outline: `rectangle`, `ellipse`, or `polygon` for one drawn point by
+        /// point.
         shape: MaskShape,
+        /// The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty
+        /// for the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and
+        /// `feather`: it is where its points are, with a hard edge.
+        points: Vec<Point>,
         /// The centre of the shape across the picture, 0 to 1000; 500 is the middle.
         x: Milli,
         /// The centre of the shape down the picture, 0 to 1000.
@@ -301,13 +356,20 @@ impl Effect {
                 shadows,
                 midtones,
                 highlights,
+                red,
+                green,
+                blue,
             } => Effect::Curves {
                 shadows: shadows.clamp(-MILLI, MILLI),
                 midtones: midtones.clamp(-MILLI, MILLI),
                 highlights: highlights.clamp(-MILLI, MILLI),
+                red: red.clamped(),
+                green: green.clamped(),
+                blue: blue.clamped(),
             },
             Effect::Mask {
                 shape,
+                points,
                 x,
                 y,
                 width,
@@ -316,6 +378,15 @@ impl Effect {
                 invert,
             } => Effect::Mask {
                 shape,
+                // Each point is brought inside the picture. How many there are is
+                // not something to adjust: too few or too many is refused.
+                points: points
+                    .into_iter()
+                    .map(|p| Point {
+                        x: p.x.clamp(0, MILLI),
+                        y: p.y.clamp(0, MILLI),
+                    })
+                    .collect(),
                 x: x.clamp(0, MILLI),
                 y: y.clamp(0, MILLI),
                 width: width.clamp(MIN_MASK_SIZE, MAX_MASK_SIZE),
@@ -371,6 +442,15 @@ impl Effect {
         match self {
             Effect::Lut { path } => lut_path_ok(path),
             Effect::Text { text, .. } => text_ok(text) && &self.clone().clamped() == self,
+            Effect::Mask { shape, points, .. } => {
+                let count_ok = match shape {
+                    MaskShape::Polygon => {
+                        (MIN_MASK_POINTS..=MAX_MASK_POINTS).contains(&points.len())
+                    }
+                    MaskShape::Rectangle | MaskShape::Ellipse => points.is_empty(),
+                };
+                count_ok && &self.clone().clamped() == self
+            }
             other => &other.clone().clamped() == other,
         }
     }
@@ -390,7 +470,17 @@ impl Effect {
                 shadows,
                 midtones,
                 highlights,
-            } => *shadows == 0 && *midtones == 0 && *highlights == 0,
+                red,
+                green,
+                blue,
+            } => {
+                *shadows == 0
+                    && *midtones == 0
+                    && *highlights == 0
+                    && red.is_flat()
+                    && green.is_flat()
+                    && blue.is_flat()
+            }
             Effect::Sharpen { amount } => *amount == 0,
             Effect::Pan { balance } => *balance == 0,
             // Nothing to read is nothing drawn, plate included.
@@ -454,10 +544,30 @@ mod tests {
             shadows: 0,
             midtones: 0,
             highlights: 0,
+            red: Tone::default(),
+            green: Tone::default(),
+            blue: Tone::default(),
         };
+        // One channel moved is a curve that does something.
+        let warm = Effect::Curves {
+            shadows: 0,
+            midtones: 0,
+            highlights: 0,
+            red: Tone {
+                shadows: 0,
+                midtones: 9000,
+                highlights: 0,
+            },
+            green: Tone::default(),
+            blue: Tone::default(),
+        };
+        assert!(!warm.is_neutral());
+        assert!(!warm.is_valid(), "out of range until it is clamped");
+        assert!(warm.clamped().is_valid());
         assert!(flat.is_neutral());
         let wild = Effect::Mask {
             shape: MaskShape::Ellipse,
+            points: Vec::new(),
             x: -5,
             y: 5000,
             width: 0,
@@ -469,6 +579,7 @@ mod tests {
             wild.clone().clamped(),
             Effect::Mask {
                 shape: MaskShape::Ellipse,
+                points: Vec::new(),
                 x: 0,
                 y: MILLI,
                 width: MIN_MASK_SIZE,
@@ -476,6 +587,32 @@ mod tests {
                 feather: MILLI,
                 invert: true,
             }
+        );
+        // A drawn mask has to enclose something, and only a drawn mask has points.
+        let drawn = |shape, count: usize| Effect::Mask {
+            shape,
+            points: (0..count)
+                .map(|i| Point {
+                    x: (i as Milli * 300) % 1000,
+                    y: (i as Milli * 170) % 1000,
+                })
+                .collect(),
+            x: 500,
+            y: 500,
+            width: 500,
+            height: 500,
+            feather: 0,
+            invert: false,
+        };
+        assert!(drawn(MaskShape::Polygon, 3).is_valid());
+        assert!(
+            !drawn(MaskShape::Polygon, 2).is_valid(),
+            "two points are a line"
+        );
+        assert!(!drawn(MaskShape::Polygon, MAX_MASK_POINTS + 1).is_valid());
+        assert!(
+            !drawn(MaskShape::Ellipse, 3).is_valid(),
+            "an ellipse has no points"
         );
         // A mask is never neutral: one covering the whole picture is still a choice
         // somebody made, and inverted it hides everything.

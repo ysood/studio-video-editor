@@ -422,6 +422,14 @@
                 "additionalProperties": false,
                 "description": "A tone curve: the dark, middle and bright parts of the picture moved\nseparately, which brightness and contrast cannot do.",
                 "properties": {
+                  "blue": {
+                    "$ref": "#/$defs/Tone",
+                    "description": "The same three for the blue channel alone."
+                  },
+                  "green": {
+                    "$ref": "#/$defs/Tone",
+                    "description": "The same three for the green channel alone."
+                  },
                   "highlights": {
                     "description": "The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.",
                     "format": "int32",
@@ -431,6 +439,10 @@
                     "description": "The middle of the range, from -1000 to 1000.",
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "red": {
+                    "$ref": "#/$defs/Tone",
+                    "description": "The same three for the red channel alone, on top of the master curve: for\nwarming the highlights or taking a cast out of the shadows."
                   },
                   "shadows": {
                     "description": "The dark quarter of the range: -1000 crushes it, 0 unchanged, 1000 lifts it.",
@@ -446,7 +458,10 @@
                   "type",
                   "shadows",
                   "midtones",
-                  "highlights"
+                  "highlights",
+                  "red",
+                  "green",
+                  "blue"
                 ],
                 "type": "object"
               },
@@ -558,9 +573,16 @@
                     "description": "Show everything but the shape instead.",
                     "type": "boolean"
                   },
+                  "points": {
+                    "description": "The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty\nfor the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and\n`feather`: it is where its points are, with a hard edge.",
+                    "items": {
+                      "$ref": "#/$defs/Point"
+                    },
+                    "type": "array"
+                  },
                   "shape": {
                     "$ref": "#/$defs/MaskShape",
-                    "description": "The outline: `rectangle` or `ellipse`."
+                    "description": "The outline: `rectangle`, `ellipse`, or `polygon` for one drawn point by\npoint."
                   },
                   "type": {
                     "const": "mask",
@@ -585,6 +607,7 @@
                 "required": [
                   "type",
                   "shape",
+                  "points",
                   "x",
                   "y",
                   "width",
@@ -686,11 +709,39 @@
           },
           "MaskShape": {
             "description": "The outline of a mask.",
-            "enum": [
-              "rectangle",
-              "ellipse"
+            "oneOf": [
+              {
+                "enum": [
+                  "rectangle",
+                  "ellipse"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "polygon",
+                "description": "A shape drawn point by point, with straight sides.",
+                "type": "string"
+              }
+            ]
+          },
+          "Point": {
+            "additionalProperties": false,
+            "description": "A point of a drawn mask, in thousandths of the picture: 0, 0 is its top left\ncorner and 1000, 1000 its bottom right.",
+            "properties": {
+              "x": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "y": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
             ],
-            "type": "string"
+            "type": "object"
           },
           "Rgb": {
             "additionalProperties": false,
@@ -751,6 +802,30 @@
                 "type": "string"
               }
             ]
+          },
+          "Tone": {
+            "additionalProperties": false,
+            "description": "How far one channel's dark, middle and bright parts are moved, each from -1000 to\n1000 as the master curve's are.",
+            "properties": {
+              "highlights": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "midtones": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "shadows": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shadows",
+              "midtones",
+              "highlights"
+            ],
+            "type": "object"
           }
         },
         "additionalProperties": false,
@@ -3604,5 +3679,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.9.0"
+  "version": "2.10.0"
 }

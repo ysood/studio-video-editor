@@ -28,9 +28,25 @@ const NEUTRAL_COLOR = { type: "color", brightness: 0, contrast: MILLI, saturatio
 /** Studio green, the usual backdrop, with a middling reach. */
 const DEFAULT_KEY = { type: "chromaKey", color: { r: 0, g: 177, b: 64 }, similarity: 150, blend: 50 } as const;
 /** A curve that changes nothing. */
-const NEUTRAL_CURVES = { type: "curves", shadows: 0, midtones: 0, highlights: 0 } as const;
+const FLAT = { shadows: 0, midtones: 0, highlights: 0 } as const;
+const NEUTRAL_CURVES: Extract<Effect, { type: "curves" }> = { type: "curves", ...FLAT, red: FLAT, green: FLAT, blue: FLAT };
+const CHANNELS: SelectOption[] = [
+  { value: "master", label: "All channels" },
+  { value: "red", label: "Red" },
+  { value: "green", label: "Green" },
+  { value: "blue", label: "Blue" },
+];
+/** A diamond in the middle of the picture: four points to start moving from. */
+const DEFAULT_POLYGON = [
+  { x: 500, y: 150 },
+  { x: 850, y: 500 },
+  { x: 500, y: 850 },
+  { x: 150, y: 500 },
+];
+/** As `MIN_MASK_POINTS` and `MAX_MASK_POINTS` in the core. */
+const POINT_LIMITS = { min: 3, max: 16 } as const;
 /** The middle half of the picture, with a hard edge. */
-const DEFAULT_MASK = { type: "mask", shape: "ellipse", x: 500, y: 500, width: 500, height: 500, feather: 0, invert: false } as const;
+const DEFAULT_MASK: Extract<Effect, { type: "mask" }> = { type: "mask", shape: "ellipse", points: [], x: 500, y: 500, width: 500, height: 500, feather: 0, invert: false };
 
 /** In the order every editor lists them: the darkening ones, the lightening ones, then the rest. */
 const BLENDS: SelectOption[] = [
@@ -48,6 +64,7 @@ const BLENDS: SelectOption[] = [
 const SHAPES: SelectOption[] = [
   { value: "ellipse", label: "Ellipse" },
   { value: "rectangle", label: "Rectangle" },
+  { value: "polygon", label: "Drawn, point by point" },
 ];
 
 /** What the footage was shot in. Rec. 709 is what the sequence is, so it is no effect at all. */
@@ -366,17 +383,24 @@ function ColorSection({ clip, ids, locked }: Selected) {
 function CurvesSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
   const curves = effectOf(clip, "curves") ?? NEUTRAL_CURVES;
-  const change = (patch: Partial<typeof curves>) => void edit(setEffect(ids, { ...curves, ...patch }));
+  // Which curve the three rows are showing. A tool setting, like which tab is open:
+  // every channel's curve is in the document whichever is on screen.
+  const [channel, setChannel] = useState<"master" | "red" | "green" | "blue">("master");
+  const shown = channel === "master" ? curves : curves[channel];
   const row = (label: string, key: "shadows" | "midtones" | "highlights") => (
     <Param
       label={label}
-      value={asPercent(curves[key])}
+      value={asPercent(shown[key])}
       min={-100}
       max={100}
       step={1}
       resetTo={0}
       disabled={locked}
-      onCommit={(v) => change({ [key]: fromPercent(v) })}
+      onCommit={(v) => {
+        const value = fromPercent(v);
+        const next = channel === "master" ? { ...curves, [key]: value } : { ...curves, [channel]: { ...curves[channel], [key]: value } };
+        void edit(setEffect(ids, next));
+      }}
     />
   );
   return (
@@ -390,6 +414,9 @@ function CurvesSection({ clip, ids, locked }: Selected) {
         />
       }
     >
+      <Field label="Channel">
+        <Select value={channel} options={CHANNELS} ariaLabel="Which channel's curve" onChange={(c) => setChannel(c as typeof channel)} />
+      </Field>
       {row("Shadows", "shadows")}
       {row("Midtones", "midtones")}
       {row("Highlights", "highlights")}
@@ -436,14 +463,67 @@ function MaskSection({ clip, ids, locked }: Selected) {
               options={SHAPES}
               disabled={locked}
               ariaLabel="Mask shape"
-              onChange={(shape) => change({ shape: shape as MaskShape })}
+              // A drawn mask is its points and the others have none, so changing
+              // between them gives or takes the points with the shape.
+              onChange={(shape) =>
+                change({ shape: shape as MaskShape, points: shape === "polygon" ? DEFAULT_POLYGON : [], feather: shape === "polygon" ? 0 : mask.feather })
+              }
             />
           </Field>
-          {row("Across %", "x", 100, 50)}
-          {row("Down %", "y", 100, 50)}
-          {row("Width %", "width", 200, 50)}
-          {row("Height %", "height", 200, 50)}
-          {row("Feather %", "feather", 100, 0)}
+          {mask.shape === "polygon" ? (
+            <>
+              {mask.points.map((point, index) => (
+                <Field key={index} label={`Point ${index + 1} %`}>
+                  <div className="clip-point">
+                    {(["x", "y"] as const).map((axis) => (
+                      <NumberInput
+                        key={axis}
+                        value={asTenths(point[axis])}
+                        precision={1}
+                        min={0}
+                        max={100}
+                        step={0.5}
+                        disabled={locked}
+                        ariaLabel={`Point ${index + 1}, ${axis === "x" ? "across" : "down"}`}
+                        onCommit={(v) =>
+                          change({ points: mask.points.map((p, i) => (i === index ? { ...p, [axis]: fromTenths(v) } : p)) })
+                        }
+                      />
+                    ))}
+                    <IconButton
+                      size="small"
+                      icon="close"
+                      label={`Remove point ${index + 1}`}
+                      disabled={locked || mask.points.length <= POINT_LIMITS.min}
+                      onClick={() => change({ points: mask.points.filter((_, i) => i !== index) })}
+                    />
+                  </div>
+                </Field>
+              ))}
+              <Field label="Points">
+                <Button
+                  size="small"
+                  disabled={locked || mask.points.length >= POINT_LIMITS.max}
+                  // Half way along the side that closes the shape, so the new point
+                  // changes nothing until it is moved.
+                  onClick={() => {
+                    const [first, last] = [mask.points[0]!, mask.points[mask.points.length - 1]!];
+                    change({ points: [...mask.points, { x: Math.round((first.x + last.x) / 2), y: Math.round((first.y + last.y) / 2) }] });
+                  }}
+                >
+                  Add a point
+                </Button>
+              </Field>
+            </>
+          ) : (
+            <>
+              {row("Across %", "x", 100, 50)}
+              {row("Down %", "y", 100, 50)}
+              {row("Width %", "width", 200, 50)}
+              {row("Height %", "height", 200, 50)}
+              {row("Feather %", "feather", 100, 0)}
+            </>
+          )}
           <Field label="Invert">
             <Switch checked={mask.invert} disabled={locked} ariaLabel="Invert the mask" onChange={(invert) => change({ invert })} />
           </Field>

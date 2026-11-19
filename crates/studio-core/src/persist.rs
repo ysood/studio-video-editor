@@ -111,6 +111,33 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             }
         }
+        if version == 9 {
+            // v10 gave a tone curve a curve for each channel and a mask a list of
+            // points. A curve from before had none of the first, and a mask none of
+            // the second.
+            let flat = || serde_json::json!({ "shadows": 0, "midtones": 0, "highlights": 0 });
+            for_each_clip(value, |clip| {
+                let effects = clip.get_mut("effects").and_then(Value::as_array_mut);
+                for effect in effects.into_iter().flatten() {
+                    let Some(effect) = effect.as_object_mut() else {
+                        continue;
+                    };
+                    match effect.get("type").and_then(Value::as_str) {
+                        Some("curves") => {
+                            for channel in ["red", "green", "blue"] {
+                                effect.entry(channel).or_insert_with(flat);
+                            }
+                        }
+                        Some("mask") => {
+                            effect
+                                .entry("points")
+                                .or_insert_with(|| Value::Array(Vec::new()));
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

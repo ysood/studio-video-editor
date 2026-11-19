@@ -1816,6 +1816,9 @@ fn a_tone_curve_moves_the_part_of_the_range_it_is_told_to() {
         shadows,
         midtones,
         highlights,
+        red: Tone::default(),
+        green: Tone::default(),
+        blue: Tone::default(),
     };
     s.effect(clip, curve(0, 1000, 0));
     let lifted = luma_at(&s.render_h264(dir.path(), "lifted.mp4"), 0.5);
@@ -1882,6 +1885,7 @@ fn a_source_in_another_colour_space_is_converted_and_still_renders() {
 fn masked(shape: MaskShape, feather: Milli, invert: bool) -> Effect {
     Effect::Mask {
         shape,
+        points: Vec::new(),
         x: 500,
         y: 500,
         width: 500,
@@ -2494,4 +2498,76 @@ fn a_proxy_is_smaller_and_lasts_exactly_as_long_as_what_it_stands_for() {
         stream_of(&probe_json(&out), "video")["height"].as_u64(),
         Some(360)
     );
+}
+
+// ---- per-channel curves and drawn masks ----
+
+#[test]
+fn a_channel_curve_moves_that_channel_and_leaves_the_others() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let grey = colour(dir.path(), "grey.mp4", "0x808080", 1);
+    let mut s = scene();
+    let media = s.import(&grey);
+    let clip = s.picture(media, s.v1, 0, 12);
+    let [r0, g0, b0] = rgb_at(&s.render_h264(dir.path(), "plain.mp4"), 0.2, 160, 90);
+    s.effect(
+        clip,
+        Effect::Curves {
+            shadows: 0,
+            midtones: 0,
+            highlights: 0,
+            red: Tone {
+                shadows: 0,
+                midtones: 1000,
+                highlights: 0,
+            },
+            green: Tone::default(),
+            blue: Tone {
+                shadows: 0,
+                midtones: -1000,
+                highlights: 0,
+            },
+        },
+    );
+    let [r, g, b] = rgb_at(&s.render_h264(dir.path(), "warm.mp4"), 0.2, 160, 90);
+    assert!(r > r0 + 25, "red lifted: {r0} then {r}");
+    assert!(b + 25 < b0, "blue lowered: {b0} then {b}");
+    assert!(g.abs_diff(g0) < 14, "green left alone: {g0} then {g}");
+}
+
+#[test]
+fn a_drawn_mask_keeps_what_is_inside_its_points() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, top) = green_over_red(dir.path());
+    // A triangle: the top middle of the picture and its two bottom corners.
+    let triangle = |invert| Effect::Mask {
+        shape: MaskShape::Polygon,
+        points: vec![
+            Point { x: 500, y: 0 },
+            Point { x: 1000, y: 1000 },
+            Point { x: 0, y: 1000 },
+        ],
+        x: 500,
+        y: 500,
+        width: 500,
+        height: 500,
+        feather: 0,
+        invert,
+    };
+    s.effect(top, triangle(false));
+    let out = s.render_h264(dir.path(), "triangle.mp4");
+    assert!(
+        is_green(rgb_at(&out, 0.5, 160, 150)),
+        "inside, near the base"
+    );
+    assert!(is_green(rgb_at(&out, 0.5, 160, 40)), "inside, near the top");
+    assert!(is_red(rgb_at(&out, 0.5, 20, 20)), "outside, top left");
+    assert!(is_red(rgb_at(&out, 0.5, 300, 20)), "outside, top right");
+
+    s.effect(top, triangle(true));
+    let out = s.render_h264(dir.path(), "inverted.mp4");
+    assert!(is_red(rgb_at(&out, 0.5, 160, 150)));
+    assert!(is_green(rgb_at(&out, 0.5, 20, 20)));
 }

@@ -18,7 +18,7 @@
 //! byte for byte as it used to, and the cost of a feature is paid only where it is
 //! used.
 
-use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace};
+use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace, Tone};
 use crate::model::{
     source_frames, units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind,
     Transform, MILLI,
@@ -822,7 +822,17 @@ fn video_chain(
                 shadows,
                 midtones,
                 highlights,
-            } => chain.push(tone_curve(*shadows, *midtones, *highlights)),
+                red,
+                green,
+                blue,
+            } => chain.push(tone_curve(
+                Tone {
+                    shadows: *shadows,
+                    midtones: *midtones,
+                    highlights: *highlights,
+                },
+                [*red, *green, *blue],
+            )),
             Effect::Deinterlace
             | Effect::ColorSpace { .. }
             | Effect::Denoise { .. }
@@ -951,15 +961,27 @@ const CURVE_REACH: f64 = 0.2;
 
 /// A master curve through five points: black and white where they were, and the
 /// quarter, half and three quarter points moved by the three controls.
-fn tone_curve(shadows: Milli, midtones: Milli, highlights: Milli) -> String {
+///
+/// The same curve again for each channel that has one of its own, which FFmpeg applies
+/// after the master. A channel left flat is left out, so a curve with no channel moved
+/// is the filter it always was.
+fn tone_curve(master: Tone, channels: [Tone; 3]) -> String {
     let moved = |at: f64, by: Milli| (at + units(by) * CURVE_REACH).clamp(0.0, 1.0);
-    let points = format!(
-        "0/0 0.25/{:.4} 0.5/{:.4} 0.75/{:.4} 1/1",
-        moved(0.25, shadows),
-        moved(0.5, midtones),
-        moved(0.75, highlights)
-    );
-    format!("curves=all={}", filter_value(&points))
+    let points = |tone: Tone| {
+        filter_value(&format!(
+            "0/0 0.25/{:.4} 0.5/{:.4} 0.75/{:.4} 1/1",
+            moved(0.25, tone.shadows),
+            moved(0.5, tone.midtones),
+            moved(0.75, tone.highlights)
+        ))
+    };
+    let mut options = vec![format!("all={}", points(master))];
+    for (name, tone) in ["r", "g", "b"].into_iter().zip(channels) {
+        if !tone.is_flat() {
+            options.push(format!("{name}={}", points(tone)));
+        }
+    }
+    format!("curves={}", options.join(":"))
 }
 
 /// The `geq` that multiplies a picture's alpha by a mask.
@@ -971,6 +993,7 @@ fn tone_curve(shadows: Milli, midtones: Milli, highlights: Milli) -> String {
 fn mask(effect: &Effect) -> String {
     let Effect::Mask {
         shape,
+        points,
         x,
         y,
         width,
@@ -981,11 +1004,15 @@ fn mask(effect: &Effect) -> String {
     else {
         unreachable!("asked to cut a mask from an effect that is not one");
     };
+    if *shape == MaskShape::Polygon {
+        return polygon_mask(points, *invert);
+    }
     let across = format!("abs(X-W*{:.4})/(W*{:.4})", units(*x), units(*width) / 2.0);
     let down = format!("abs(Y-H*{:.4})/(H*{:.4})", units(*y), units(*height) / 2.0);
     let d = match shape {
         MaskShape::Rectangle => format!("max({across},{down})"),
         MaskShape::Ellipse => format!("hypot({across},{down})"),
+        MaskShape::Polygon => unreachable!("a polygon is cut from its points, above"),
     };
     let inside = if *feather == 0 {
         format!("lte({d},1)")
@@ -999,6 +1026,44 @@ fn mask(effect: &Effect) -> String {
     };
     // Every plane has to be named or `geq` makes it up from the others, so the
     // picture's own planes are passed through as they are.
+    format!(
+        "geq=lum={p}:cb={p}:cr={p}:a={a}",
+        p = filter_value("p(X,Y)"),
+        a = filter_value(&format!("alpha(X,Y)*{shown}"))
+    )
+}
+
+/// The `geq` that keeps what is inside a polygon.
+///
+/// The even-odd rule: a pixel is inside when a line from it out to the left crosses the
+/// outline an odd number of times. Each side contributes one when the pixel's row lies
+/// between its two ends and the pixel is to the left of it there. A side that runs
+/// along a row never counts, and is left out: its slope would be a division by nothing.
+fn polygon_mask(points: &[crate::effect::Point], invert: bool) -> String {
+    let mut crossings: Vec<String> = Vec::new();
+    for (index, a) in points.iter().enumerate() {
+        let b = points[(index + 1) % points.len()];
+        if a.y == b.y {
+            continue;
+        }
+        let (ax, ay, bx, by) = (units(a.x), units(a.y), units(b.x), units(b.y));
+        crossings.push(format!(
+            "abs(gt(H*{ay:.4},Y)-gt(H*{by:.4},Y))*lt(X,W*{ax:.4}+(Y-H*{ay:.4})*W*{:.4}/(H*{:.4}))",
+            bx - ax,
+            by - ay
+        ));
+    }
+    let inside = if crossings.is_empty() {
+        // Every point on one row: a line, which encloses nothing.
+        "0".to_string()
+    } else {
+        format!("mod({},2)", crossings.join("+"))
+    };
+    let shown = if invert {
+        format!("(1-{inside})")
+    } else {
+        inside
+    };
     format!(
         "geq=lum={p}:cb={p}:cr={p}:a={a}",
         p = filter_value("p(X,Y)"),

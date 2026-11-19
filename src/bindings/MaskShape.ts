@@ -3,4 +3,4 @@
 /**
  * The outline of a mask.
  */
-export type MaskShape = "rectangle" | "ellipse";
+export type MaskShape = "rectangle" | "ellipse" | "polygon";

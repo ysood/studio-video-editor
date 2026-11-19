@@ -39,3 +39,12 @@
 .clip-swatch:disabled {
   opacity: var(--opacity-disabled);
 }
+
+/* A point of a drawn mask: across, down, and the button that takes it away, ending
+   where a parameter row's reset ends. */
+.clip-point {
+  display: grid;
+  grid-template-columns: 1fr 1fr var(--size-control-small);
+  align-items: center;
+  gap: var(--space-2);
+}

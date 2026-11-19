@@ -48,9 +48,9 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour and a plate behind; one font | `clip.set_effect` (`text`) |
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
-| Masks: rectangle or ellipse, feathered, inverted (`geq` on the alpha) | Yes. Drawn bezier masks: No | `clip.set_effect` (`mask`) |
+| Masks: rectangle or ellipse, feathered; or drawn point by point with straight sides; inverted (`geq` on the alpha) | Yes. Points are placed by number in the panel, not by clicking on the picture, and sides are straight | `clip.set_effect` (`mask`) |
 | Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, each leg at a steady rate or eased (smooth in and out). Drawn speed curves: No. Keyframed effect numbers: No, one value per clip | `clip.set_keyframe`, `clip.remove_keyframes` |
-| Tone curve: shadows, midtones, highlights (`curves`) | Yes. Per-channel and freely drawn curves: No | `clip.set_effect` (`curves`) |
+| Tone curve: shadows, midtones and highlights, for all channels and for red, green and blue separately (`curves`) | Yes, through three points a channel | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 
 Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). The native
