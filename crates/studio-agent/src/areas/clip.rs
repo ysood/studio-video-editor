@@ -84,6 +84,17 @@ pub(crate) const SPECS: &[Spec] = &[
         names: &[("clipIds", Names::Clips)],
     },
     Spec {
+        variant: "SetClipsBlend",
+        name: "clip.set_blend",
+        area: Area::Clip,
+        title: "Blend a clip with the layers under it",
+        annotations: Annotations::SETS,
+        // Off by default: it is a finishing choice, and every tool offered costs a
+        // caller on every turn.
+        default: false,
+        names: &[("clipIds", Names::Clips)],
+    },
+    Spec {
         variant: "SetClipsEffect",
         name: "clip.set_effect",
         area: Area::Clip,

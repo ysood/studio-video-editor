@@ -14,14 +14,17 @@
           "EffectKind": {
             "description": "Which effect, without its numbers. Also the order effects are applied in.",
             "enum": [
+              "colorSpace",
               "deinterlace",
               "denoise",
               "stabilize",
               "color",
+              "curves",
               "lut",
               "blur",
               "sharpen",
               "chromaKey",
+              "mask",
               "text",
               "pan",
               "loudness"
@@ -114,6 +117,104 @@
         "openWorld": false,
         "readOnly": false
       },
+      "default": false,
+      "description": "Chooses how the picture of clips is combined with the layers under them:\ncovering them, which is `normal`, or darkening, lightening or adding to them.\nThe clips have to be on video tracks, and the track under them is what they\nare combined with. Opacity still applies, to the combined result.",
+      "inputSchema": {
+        "$defs": {
+          "BlendMode": {
+            "description": "How a clip's picture is combined with what is under it.\n\nEach mode but `normal` works on the colours of the two pictures, channel by\nchannel, where the clip covers the layers below, and the clip's opacity then says\nhow much of the result is used. They are the modes every editor has, with the\nnames and the arithmetic every editor gives them.",
+            "oneOf": [
+              {
+                "const": "normal",
+                "description": "The clip covers what is under it.",
+                "type": "string"
+              },
+              {
+                "const": "multiply",
+                "description": "Darkens: white in the clip changes nothing, black gives black.",
+                "type": "string"
+              },
+              {
+                "const": "screen",
+                "description": "Lightens: black in the clip changes nothing, white gives white.",
+                "type": "string"
+              },
+              {
+                "const": "overlay",
+                "description": "Multiplies where the layers under are dark and screens where they are light,\nfor more contrast.",
+                "type": "string"
+              },
+              {
+                "const": "softLight",
+                "description": "A gentler overlay.",
+                "type": "string"
+              },
+              {
+                "const": "add",
+                "description": "Adds the two, as light does. For flares, fire and glows shot on black.",
+                "type": "string"
+              },
+              {
+                "const": "darken",
+                "description": "Keeps whichever of the two is darker.",
+                "type": "string"
+              },
+              {
+                "const": "lighten",
+                "description": "Keeps whichever of the two is lighter.",
+                "type": "string"
+              },
+              {
+                "const": "difference",
+                "description": "How far apart the two are. Identical pictures give black, which is how two\nversions of a shot are checked against each other.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "Chooses how the picture of clips is combined with the layers under them:\ncovering them, which is `normal`, or darkening, lightening or adding to them.\nThe clips have to be on video tracks, and the track under them is what they\nare combined with. Opacity still applies, to the combined result.",
+        "properties": {
+          "clipIds": {
+            "description": "The clips to change. They have to be on video tracks. Clips, each named as a selector.",
+            "items": {
+              "description": "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
+              "type": [
+                "string"
+              ]
+            },
+            "type": "array"
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/$defs/BlendMode",
+            "description": "`normal`, `multiply`, `screen`, `overlay`, `softLight`, `add`, `darken`,\n`lighten` or `difference`."
+          }
+        },
+        "required": [
+          "clipIds",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_blend",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Blend a clip with the layers under it"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
       "default": true,
       "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
       "inputSchema": {
@@ -168,6 +269,25 @@
           "Effect": {
             "description": "One effect and its settings.\n\nEvery number is a whole count of thousandths, never a fraction: 1000 is a factor of\none, one pixel, or one unit of whatever the field measures.",
             "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Converts a source recorded in another colour space to the Rec. 709 the\nsequence is in. Without it such a source looks washed out or oddly tinted.",
+                "properties": {
+                  "from": {
+                    "$ref": "#/$defs/SourceSpace",
+                    "description": "What the source was recorded in."
+                  },
+                  "type": {
+                    "const": "colorSpace",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "from"
+                ],
+                "type": "object"
+              },
               {
                 "additionalProperties": false,
                 "description": "Turns interlaced footage into whole frames.",
@@ -251,6 +371,38 @@
                   "contrast",
                   "saturation",
                   "gamma"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A tone curve: the dark, middle and bright parts of the picture moved\nseparately, which brightness and contrast cannot do.",
+                "properties": {
+                  "highlights": {
+                    "description": "The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "midtones": {
+                    "description": "The middle of the range, from -1000 to 1000.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "shadows": {
+                    "description": "The dark quarter of the range: -1000 crushes it, 0 unchanged, 1000 lifts it.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "curves",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "shadows",
+                  "midtones",
+                  "highlights"
                 ],
                 "type": "object"
               },
@@ -346,6 +498,60 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Shows only part of the picture, so the layers under the clip show through the\nrest. It moves and turns with the clip.",
+                "properties": {
+                  "feather": {
+                    "description": "How much of the shape, from its edge inwards, fades out: 0 is a hard edge,\n1000 fades all the way from the centre.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "height": {
+                    "description": "The height of the shape in thousandths of the picture's height, 10 to 2000.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "invert": {
+                    "description": "Show everything but the shape instead.",
+                    "type": "boolean"
+                  },
+                  "shape": {
+                    "$ref": "#/$defs/MaskShape",
+                    "description": "The outline: `rectangle` or `ellipse`."
+                  },
+                  "type": {
+                    "const": "mask",
+                    "type": "string"
+                  },
+                  "width": {
+                    "description": "The width of the shape in thousandths of the picture's width, 10 to 2000.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "x": {
+                    "description": "The centre of the shape across the picture, 0 to 1000; 500 is the middle.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "y": {
+                    "description": "The centre of the shape down the picture, 0 to 1000.",
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "shape",
+                  "x",
+                  "y",
+                  "width",
+                  "height",
+                  "feather",
+                  "invert"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Lettering drawn on the clip's picture: a title, a caption, a lower third. It is\npart of the picture from then on, so it moves, turns and fades with the clip.",
                 "properties": {
                   "color": {
@@ -434,6 +640,14 @@
               }
             ]
           },
+          "MaskShape": {
+            "description": "The outline of a mask.",
+            "enum": [
+              "rectangle",
+              "ellipse"
+            ],
+            "type": "string"
+          },
           "Rgb": {
             "additionalProperties": false,
             "description": "A colour, as a keyer needs one.",
@@ -463,6 +677,36 @@
               "b"
             ],
             "type": "object"
+          },
+          "SourceSpace": {
+            "description": "The colour space a source was recorded in, when it is not the Rec. 709 a sequence\nis in.",
+            "oneOf": [
+              {
+                "const": "rec601Ntsc",
+                "description": "Standard definition video from NTSC countries.",
+                "type": "string"
+              },
+              {
+                "const": "rec601Pal",
+                "description": "Standard definition video from PAL countries.",
+                "type": "string"
+              },
+              {
+                "const": "rec2020",
+                "description": "Wide gamut video that is not high dynamic range.",
+                "type": "string"
+              },
+              {
+                "const": "rec2020Hlg",
+                "description": "High dynamic range in HLG, as a phone records it. Tone mapped down.",
+                "type": "string"
+              },
+              {
+                "const": "rec2020Pq",
+                "description": "High dynamic range in PQ (HDR10). Tone mapped down.",
+                "type": "string"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -3034,5 +3278,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.5.0"
+  "version": "2.6.0"
 }

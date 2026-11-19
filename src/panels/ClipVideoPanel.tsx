@@ -6,12 +6,15 @@ import type { EffectKind } from "../bindings/EffectKind";
 import type { Rgb } from "../bindings/Rgb";
 import type { Track } from "../bindings/Track";
 import { effectOf } from "../clip";
-import { removeEffect, setEffect, setTransform, type TransformPatch } from "../edits";
+import type { BlendMode } from "../bindings/BlendMode";
+import type { MaskShape } from "../bindings/MaskShape";
+import type { SourceSpace } from "../bindings/SourceSpace";
+import { removeEffect, setBlend, setEffect, setTransform, type TransformPatch } from "../edits";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
 import { IDENTITY, MILLI, isIdentity, milli, units } from "../transform";
-import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Switch, TextArea, Value } from "../ui";
+import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Select, Switch, TextArea, Value, type SelectOption } from "../ui";
 import { FadeSection, SectionReset, SpeedSection, type Selected } from "./ClipSections";
 import "./clip-video.css";
 
@@ -23,6 +26,39 @@ const fromPercent = (value: number) => milli(value / 100);
 const NEUTRAL_COLOR = { type: "color", brightness: 0, contrast: MILLI, saturation: MILLI, gamma: MILLI } as const;
 /** Studio green, the usual backdrop, with a middling reach. */
 const DEFAULT_KEY = { type: "chromaKey", color: { r: 0, g: 177, b: 64 }, similarity: 150, blend: 50 } as const;
+/** A curve that changes nothing. */
+const NEUTRAL_CURVES = { type: "curves", shadows: 0, midtones: 0, highlights: 0 } as const;
+/** The middle half of the picture, with a hard edge. */
+const DEFAULT_MASK = { type: "mask", shape: "ellipse", x: 500, y: 500, width: 500, height: 500, feather: 0, invert: false } as const;
+
+/** In the order every editor lists them: the darkening ones, the lightening ones, then the rest. */
+const BLENDS: SelectOption[] = [
+  { value: "normal", label: "Normal" },
+  { value: "darken", label: "Darken" },
+  { value: "multiply", label: "Multiply" },
+  { value: "lighten", label: "Lighten" },
+  { value: "screen", label: "Screen" },
+  { value: "add", label: "Add" },
+  { value: "overlay", label: "Overlay" },
+  { value: "softLight", label: "Soft light" },
+  { value: "difference", label: "Difference" },
+];
+
+const SHAPES: SelectOption[] = [
+  { value: "ellipse", label: "Ellipse" },
+  { value: "rectangle", label: "Rectangle" },
+];
+
+/** What the footage was shot in. Rec. 709 is what the sequence is, so it is no effect at all. */
+const SPACES: SelectOption[] = [
+  { value: "rec709", label: "Rec. 709 (no conversion)" },
+  { value: "rec2020Hlg", label: "HDR, HLG (phones)" },
+  { value: "rec2020Pq", label: "HDR, PQ (HDR10)" },
+  { value: "rec2020", label: "Rec. 2020" },
+  { value: "rec601Ntsc", label: "Rec. 601 NTSC" },
+  { value: "rec601Pal", label: "Rec. 601 PAL" },
+];
+
 /** White, centred, a comfortable title size, with no plate behind it. */
 const DEFAULT_TEXT = { type: "text", text: "Title", size: 80, color: { r: 255, g: 255, b: 255 }, x: 500, y: 500, plate: 0 } as const;
 
@@ -71,8 +107,10 @@ export function ClipVideoBody() {
       />
       <SpeedSection {...chosen} />
       <ColorSection {...chosen} />
+      <CurvesSection {...chosen} />
       <DetailSection {...chosen} />
       <KeySection {...chosen} />
+      <MaskSection {...chosen} />
       <TextSection {...chosen} />
       <LutSection {...chosen} />
       <CorrectionSection {...chosen} />
@@ -208,6 +246,15 @@ function CompositeSection({ clip, ids, locked }: Selected) {
         disabled={locked}
         onCommit={(percent) => void edit(setTransform(ids, { opacity: fromPercent(percent) }))}
       />
+      <Field label="Blend">
+        <Select
+          value={clip.blend}
+          options={BLENDS}
+          disabled={locked}
+          ariaLabel="Blend mode"
+          onChange={(mode) => void edit(setBlend(ids, mode as BlendMode))}
+        />
+      </Field>
     </Section>
   );
 }
@@ -272,6 +319,96 @@ function ColorSection({ clip, ids, locked }: Selected) {
         disabled={locked}
         onCommit={(v) => change({ gamma: milli(v) })}
       />
+    </Section>
+  );
+}
+
+function CurvesSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const curves = effectOf(clip, "curves") ?? NEUTRAL_CURVES;
+  const change = (patch: Partial<typeof curves>) => void edit(setEffect(ids, { ...curves, ...patch }));
+  const row = (label: string, key: "shadows" | "midtones" | "highlights") => (
+    <Param
+      label={label}
+      value={asPercent(curves[key])}
+      min={-100}
+      max={100}
+      step={1}
+      resetTo={0}
+      disabled={locked}
+      onCommit={(v) => change({ [key]: fromPercent(v) })}
+    />
+  );
+  return (
+    <Section
+      title="Tone curve"
+      action={
+        <SectionReset
+          label="Reset tone curve"
+          show={!locked && effectOf(clip, "curves") !== undefined}
+          onClick={() => void edit(removeEffect(ids, "curves"))}
+        />
+      }
+    >
+      {row("Shadows", "shadows")}
+      {row("Midtones", "midtones")}
+      {row("Highlights", "highlights")}
+    </Section>
+  );
+}
+
+function MaskSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const mask = effectOf(clip, "mask");
+  const change = (patch: Partial<Extract<Effect, { type: "mask" }>>) =>
+    mask && void edit(setEffect(ids, { ...mask, ...patch }));
+  const row = (label: string, key: "x" | "y" | "width" | "height" | "feather", max: number, resetTo: number) =>
+    mask && (
+      <Param
+        label={label}
+        value={asTenths(mask[key])}
+        min={key === "width" || key === "height" ? 1 : 0}
+        max={max}
+        sliderMax={100}
+        step={1}
+        resetTo={resetTo}
+        disabled={locked}
+        onCommit={(v) => change({ [key]: fromTenths(v) })}
+      />
+    );
+  return (
+    <Section
+      title="Mask"
+      lead={
+        <Switch
+          checked={mask !== undefined}
+          disabled={locked}
+          ariaLabel="Show only part of the picture"
+          onChange={(on) => void edit(on ? setEffect(ids, DEFAULT_MASK) : removeEffect(ids, "mask"))}
+        />
+      }
+    >
+      {mask && (
+        <>
+          <Field label="Shape">
+            <Select
+              value={mask.shape}
+              options={SHAPES}
+              disabled={locked}
+              ariaLabel="Mask shape"
+              onChange={(shape) => change({ shape: shape as MaskShape })}
+            />
+          </Field>
+          {row("Across %", "x", 100, 50)}
+          {row("Down %", "y", 100, 50)}
+          {row("Width %", "width", 200, 50)}
+          {row("Height %", "height", 200, 50)}
+          {row("Feather %", "feather", 100, 0)}
+          <Field label="Invert">
+            <Switch checked={mask.invert} disabled={locked} ariaLabel="Invert the mask" onChange={(invert) => change({ invert })} />
+          </Field>
+        </>
+      )}
     </Section>
   );
 }
@@ -533,6 +670,21 @@ function CorrectionSection({ clip, ids, locked }: Selected) {
     void edit(on ? setEffect(ids, { type: kind }) : removeEffect(ids, kind));
   return (
     <Section title="Corrections">
+      <Field label="Source color">
+        <Select
+          value={effectOf(clip, "colorSpace")?.from ?? "rec709"}
+          options={SPACES}
+          disabled={locked}
+          ariaLabel="The color space the footage was shot in"
+          onChange={(from) =>
+            void edit(
+              from === "rec709"
+                ? removeEffect(ids, "colorSpace")
+                : setEffect(ids, { type: "colorSpace", from: from as SourceSpace }),
+            )
+          }
+        />
+      </Field>
       <Field label="Deinterlace">
         <Switch
           checked={effectOf(clip, "deinterlace") !== undefined}

@@ -79,7 +79,7 @@ pub enum Change {
     Renamed,
     /// Turned on or off.
     Toggled,
-    /// Moved, scaled, turned or made more or less opaque.
+    /// Moved, scaled, turned, made more or less opaque, or blended differently.
     Transformed,
     /// Plays faster or slower.
     Retimed,
@@ -227,7 +227,7 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         if old.enabled != clip.enabled {
             changes.push(Change::Toggled);
         }
-        if old.transform != clip.transform {
+        if old.transform != clip.transform || old.blend != clip.blend {
             changes.push(Change::Transformed);
         }
         if old.speed != clip.speed {

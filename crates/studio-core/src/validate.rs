@@ -3,8 +3,8 @@
 
 use crate::ids::{ClipId, LinkId, MediaId};
 use crate::model::{
-    Clip, ClipSource, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MAX_GAIN,
-    MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED, SCHEMA_VERSION,
+    BlendMode, Clip, ClipSource, MediaKind, Milli, Project, Sequence, TrackKind, Transform,
+    MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED, SCHEMA_VERSION,
 };
 use crate::time::Frame;
 use serde::Serialize;
@@ -171,7 +171,9 @@ impl Project {
                 // no backend would ever apply.
                 let transform_ok = match track.kind {
                     TrackKind::Video => in_range(clip.transform),
-                    TrackKind::Audio => clip.transform.is_identity(),
+                    TrackKind::Audio => {
+                        clip.transform.is_identity() && clip.blend == BlendMode::Normal
+                    }
                 };
                 if !transform_ok {
                     return Err(ValidationError::InvalidTransform { clip: clip.id });

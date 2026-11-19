@@ -47,9 +47,11 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
 | Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour and a plate behind; one font | `clip.set_effect` (`text`) |
 | Subtitle files burned in or muxed (`subtitles`, `mov_text`) | No | |
-| Blend modes (`blend`), masks | No | |
+| Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |
+| Masks: rectangle or ellipse, feathered, inverted (`geq` on the alpha) | Yes. Drawn bezier masks: No | `clip.set_effect` (`mask`) |
 | Keyframed parameters | No: one value per clip | |
-| Curves, colour-space conversion | No | |
+| Tone curve: shadows, midtones, highlights (`curves`) | Yes. Per-channel and freely drawn curves: No | `clip.set_effect` (`curves`) |
+| Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 
 Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). The native
 preview shows speed, fades and level but not picture effects; `export.still` shows any

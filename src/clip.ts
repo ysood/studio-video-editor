@@ -7,6 +7,7 @@
 // asking it on every pointer move. Each function here names the one it mirrors, and the
 // tests hold the two to the same numbers.
 
+import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
@@ -14,13 +15,14 @@ import { MILLI, units } from "./transform";
 
 /** A clip as it is first placed: its own speed and level, no fades, no effects. */
 export const PLAIN = {
+  blend: "normal",
   speed: MILLI,
   fadeIn: 0,
   dissolveIn: false,
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
-} satisfies Pick<Clip, "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
+} satisfies Pick<Clip, "blend" | "speed" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;
@@ -93,4 +95,14 @@ export function isPlain(clip: Clip): boolean {
   return (
     clip.speed === MILLI && clip.fadeIn === 0 && clip.fadeOut === 0 && clip.gain === 0 && clip.effects.length === 0
   );
+}
+
+/**
+ * A blend mode as the browser preview's CSS. The names differ in two places and the
+ * arithmetic is the same, so unlike a filter this one is not an approximation.
+ */
+export function previewBlend(mode: BlendMode): string {
+  if (mode === "add") return "plus-lighter";
+  if (mode === "softLight") return "soft-light";
+  return mode;
 }

@@ -2207,3 +2207,36 @@ fn a_copy_keeps_the_streams_as_they_are_and_the_sources_container() {
     );
     assert_eq!(host.ffmpeg_calls.borrow().len(), 1);
 }
+
+// --------------------------------------------------------------------------- blend
+
+#[test]
+fn a_blend_mode_is_set_on_a_picture_reads_back_and_is_refused_on_sound() {
+    let mut session = session();
+    let out = ok(
+        &mut session,
+        "clip.set_blend",
+        json!({ "clipIds": ["V1#1"], "mode": "multiply" }),
+    );
+    assert_eq!(changes_of(&out, "V1#1"), ["transformed"]);
+    assert_eq!(
+        clip_of(&session, 0, 0).blend,
+        studio_core::model::BlendMode::Multiply
+    );
+    let brief = clip_in(&timeline(&mut session, "concise"), "V1#1");
+    assert_eq!(brief["blend"], json!("multiply"));
+    // An ordinary clip does not say that it is ordinary.
+    let other = clip_in(&timeline(&mut session, "concise"), "V1#2");
+    assert!(other.get("blend").is_none());
+
+    refused(
+        &mut session,
+        "clip.set_blend",
+        json!({ "clipIds": ["A1#1"], "mode": "screen" }),
+    );
+    refused(
+        &mut session,
+        "clip.set_blend",
+        json!({ "clipIds": ["V1#1"], "mode": "dissolve" }),
+    );
+}

@@ -38,6 +38,9 @@ exact.
   clip on underneath. The native preview shows it as a fade in: a composition track
   cannot hold two clips at once, and giving every dissolve a lane of its own is a
   change to how the preview is built rather than an addition to it.
+- **A blend mode is in the render and the browser preview**, where CSS has the same
+  modes with the same arithmetic. The native preview draws the clip as `normal`.
+- **Masks, curves and colour-space conversion are in the render only.**
 - **Text is in the render only.** Neither preview draws it. A web font laid over the
   picture would be near FFmpeg's FreeType rendering of a different font file without
   matching it in width, and a title that wraps differently in the viewer than in the

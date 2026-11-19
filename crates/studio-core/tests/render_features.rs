@@ -1773,3 +1773,269 @@ fn a_contact_sheet_is_a_grid_of_frames_and_a_copy_is_the_same_stream() {
     let length = stream_seconds(&copy, "v:0");
     assert!((0.9..=2.0).contains(&length), "about a second: {length}");
 }
+
+// ---- curves, colour space and masks ----
+
+#[test]
+fn a_tone_curve_moves_the_part_of_the_range_it_is_told_to() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let grey = colour(dir.path(), "grey.mp4", "0x808080", 2);
+    let mut s = scene();
+    let media = s.import(&grey);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let plain = luma_at(&s.render_h264(dir.path(), "plain.mp4"), 0.5);
+    let curve = |shadows, midtones, highlights| Effect::Curves {
+        shadows,
+        midtones,
+        highlights,
+    };
+    s.effect(clip, curve(0, 1000, 0));
+    let lifted = luma_at(&s.render_h264(dir.path(), "lifted.mp4"), 0.5);
+    assert!(
+        lifted > plain + 25,
+        "mid grey lifted: {plain} then {lifted}"
+    );
+    s.effect(clip, curve(0, -1000, 0));
+    let lowered = luma_at(&s.render_h264(dir.path(), "lowered.mp4"), 0.5);
+    assert!(
+        lowered + 25 < plain,
+        "mid grey lowered: {plain} then {lowered}"
+    );
+    // The highlights are not where mid grey is, so moving them barely moves it.
+    s.effect(clip, curve(0, 0, 1000));
+    let bright_only = luma_at(&s.render_h264(dir.path(), "bright.mp4"), 0.5);
+    assert!(
+        bright_only.abs_diff(plain) < lifted.abs_diff(plain),
+        "highlights move mid grey less than midtones do: {bright_only} against {lifted}"
+    );
+}
+
+#[test]
+fn a_source_in_another_colour_space_is_converted_and_still_renders() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = busy(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    let before = frame_bytes(&plain, 0.5, "format=rgb24", "rgb24");
+    let mut spaces = vec![
+        SourceSpace::Rec601Ntsc,
+        SourceSpace::Rec601Pal,
+        SourceSpace::Rec2020,
+    ];
+    // Tone mapping needs zscale, which not every build has.
+    if run("ffmpeg", &["-hide_banner", "-filters"]).contains(" zscale ") {
+        spaces.extend([SourceSpace::Rec2020Hlg, SourceSpace::Rec2020Pq]);
+    }
+    for from in spaces {
+        s.effect(clip, Effect::ColorSpace { from });
+        let out = s.render_h264(dir.path(), "converted.mp4");
+        let after = frame_bytes(&out, 0.5, "format=rgb24", "rgb24");
+        assert_eq!(
+            after.len(),
+            before.len(),
+            "{from:?}: the same size of picture"
+        );
+        let moved = before
+            .iter()
+            .zip(&after)
+            .filter(|(a, b)| a.abs_diff(**b) > 6)
+            .count();
+        assert!(
+            moved > before.len() / 50,
+            "{from:?}: the colours were converted ({moved} of {} values moved)",
+            before.len()
+        );
+    }
+}
+
+fn masked(shape: MaskShape, feather: Milli, invert: bool) -> Effect {
+    Effect::Mask {
+        shape,
+        x: 500,
+        y: 500,
+        width: 500,
+        height: 500,
+        feather,
+        invert,
+    }
+}
+
+#[test]
+fn a_mask_shows_the_clip_inside_its_shape_and_the_track_under_it_outside() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let green = colour(dir.path(), "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 24);
+    let top = s.picture(over, v2, 0, 24);
+    let is_green = |[r, g, _]: [u8; 3]| g > 150 && r < 90;
+    let is_red = |[r, g, _]: [u8; 3]| r > 180 && g < 90;
+
+    // Half the frame wide and tall, in the middle of a 320 by 180 picture: 80 to 240
+    // across and 45 to 135 down.
+    s.effect(top, masked(MaskShape::Rectangle, 0, false));
+    let out = s.render_h264(dir.path(), "rect.mp4");
+    assert!(
+        is_green(rgb_at(&out, 0.5, 160, 90)),
+        "the clip in the middle"
+    );
+    assert!(is_green(rgb_at(&out, 0.5, 90, 55)), "and into its corner");
+    assert!(
+        is_red(rgb_at(&out, 0.5, 20, 20)),
+        "the track under it outside"
+    );
+    assert!(is_red(rgb_at(&out, 0.5, 300, 90)));
+
+    // An ellipse of the same size does not reach the rectangle's corner.
+    s.effect(top, masked(MaskShape::Ellipse, 0, false));
+    let out = s.render_h264(dir.path(), "ellipse.mp4");
+    assert!(is_green(rgb_at(&out, 0.5, 160, 90)));
+    assert!(
+        is_red(rgb_at(&out, 0.5, 90, 55)),
+        "the corner is outside an ellipse"
+    );
+
+    // Inverted, it is the other way about.
+    s.effect(top, masked(MaskShape::Rectangle, 0, true));
+    let out = s.render_h264(dir.path(), "inverted.mp4");
+    assert!(is_red(rgb_at(&out, 0.5, 160, 90)));
+    assert!(is_green(rgb_at(&out, 0.5, 20, 20)));
+
+    // Feathered all the way, half way out from the centre is half of each.
+    s.effect(top, masked(MaskShape::Rectangle, 1000, false));
+    let out = s.render_h264(dir.path(), "feathered.mp4");
+    let [r, g, _] = rgb_at(&out, 0.5, 120, 90);
+    assert!(r > 60 && g > 60, "a mix half way to the edge: {r} {g}");
+    assert!(is_green(rgb_at(&out, 0.5, 160, 90)), "solid at the centre");
+}
+
+#[test]
+fn a_mask_and_a_key_both_cut_the_same_picture() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let green = colour(dir.path(), "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 24);
+    let top = s.picture(over, v2, 0, 24);
+    s.effect(
+        top,
+        Effect::ChromaKey {
+            color: Rgb { r: 0, g: 255, b: 0 },
+            similarity: 300,
+            blend: 100,
+        },
+    );
+    s.effect(top, masked(MaskShape::Rectangle, 0, false));
+    let out = s.render_h264(dir.path(), "both.mp4");
+    // Inside the mask the key has already removed the green, and the mask does not
+    // put it back.
+    let [r, g, _] = rgb_at(&out, 0.5, 160, 90);
+    assert!(r > 180 && g < 90, "keyed inside the mask: {r} {g}");
+}
+
+// ---- blend modes ----
+
+/// A solid colour on V2 over red on V1, blended, and the colour in the middle.
+fn blend_of(dir: &Path, top: &str, mode: BlendMode, opacity: Milli) -> [u8; 3] {
+    let red = colour(dir, "red.mp4", "red", 1);
+    let over = colour(dir, "over.mp4", top, 1);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&over));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 12);
+    let clip = s.picture(over, v2, 0, 12);
+    s.apply(EditCommand::SetClipsBlend {
+        clip_ids: vec![clip],
+        mode,
+    });
+    s.apply(EditCommand::SetClipsTransform {
+        clip_ids: vec![clip],
+        position: None,
+        scale: None,
+        rotation: None,
+        anchor: None,
+        opacity: Some(opacity),
+    });
+    rgb_at(&s.render_h264(dir, "out.mp4"), 0.2, 160, 90)
+}
+
+#[test]
+fn each_blend_mode_does_its_own_arithmetic_on_the_layer_under_it() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = |[r, g, b]: [u8; 3]| r > 190 && g < 60 && b < 60;
+    let black = |[r, g, b]: [u8; 3]| r < 45 && g < 45 && b < 45;
+    let white = |[r, g, b]: [u8; 3]| r > 200 && g > 200 && b > 200;
+    let case = |top, mode| blend_of(dir.path(), top, mode, MILLI);
+
+    // White multiplied changes nothing; black multiplied gives black.
+    assert!(red(case("white", BlendMode::Multiply)));
+    assert!(black(case("black", BlendMode::Multiply)));
+    // Black screened changes nothing; white screened gives white.
+    assert!(red(case("black", BlendMode::Screen)));
+    assert!(white(case("white", BlendMode::Screen)));
+    // Blue added to red is magenta.
+    let [r, g, b] = case("blue", BlendMode::Add);
+    assert!(r > 190 && b > 190 && g < 70, "red plus blue: {r} {g} {b}");
+    // The darker of red and white is red; the lighter is white.
+    assert!(red(case("white", BlendMode::Darken)));
+    assert!(white(case("white", BlendMode::Lighten)));
+    // A picture differenced with itself is black.
+    assert!(black(case("red", BlendMode::Difference)));
+    // And normal still simply covers.
+    assert!(white(case("white", BlendMode::Normal)));
+}
+
+#[test]
+fn opacity_says_how_much_of_the_blend_is_used() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // Black multiplied over red is black; at half opacity, half way back to red.
+    let [r, g, _] = blend_of(dir.path(), "black", BlendMode::Multiply, 500);
+    assert!(
+        (90..=170).contains(&r) && g < 60,
+        "half of the darkening: {r} {g}"
+    );
+}
+
+#[test]
+fn a_blended_clip_changes_only_what_it_covers_and_only_while_it_plays() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let black = colour(dir.path(), "black.mp4", "black", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&black));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 48);
+    // Half size in the middle, and only for the second half of the red.
+    let clip = s.picture(over, v2, 24, 24);
+    s.apply(EditCommand::SetClipsBlend {
+        clip_ids: vec![clip],
+        mode: BlendMode::Multiply,
+    });
+    s.apply(EditCommand::SetClipsTransform {
+        clip_ids: vec![clip],
+        position: None,
+        scale: Some(Scale { x: 500, y: 500 }),
+        rotation: None,
+        anchor: None,
+        opacity: None,
+    });
+    let out = s.render_h264(dir.path(), "out.mp4");
+    let is_red = |[r, g, _]: [u8; 3]| r > 190 && g < 60;
+    assert!(is_red(rgb_at(&out, 0.5, 160, 90)), "before the clip starts");
+    let [r, _, _] = rgb_at(&out, 1.5, 160, 90);
+    assert!(r < 45, "darkened where the clip is: {r}");
+    assert!(is_red(rgb_at(&out, 1.5, 20, 20)), "untouched outside it");
+}

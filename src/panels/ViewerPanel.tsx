@@ -1,4 +1,4 @@
-import { previewFilter } from "../clip";
+import { previewBlend, previewFilter } from "../clip";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { MediaAsset } from "../bindings/MediaAsset";
@@ -174,6 +174,7 @@ export function ViewerPanel() {
         // in the render, where both land on the same alpha channel.
         element.style.opacity = String(Number(style.opacity) * layer.level);
         element.style.filter = previewFilter(layer.clip);
+        element.style.mixBlendMode = previewBlend(layer.clip.blend);
       }
       if (!(element instanceof HTMLVideoElement)) continue;
       if (!layer) {

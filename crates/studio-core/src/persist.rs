@@ -75,6 +75,14 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("dissolveIn").or_insert(Value::Bool(false));
             });
         }
+        if version == 6 {
+            for_each_clip(value, |clip| {
+                // v7 lets a clip be blended with what is under it. Every clip before
+                // that simply covered it.
+                clip.entry("blend")
+                    .or_insert_with(|| Value::String("normal".into()));
+            });
+        }
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

@@ -1,6 +1,7 @@
 // Small helpers that turn UI intents into EditCommands. The rules (overwrite, clamping,
 // linking) live in Rust; these only pick sensible targets.
 
+import type { BlendMode } from "./bindings/BlendMode";
 import type { EditCommand } from "./bindings/EditCommand";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
@@ -155,6 +156,10 @@ export function setFade(clipIds: string[], patch: { fadeIn?: number; fadeOut?: n
 /** A dissolve into these clips from the clip before each. Zero frames puts the cut back. */
 export function setDissolve(clipIds: string[], frames: number): EditCommand {
   return { type: "SetClipsDissolve", clipIds, frames };
+}
+
+export function setBlend(clipIds: string[], mode: BlendMode): EditCommand {
+  return { type: "SetClipsBlend", clipIds, mode };
 }
 
 export function setGain(clipIds: string[], gain: number): EditCommand {

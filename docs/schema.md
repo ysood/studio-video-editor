@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **6**
+Current `SCHEMA_VERSION`: **7**
 
 ## Shape
 
@@ -100,10 +100,31 @@ opaque it is. It is the document's half of compositing; the other half is track 
 ## Effects
 
 `effects` holds at most one `Effect` of each `EffectKind`, **sorted by kind**, which is
-also the order they apply in: `deinterlace`, `denoise`, `stabilize`, `color`, `lut`,
-`blur`, `sharpen`, `chromaKey`, `text` on a picture; `pan`, `loudness` on a sound. The
-order is fixed rather than editable: clean up before grading, grade before softening,
-key after that, and draw lettering last so it is not graded, softened or keyed.
+also the order they apply in: `colorSpace`, `deinterlace`, `denoise`, `stabilize`,
+`color`, `curves`, `lut`, `blur`, `sharpen`, `chromaKey`, `mask`, `text` on a picture;
+`pan`, `loudness` on a sound. The order is fixed rather than editable: put the source's
+colours right, clean up, grade, soften, cut holes (the key, then the mask, on the same
+alpha), and draw lettering last so it is not graded, softened, keyed or masked.
+
+`colorSpace` names what a source was recorded in when that is not Rec. 709: two kinds
+of standard definition, Rec. 2020, and the two high dynamic range transfers, which are
+tone mapped. `curves` moves the shadows, midtones and highlights separately, each from
+-1000 to 1000, as a curve through five points. `mask` shows only a rectangle or an
+ellipse of the picture, placed and sized in thousandths of the picture, with a feather
+and an invert.
+
+## Blend
+
+`blend` (version 7) is how a clip's picture is combined with the layers under it:
+`normal`, `multiply`, `screen`, `overlay`, `softLight`, `add`, `darken`, `lighten` or
+`difference`. It is a field of the clip and not an effect because it is not done to the
+clip's picture: it is how that picture meets the others, which is the composite's
+business, as opacity is. The mode is applied where the clip covers the layers below,
+and the clip's alpha (its opacity, key, mask and fades) says how much of the result is
+used. `normal` on every audio clip.
+
+### What is stored
+
 An effect whose numbers change nothing is not stored, so a clip with a blur of zero and
 a clip with no blur are the same document. Every number is thousandths of its unit and
 is clamped, not refused, when set. A `lut` names an absolute `.cube` or `.3dl` path and
@@ -139,6 +160,7 @@ yet arrange.
 | A clip's `scale` is positive and at most 100x, `opacity` is 0 to 1x, `rotation` is within one turn, and `position` and `anchor` stay within four frame widths of centre | Values every backend can actually draw, and two documents showing the same picture hold the same numbers |
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
 | `dissolveIn` implies `fadeIn > 0` | A dissolve is a kind of fade in |
+| An audio clip's `blend` is `normal` | It has no picture to combine |
 | `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |
 | `effects` are sorted by kind with no kind twice, each in range and not neutral, and each of the kind its track takes | One canonical document per picture; a sound effect on a picture would never be applied |
 | `sourceStart + source_frames(duration, speed)` fits inside the media | No reading past the end of a file at any speed |

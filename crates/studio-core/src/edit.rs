@@ -13,8 +13,8 @@
 use crate::effect::{Effect, EffectKind};
 use crate::ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 use crate::model::{
-    timeline_frames, Clip, ClipSource, MediaAsset, Milli, Offset, Project, Scale, Sequence,
-    SequenceFormat, Track, TrackKind, MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
+    timeline_frames, BlendMode, Clip, ClipSource, MediaAsset, Milli, Offset, Project, Scale,
+    Sequence, SequenceFormat, Track, TrackKind, MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED,
 };
 use crate::time::Frame;
 use crate::validate::{ValidationError, MAX_NAME_LEN, MAX_OFFSET, MAX_ROTATION, MAX_SCALE};
@@ -279,6 +279,17 @@ pub enum EditCommand {
         #[ts(type = "number")]
         frames: Frame,
     },
+    /// Chooses how the picture of clips is combined with the layers under them:
+    /// covering them, which is `normal`, or darkening, lightening or adding to them.
+    /// The clips have to be on video tracks, and the track under them is what they
+    /// are combined with. Opacity still applies, to the combined result.
+    SetClipsBlend {
+        /// The clips to change. They have to be on video tracks.
+        clip_ids: Vec<ClipId>,
+        /// `normal`, `multiply`, `screen`, `overlay`, `softLight`, `add`, `darken`,
+        /// `lighten` or `difference`.
+        mode: BlendMode,
+    },
     /// Makes the sound of clips louder or quieter. The clips have to be on audio
     /// tracks. Does not reach the link group: the level belongs to the sound.
     SetClipsGain {
@@ -341,6 +352,7 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
             EditCommand::SetClipsFade { .. } => "SetClipsFade",
             EditCommand::SetClipsDissolve { .. } => "SetClipsDissolve",
+            EditCommand::SetClipsBlend { .. } => "SetClipsBlend",
             EditCommand::SetClipsGain { .. } => "SetClipsGain",
             EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
             EditCommand::RemoveClipsEffect { .. } => "RemoveClipsEffect",
@@ -372,6 +384,7 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "Change speed",
             EditCommand::SetClipsFade { .. } => "Change fade",
             EditCommand::SetClipsDissolve { .. } => "Change dissolve",
+            EditCommand::SetClipsBlend { .. } => "Change blend mode",
             EditCommand::SetClipsGain { .. } => "Change level",
             EditCommand::SetClipsEffect { .. } => "Change effect",
             EditCommand::RemoveClipsEffect { .. } => "Remove effect",
@@ -640,6 +653,11 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 c.fade_in = *frames;
                 c.dissolve_in = *frames > 0;
             });
+        }
+        EditCommand::SetClipsBlend { clip_ids, mode } => {
+            ensure_kind(p, clip_ids, TrackKind::Video)?;
+            ensure_clips_unlocked(p, clip_ids)?;
+            for_each_clip_mut(p, clip_ids, |c| c.blend = *mode);
         }
         EditCommand::SetClipsGain { clip_ids, gain } => {
             ensure_kind(p, clip_ids, TrackKind::Audio)?;

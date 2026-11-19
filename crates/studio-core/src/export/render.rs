@@ -18,9 +18,10 @@
 //! byte for byte as it used to, and the cost of a feature is paid only where it is
 //! used.
 
-use crate::effect::Effect;
+use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace};
 use crate::model::{
-    source_frames, units, Clip, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MILLI,
+    source_frames, units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind,
+    Transform, MILLI,
 };
 use crate::time::{parse_timecode, Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
@@ -442,15 +443,31 @@ fn build(
                     let _ = write!(filters, "[{input}:v]");
                     video_chain(&mut filters, &piece, still, &fps, w, h, rate);
                     let (dx, dy) = centre_offset(clip.transform);
-                    // No pad: the picture is overlaid at its own size, so everywhere it
-                    // does not cover, the layer underneath shows through.
-                    let _ = write!(
-                        filters,
-                        "[{fitted}];[{video}][{fitted}]overlay=x={x}:y={y}:eval=init:\
-                         eof_action=pass:format=auto[{stacked}];",
-                        x = placed("W", "w", dx),
-                        y = placed("H", "h", dy),
-                    );
+                    let (x, y) = (placed("W", "w", dx), placed("H", "h", dy));
+                    let _ = write!(filters, "[{fitted}];");
+                    match blend_name(clip.blend) {
+                        // No pad: the picture is overlaid at its own size, so everywhere
+                        // it does not cover, the layer underneath shows through.
+                        None => {
+                            let _ = write!(
+                                filters,
+                                "[{video}][{fitted}]overlay=x={x}:y={y}:eval=init:\
+                                 eof_action=pass:format=auto[{stacked}];"
+                            );
+                        }
+                        Some(mode) => blended(
+                            &mut filters,
+                            Layer {
+                                under: &video,
+                                over: &fitted,
+                                out: &stacked,
+                                n: input,
+                            },
+                            mode,
+                            (&x, &y),
+                            &format!("s={w}x{h}:r={fps}:d={length_s}"),
+                        ),
+                    }
                     video = stacked;
                 }
                 TrackKind::Audio => {
@@ -471,6 +488,69 @@ fn build(
         video,
         audio,
     })
+}
+
+/// FFmpeg's name for a blend mode, or none for the one that is just an overlay.
+fn blend_name(mode: BlendMode) -> Option<&'static str> {
+    match mode {
+        BlendMode::Normal => None,
+        BlendMode::Multiply => Some("multiply"),
+        BlendMode::Screen => Some("screen"),
+        BlendMode::Overlay => Some("overlay"),
+        BlendMode::SoftLight => Some("softlight"),
+        BlendMode::Add => Some("addition"),
+        BlendMode::Darken => Some("darken"),
+        BlendMode::Lighten => Some("lighten"),
+        BlendMode::Difference => Some("difference"),
+    }
+}
+
+/// The labels one blended layer is built between.
+struct Layer<'a> {
+    /// Everything composited so far.
+    under: &'a str,
+    /// The clip's own picture, at its own size, with its alpha.
+    over: &'a str,
+    /// What the result is called.
+    out: &'a str,
+    /// A number no other layer has, for the labels in between.
+    n: usize,
+}
+
+/// Composite one clip onto the layers under it with a blend mode.
+///
+/// `blend` works on two whole frames and knows nothing of alpha, and a clip is neither
+/// a whole frame nor opaque: it may be scaled down, keyed, masked, faded or part way
+/// through its opacity. So the clip is first put where it goes on a transparent frame,
+/// and that is taken apart: its alpha is what says where and how much of the blend is
+/// used, and its colours, with the alpha dropped rather than multiplied in, are what is
+/// blended. The blend is done over the whole frame in RGB, since multiplying two
+/// chroma planes is not multiplying two colours, and the result is laid over the
+/// layers under it through the clip's alpha. Where the clip is not, nothing changes.
+///
+/// The layers under are the first input to `blend` and the clip the second, because
+/// the modes that are not symmetrical (overlay, soft light) turn on what is
+/// underneath.
+fn blended(filters: &mut String, layer: Layer<'_>, mode: &str, (x, y): (&str, &str), canvas: &str) {
+    let Layer {
+        under,
+        over,
+        out,
+        n,
+    } = layer;
+    let _ = write!(
+        filters,
+        "color=c=black@0:{canvas},format=yuva420p[bc{n}];\
+         [bc{n}][{over}]overlay=x={x}:y={y}:eval=init:eof_action=pass:format=auto,\
+         split[bl{n}][bk{n}];\
+         [bl{n}]alphaextract[ba{n}];\
+         [bk{n}]format=gbrp[bo{n}];\
+         [{under}]split[bu{n}][bv{n}];\
+         [bu{n}]format=gbrp[bw{n}];\
+         [bw{n}][bo{n}]blend=all_mode={mode}[bm{n}];\
+         [bm{n}][ba{n}]alphamerge[bx{n}];\
+         [bv{n}][bx{n}]overlay=eof_action=pass:format=auto[{out}];"
+    );
 }
 
 /// Everything done to one stretch of picture, up to but not including the overlay.
@@ -495,10 +575,12 @@ fn video_chain(
     let t = clip.transform;
     let mut chain: Vec<String> = Vec::new();
 
-    if clip
-        .effect(crate::effect::EffectKind::Deinterlace)
-        .is_some()
-    {
+    if let Some(Effect::ColorSpace { from }) = clip.effect(EffectKind::ColorSpace) {
+        // First of all: everything after this, the grade included, is meant for
+        // Rec. 709 pictures and would be working on the wrong colours otherwise.
+        chain.extend(to_rec709(*from));
+    }
+    if clip.effect(EffectKind::Deinterlace).is_some() {
         chain.push("yadif".into());
     }
     // A still is one frame held for as long as it is asked for; it has no speed.
@@ -533,11 +615,14 @@ fn video_chain(
             // it goes. A wildcard would store it, validate it, show it in the panel and
             // quietly never render it.
             Effect::Deinterlace
+            | Effect::ColorSpace { .. }
             | Effect::Color { .. }
+            | Effect::Curves { .. }
             | Effect::Lut { .. }
             | Effect::Blur { .. }
             | Effect::Sharpen { .. }
             | Effect::ChromaKey { .. }
+            | Effect::Mask { .. }
             | Effect::Text { .. }
             | Effect::Pan { .. }
             | Effect::Loudness { .. } => {}
@@ -578,10 +663,17 @@ fn video_chain(
             Effect::Sharpen { amount } => {
                 chain.push(format!("unsharp=5:5:{:.3}:5:5:0", units(*amount)))
             }
+            Effect::Curves {
+                shadows,
+                midtones,
+                highlights,
+            } => chain.push(tone_curve(*shadows, *midtones, *highlights)),
             Effect::Deinterlace
+            | Effect::ColorSpace { .. }
             | Effect::Denoise { .. }
             | Effect::Stabilize
             | Effect::ChromaKey { .. }
+            | Effect::Mask { .. }
             | Effect::Text { .. }
             | Effect::Pan { .. }
             | Effect::Loudness { .. } => {}
@@ -602,6 +694,11 @@ fn video_chain(
             units(*similarity),
             units(*blend)
         ));
+    }
+    if let Some(effect) = clip.effect(EffectKind::Mask) {
+        // After the key, on the same alpha channel, so what the key removed stays
+        // removed and the mask takes away more.
+        chain.push(mask(effect));
     }
     if let Some(effect) = clip.effect(crate::effect::EffectKind::Text) {
         // After the key, so lettering is not keyed, and before the turn and the
@@ -647,6 +744,107 @@ fn video_chain(
         seconds(rate, piece.at)
     ));
     graph.push_str(&chain.join(","));
+}
+
+/// The filters that bring a source recorded in another colour space to Rec. 709.
+///
+/// The standard dynamic range ones are a matrix and a transfer curve, which FFmpeg's
+/// own `colorspace` does. It is told what the source is rather than left to read the
+/// file's tags, because a file that needs this is very often one whose tags are
+/// missing. High dynamic range has to be tone mapped as well, squeezed into the
+/// range a Rec. 709 picture has, and that takes `zscale`, which not every build of
+/// FFmpeg has: a build without it fails the render and says which filter is missing.
+fn to_rec709(from: SourceSpace) -> Vec<String> {
+    let standard = |space: &str| {
+        vec![
+            "format=yuv420p".to_string(),
+            format!("colorspace=all=bt709:iall={space}"),
+        ]
+    };
+    let high_range = |transfer: &str| {
+        vec![
+            // Told to the picture rather than to zscale: given as zscale's own
+            // input options the same values are refused as having no path between
+            // them, and the picture's bit depth is left as it was recorded.
+            format!(
+                "setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc:range=tv"
+            ),
+            "zscale=t=linear:npl=100".to_string(),
+            "format=gbrpf32le".to_string(),
+            "zscale=p=bt709".to_string(),
+            "tonemap=tonemap=hable:desat=0".to_string(),
+            "zscale=t=bt709:m=bt709:r=tv".to_string(),
+            "format=yuv420p".to_string(),
+        ]
+    };
+    match from {
+        SourceSpace::Rec601Ntsc => standard("bt601-6-525"),
+        SourceSpace::Rec601Pal => standard("bt601-6-625"),
+        SourceSpace::Rec2020 => standard("bt2020"),
+        SourceSpace::Rec2020Hlg => high_range("arib-std-b67"),
+        SourceSpace::Rec2020Pq => high_range("smpte2084"),
+    }
+}
+
+/// How far the far end of a tone control moves its part of the curve: a fifth of the
+/// whole range, which is a strong move and still leaves the curve a curve.
+const CURVE_REACH: f64 = 0.2;
+
+/// A master curve through five points: black and white where they were, and the
+/// quarter, half and three quarter points moved by the three controls.
+fn tone_curve(shadows: Milli, midtones: Milli, highlights: Milli) -> String {
+    let moved = |at: f64, by: Milli| (at + units(by) * CURVE_REACH).clamp(0.0, 1.0);
+    let points = format!(
+        "0/0 0.25/{:.4} 0.5/{:.4} 0.75/{:.4} 1/1",
+        moved(0.25, shadows),
+        moved(0.5, midtones),
+        moved(0.75, highlights)
+    );
+    format!("curves=all={}", filter_value(&points))
+}
+
+/// The `geq` that multiplies a picture's alpha by a mask.
+///
+/// `d` is how far a pixel is from the centre of the shape, as a share of the way to
+/// its edge: the larger of the two axes for a rectangle, the two together for an
+/// ellipse. Inside the shape it is under one. The feather is the stretch of that, from
+/// the edge inwards, over which the mask comes up from nothing.
+fn mask(effect: &Effect) -> String {
+    let Effect::Mask {
+        shape,
+        x,
+        y,
+        width,
+        height,
+        feather,
+        invert,
+    } = effect
+    else {
+        unreachable!("asked to cut a mask from an effect that is not one");
+    };
+    let across = format!("abs(X-W*{:.4})/(W*{:.4})", units(*x), units(*width) / 2.0);
+    let down = format!("abs(Y-H*{:.4})/(H*{:.4})", units(*y), units(*height) / 2.0);
+    let d = match shape {
+        MaskShape::Rectangle => format!("max({across},{down})"),
+        MaskShape::Ellipse => format!("hypot({across},{down})"),
+    };
+    let inside = if *feather == 0 {
+        format!("lte({d},1)")
+    } else {
+        format!("clip((1-{d})/{:.4},0,1)", units(*feather))
+    };
+    let shown = if *invert {
+        format!("(1-{inside})")
+    } else {
+        inside
+    };
+    // Every plane has to be named or `geq` makes it up from the others, so the
+    // picture's own planes are passed through as they are.
+    format!(
+        "geq=lum={p}:cb={p}:cr={p}:a={a}",
+        p = filter_value("p(X,Y)"),
+        a = filter_value(&format!("alpha(X,Y)*{shown}"))
+    )
 }
 
 /// The `drawtext` that puts a text effect on a picture.
@@ -789,6 +987,9 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
             | Effect::Lut { .. }
             | Effect::Blur { .. }
             | Effect::Sharpen { .. }
+            | Effect::ColorSpace { .. }
+            | Effect::Curves { .. }
+            | Effect::Mask { .. }
             | Effect::ChromaKey { .. }
             | Effect::Text { .. } => {}
         }

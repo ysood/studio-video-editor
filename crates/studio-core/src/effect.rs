@@ -14,6 +14,8 @@
 //! could rearrange is a second thing to get wrong, and the cases where the other order
 //! is wanted are the cases for a proper node graph, which this is not. Text is drawn
 //! after the key, so that lettering in the backdrop's colour is not keyed out with it.
+//! A source's colour space is put right before anything else looks at its colours,
+//! and a mask cuts the picture after the key, so the two holes add up.
 //!
 //! Every number is thousandths of its unit, for the reason the transform's are: the
 //! document holds no floats, so two documents that look the same are equal.
@@ -39,17 +41,49 @@ pub struct Rgb {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum EffectKind {
+    ColorSpace,
     Deinterlace,
     Denoise,
     Stabilize,
     Color,
+    Curves,
     Lut,
     Blur,
     Sharpen,
     ChromaKey,
+    Mask,
     Text,
     Pan,
     Loudness,
+}
+
+/// The colour space a source was recorded in, when it is not the Rec. 709 a sequence
+/// is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SourceSpace {
+    /// Standard definition video from NTSC countries.
+    Rec601Ntsc,
+    /// Standard definition video from PAL countries.
+    Rec601Pal,
+    /// Wide gamut video that is not high dynamic range.
+    Rec2020,
+    /// High dynamic range in HLG, as a phone records it. Tone mapped down.
+    Rec2020Hlg,
+    /// High dynamic range in PQ (HDR10). Tone mapped down.
+    Rec2020Pq,
+}
+
+/// The outline of a mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MaskShape {
+    Rectangle,
+    Ellipse,
 }
 
 impl EffectKind {
@@ -62,6 +96,9 @@ impl EffectKind {
     /// The name serde writes, which is how a caller names the kind.
     pub fn name(self) -> &'static str {
         match self {
+            EffectKind::ColorSpace => "colorSpace",
+            EffectKind::Curves => "curves",
+            EffectKind::Mask => "mask",
             EffectKind::Deinterlace => "deinterlace",
             EffectKind::Denoise => "denoise",
             EffectKind::Stabilize => "stabilize",
@@ -91,6 +128,12 @@ impl EffectKind {
 )]
 #[ts(export)]
 pub enum Effect {
+    /// Converts a source recorded in another colour space to the Rec. 709 the
+    /// sequence is in. Without it such a source looks washed out or oddly tinted.
+    ColorSpace {
+        /// What the source was recorded in.
+        from: SourceSpace,
+    },
     /// Turns interlaced footage into whole frames.
     Deinterlace,
     /// Takes grain and sensor noise out of the picture.
@@ -110,6 +153,16 @@ pub enum Effect {
         saturation: Milli,
         /// 1000 is unchanged, from 100 to 10000.
         gamma: Milli,
+    },
+    /// A tone curve: the dark, middle and bright parts of the picture moved
+    /// separately, which brightness and contrast cannot do.
+    Curves {
+        /// The dark quarter of the range: -1000 crushes it, 0 unchanged, 1000 lifts it.
+        shadows: Milli,
+        /// The middle of the range, from -1000 to 1000.
+        midtones: Milli,
+        /// The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.
+        highlights: Milli,
     },
     /// A colour lookup table, as a .cube file.
     Lut {
@@ -134,6 +187,25 @@ pub enum Effect {
         similarity: Milli,
         /// How soft the edge of what is removed is, 0 to 1000.
         blend: Milli,
+    },
+    /// Shows only part of the picture, so the layers under the clip show through the
+    /// rest. It moves and turns with the clip.
+    Mask {
+        /// The outline: `rectangle` or `ellipse`.
+        shape: MaskShape,
+        /// The centre of the shape across the picture, 0 to 1000; 500 is the middle.
+        x: Milli,
+        /// The centre of the shape down the picture, 0 to 1000.
+        y: Milli,
+        /// The width of the shape in thousandths of the picture's width, 10 to 2000.
+        width: Milli,
+        /// The height of the shape in thousandths of the picture's height, 10 to 2000.
+        height: Milli,
+        /// How much of the shape, from its edge inwards, fades out: 0 is a hard edge,
+        /// 1000 fades all the way from the centre.
+        feather: Milli,
+        /// Show everything but the shape instead.
+        invert: bool,
     },
     /// Lettering drawn on the clip's picture: a title, a caption, a lower third. It is
     /// part of the picture from then on, so it moves, turns and fades with the clip.
@@ -175,6 +247,8 @@ pub const MAX_GAMMA: Milli = 10 * MILLI;
 pub const MIN_LUFS: Milli = -70 * MILLI;
 pub const MAX_LUFS: Milli = -5 * MILLI;
 pub const MAX_PATH_LEN: usize = 4096;
+pub const MIN_MASK_SIZE: Milli = 10;
+pub const MAX_MASK_SIZE: Milli = 2 * MILLI;
 pub const MIN_TEXT_SIZE: Milli = 10;
 pub const MAX_TEXT_SIZE: Milli = 500;
 /// In characters, not bytes: a title in Japanese is as long as it reads.
@@ -183,6 +257,9 @@ pub const MAX_TEXT_CHARS: usize = 500;
 impl Effect {
     pub fn kind(&self) -> EffectKind {
         match self {
+            Effect::ColorSpace { .. } => EffectKind::ColorSpace,
+            Effect::Curves { .. } => EffectKind::Curves,
+            Effect::Mask { .. } => EffectKind::Mask,
             Effect::Deinterlace => EffectKind::Deinterlace,
             Effect::Denoise { .. } => EffectKind::Denoise,
             Effect::Stabilize => EffectKind::Stabilize,
@@ -220,6 +297,32 @@ impl Effect {
             Effect::Blur { radius } => Effect::Blur {
                 radius: radius.clamp(0, MAX_BLUR),
             },
+            Effect::Curves {
+                shadows,
+                midtones,
+                highlights,
+            } => Effect::Curves {
+                shadows: shadows.clamp(-MILLI, MILLI),
+                midtones: midtones.clamp(-MILLI, MILLI),
+                highlights: highlights.clamp(-MILLI, MILLI),
+            },
+            Effect::Mask {
+                shape,
+                x,
+                y,
+                width,
+                height,
+                feather,
+                invert,
+            } => Effect::Mask {
+                shape,
+                x: x.clamp(0, MILLI),
+                y: y.clamp(0, MILLI),
+                width: width.clamp(MIN_MASK_SIZE, MAX_MASK_SIZE),
+                height: height.clamp(MIN_MASK_SIZE, MAX_MASK_SIZE),
+                feather: feather.clamp(0, MILLI),
+                invert,
+            },
             Effect::Sharpen { amount } => Effect::Sharpen {
                 amount: amount.clamp(0, MAX_SHARPEN),
             },
@@ -255,7 +358,10 @@ impl Effect {
             Effect::Loudness { target_lufs } => Effect::Loudness {
                 target_lufs: target_lufs.clamp(MIN_LUFS, MAX_LUFS),
             },
-            other @ (Effect::Deinterlace | Effect::Stabilize | Effect::Lut { .. }) => other,
+            other @ (Effect::Deinterlace
+            | Effect::Stabilize
+            | Effect::Lut { .. }
+            | Effect::ColorSpace { .. }) => other,
         }
     }
 
@@ -280,6 +386,11 @@ impl Effect {
                 gamma,
             } => *brightness == 0 && *contrast == MILLI && *saturation == MILLI && *gamma == MILLI,
             Effect::Blur { radius } => *radius == 0,
+            Effect::Curves {
+                shadows,
+                midtones,
+                highlights,
+            } => *shadows == 0 && *midtones == 0 && *highlights == 0,
             Effect::Sharpen { amount } => *amount == 0,
             Effect::Pan { balance } => *balance == 0,
             // Nothing to read is nothing drawn, plate included.
@@ -338,6 +449,61 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_curve_changes_nothing_and_a_mask_is_clamped_to_a_shape_that_exists() {
+        let flat = Effect::Curves {
+            shadows: 0,
+            midtones: 0,
+            highlights: 0,
+        };
+        assert!(flat.is_neutral());
+        let wild = Effect::Mask {
+            shape: MaskShape::Ellipse,
+            x: -5,
+            y: 5000,
+            width: 0,
+            height: 99_000,
+            feather: 4000,
+            invert: true,
+        };
+        assert_eq!(
+            wild.clone().clamped(),
+            Effect::Mask {
+                shape: MaskShape::Ellipse,
+                x: 0,
+                y: MILLI,
+                width: MIN_MASK_SIZE,
+                height: MAX_MASK_SIZE,
+                feather: MILLI,
+                invert: true,
+            }
+        );
+        // A mask is never neutral: one covering the whole picture is still a choice
+        // somebody made, and inverted it hides everything.
+        assert!(!wild.is_neutral());
+        // The source's colours come first, a mask after the key, lettering last.
+        let mut kinds = [
+            EffectKind::Text,
+            EffectKind::Mask,
+            EffectKind::ChromaKey,
+            EffectKind::Curves,
+            EffectKind::Color,
+            EffectKind::ColorSpace,
+        ];
+        kinds.sort();
+        assert_eq!(
+            kinds,
+            [
+                EffectKind::ColorSpace,
+                EffectKind::Color,
+                EffectKind::Curves,
+                EffectKind::ChromaKey,
+                EffectKind::Mask,
+                EffectKind::Text
+            ]
+        );
+    }
+
+    #[test]
     fn text_with_nothing_to_read_changes_nothing() {
         assert!(title("  \n ").is_neutral());
         assert!(!title("A").is_neutral());
@@ -354,7 +520,7 @@ mod tests {
             plate: 2000,
         };
         assert_eq!(
-            wild.clamped(),
+            wild.clone().clamped(),
             Effect::Text {
                 text: "Title".into(),
                 size: MAX_TEXT_SIZE,

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -315,6 +315,40 @@ impl Track {
     }
 }
 
+/// How a clip's picture is combined with what is under it.
+///
+/// Each mode but `normal` works on the colours of the two pictures, channel by
+/// channel, where the clip covers the layers below, and the clip's opacity then says
+/// how much of the result is used. They are the modes every editor has, with the
+/// names and the arithmetic every editor gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BlendMode {
+    /// The clip covers what is under it.
+    #[default]
+    Normal,
+    /// Darkens: white in the clip changes nothing, black gives black.
+    Multiply,
+    /// Lightens: black in the clip changes nothing, white gives white.
+    Screen,
+    /// Multiplies where the layers under are dark and screens where they are light,
+    /// for more contrast.
+    Overlay,
+    /// A gentler overlay.
+    SoftLight,
+    /// Adds the two, as light does. For flares, fire and glows shot on black.
+    Add,
+    /// Keeps whichever of the two is darker.
+    Darken,
+    /// Keeps whichever of the two is lighter.
+    Lighten,
+    /// How far apart the two are. Identical pictures give black, which is how two
+    /// versions of a shot are checked against each other.
+    Difference,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -335,6 +369,9 @@ pub struct Clip {
     pub link: Option<LinkId>,
     /// Where the picture sits in the frame. Identity on an audio clip.
     pub transform: Transform,
+    /// How the picture is combined with the layers under it. `normal` on an audio
+    /// clip, which has no picture to combine.
+    pub blend: BlendMode,
     /// How fast the media plays, in thousandths: `MILLI` is its own speed, 2000 twice
     /// as fast. `duration` is always the length on the timeline, so a faster clip
     /// reads more of its media in the same number of frames.
@@ -410,6 +447,7 @@ impl Clip {
             enabled: true,
             link,
             transform: Transform::IDENTITY,
+            blend: BlendMode::Normal,
             speed: MILLI,
             fade_in: 0,
             dissolve_in: false,
