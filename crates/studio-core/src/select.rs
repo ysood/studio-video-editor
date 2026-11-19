@@ -230,6 +230,59 @@ pub fn clip(sequence: &Sequence, input: &str) -> Result<ClipId, SelectError> {
     })
 }
 
+/// How to name this track in text, in a form [`track`] is certain to read back as it.
+///
+/// The name when the name is this track's alone, because `V1` is what is written on the
+/// timeline and what anyone would say. Two tracks can end up sharing a name, and then
+/// the name is refused as ambiguous, so the answer falls back to kind and position,
+/// which cannot collide.
+pub fn track_address(sequence: &Sequence, id: TrackId) -> Option<String> {
+    let track = sequence.tracks.iter().find(|t| t.id == id)?;
+    let sharing = sequence
+        .tracks
+        .iter()
+        .filter(|t| t.name.eq_ignore_ascii_case(&track.name))
+        .count();
+    // A name that would parse as another form, an id or `video:1`, is not safe to hand
+    // back either: it would be read as that form rather than as a name.
+    let plain = !track.name.is_empty()
+        && !track.name.contains([':', '@', '#'])
+        && TrackId::parse(&track.name).is_none()
+        && track.name.trim() == track.name;
+    if sharing == 1 && plain {
+        return Some(track.name.clone());
+    }
+    let position = sequence
+        .tracks
+        .iter()
+        .filter(|t| t.kind == track.kind)
+        .position(|t| t.id == id)?;
+    let kind = match track.kind {
+        TrackKind::Video => "video",
+        TrackKind::Audio => "audio",
+    };
+    Some(format!("{kind}:{}", position + 1))
+}
+
+/// How to name this clip in text: its track and its position along it, as in `V1#3`.
+///
+/// Position rather than the frame it covers, because a position reads as "the third
+/// clip" and survives the clip being moved within its neighbours. It does not survive
+/// an edit that adds or removes a clip before it, which is why every answer that
+/// carries an address also carries the revision it was true at.
+pub fn clip_address(sequence: &Sequence, id: ClipId) -> Option<String> {
+    let track = sequence
+        .tracks
+        .iter()
+        .find(|t| t.clips.iter().any(|c| c.id == id))?;
+    let position = track.clips.iter().position(|c| c.id == id)?;
+    Some(format!(
+        "{}#{}",
+        track_address(sequence, track.id)?,
+        position + 1
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +430,47 @@ mod tests {
 
     fn sequence_of(project: &Project, input: &str) -> SequenceId {
         super::sequence(project, input).unwrap()
+    }
+
+    #[test]
+    fn every_address_reads_back_as_the_thing_it_was_given_for() {
+        // The property that makes an address worth handing out: whatever a reader is
+        // told to call a clip, saying that back names the same clip.
+        let (_, sequence) = sample();
+        for t in &sequence.tracks {
+            let address = track_address(&sequence, t.id).unwrap();
+            assert_eq!(track(&sequence, &address).unwrap(), t.id, "{address}");
+            for c in &t.clips {
+                let address = clip_address(&sequence, c.id).unwrap();
+                assert_eq!(clip(&sequence, &address).unwrap(), c.id, "{address}");
+            }
+        }
+        assert_eq!(
+            clip_address(&sequence, sequence.tracks[0].clips[1].id).as_deref(),
+            Some("V1#2")
+        );
+    }
+
+    #[test]
+    fn a_track_whose_name_is_shared_is_addressed_by_position_instead() {
+        let (_, mut sequence) = sample();
+        sequence.tracks[1].name = "V1".into();
+        let (v1, a1) = (sequence.tracks[0].id, sequence.tracks[1].id);
+        assert_eq!(track_address(&sequence, v1).as_deref(), Some("video:1"));
+        assert_eq!(track_address(&sequence, a1).as_deref(), Some("audio:1"));
+        assert_eq!(track(&sequence, "audio:1").unwrap(), a1);
+    }
+
+    #[test]
+    fn a_track_named_like_another_form_is_addressed_by_position() {
+        // A track somebody renamed to `video:2` would be read as the second video
+        // track, not as itself, so its name cannot be its address.
+        let (_, mut sequence) = sample();
+        sequence.tracks[0].name = "video:2".into();
+        assert_eq!(
+            track_address(&sequence, sequence.tracks[0].id).as_deref(),
+            Some("video:1")
+        );
     }
 
     #[test]

@@ -35,214 +35,35 @@ pub enum Names {
 
 /// One command's tool: what it is called, where it belongs, how it behaves, and which
 /// of its arguments name things.
-struct Spec {
-    variant: &'static str,
-    name: &'static str,
-    area: Area,
-    title: &'static str,
-    annotations: Annotations,
+pub(crate) struct Spec {
+    pub(crate) variant: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) area: Area,
+    pub(crate) title: &'static str,
+    pub(crate) annotations: Annotations,
     /// Offered without anyone asking. The ordinary editing loop only.
-    default: bool,
+    pub(crate) default: bool,
     /// Argument name to what it names. Anything absent is taken as the schema says.
-    names: &'static [(&'static str, Names)],
+    pub(crate) names: &'static [(&'static str, Names)],
 }
 
-/// Every command that is a tool.
+/// Every command that is a tool, area by area.
 ///
-/// `ImportMedia` is not here. It takes assets already probed, down to their size and
-/// modification time, which a caller cannot know and should not be able to assert: a
+/// Each area keeps its own table in `areas/`, so a tool is filed with the others of its
+/// kind and a whole area can be read, or switched off, in one place.
+///
+/// `ImportMedia` is in none of them. It takes assets already probed, down to their size
+/// and modification time, which a caller cannot know and should not be able to assert: a
 /// made-up asset is a false claim about what is on disk. Bringing media in needs to
 /// read the file, so it belongs with the tools that reach outside the document.
-const SPECS: &[Spec] = &[
-    Spec {
-        variant: "RenameProject",
-        name: "project.rename",
-        area: Area::Project,
-        title: "Rename the project",
-        annotations: Annotations::SETS,
-        default: false,
-        names: &[],
-    },
-    Spec {
-        variant: "SetSequenceFormat",
-        name: "sequence.set_format",
-        area: Area::Sequence,
-        title: "Change sequence settings",
-        // Changing the frame rate is refused unless the sequence is empty, but the size
-        // can change under clips that were framed for the old one.
-        annotations: Annotations::REMOVES,
-        default: false,
-        names: &[("sequenceId", Names::Sequence)],
-    },
-    Spec {
-        variant: "AddSequence",
-        name: "sequence.add",
-        area: Area::Sequence,
-        title: "Add a sequence",
-        annotations: Annotations::ADDS,
-        default: false,
-        names: &[],
-    },
-    Spec {
-        variant: "RemoveSequence",
-        name: "sequence.remove",
-        area: Area::Sequence,
-        title: "Remove a sequence",
-        annotations: Annotations::REMOVES,
-        default: false,
-        names: &[("sequenceId", Names::Sequence)],
-    },
-    Spec {
-        variant: "RenameSequence",
-        name: "sequence.rename",
-        area: Area::Sequence,
-        title: "Rename a sequence",
-        annotations: Annotations::SETS,
-        default: false,
-        names: &[("sequenceId", Names::Sequence)],
-    },
-    Spec {
-        variant: "RemoveMedia",
-        name: "media.remove",
-        area: Area::Media,
-        title: "Remove media from the bin",
-        annotations: Annotations::REMOVES,
-        default: false,
-        names: &[("mediaId", Names::Media)],
-    },
-    Spec {
-        variant: "AddTrack",
-        name: "track.add",
-        area: Area::Track,
-        title: "Add a track",
-        annotations: Annotations::ADDS,
-        default: false,
-        names: &[("sequenceId", Names::Sequence)],
-    },
-    Spec {
-        variant: "RemoveTrack",
-        name: "track.remove",
-        area: Area::Track,
-        title: "Remove a track",
-        annotations: Annotations::REMOVES,
-        default: false,
-        names: &[("trackId", Names::Track)],
-    },
-    Spec {
-        variant: "SetTrackState",
-        name: "track.set_state",
-        area: Area::Track,
-        title: "Enable or lock a track",
-        annotations: Annotations::SETS,
-        default: false,
-        names: &[("trackId", Names::Track)],
-    },
-    Spec {
-        variant: "InsertMedia",
-        name: "timeline.insert_media",
-        area: Area::Timeline,
-        // The most destructive tool here, and the description says so: what is under
-        // the new clip is trimmed, split or removed to make room.
-        title: "Put media on the timeline",
-        annotations: Annotations::REMOVES.not_idempotent(),
-        default: true,
-        names: &[
-            ("sequenceId", Names::Sequence),
-            ("mediaId", Names::Media),
-            ("start", Names::Time),
-            ("sourceStart", Names::Time),
-            ("videoTrack", Names::TrackOrWord),
-            ("audioTrack", Names::TrackOrWord),
-        ],
-    },
-    Spec {
-        variant: "MoveClip",
-        name: "timeline.move_clip",
-        area: Area::Timeline,
-        title: "Move a clip",
-        // Destructive because the place it lands is cleared the same way.
-        annotations: Annotations::REMOVES,
-        default: true,
-        names: &[
-            ("clipId", Names::Clip),
-            ("start", Names::Time),
-            ("trackId", Names::Track),
-        ],
-    },
-    Spec {
-        variant: "TrimClip",
-        name: "timeline.trim_clip",
-        area: Area::Timeline,
-        title: "Trim a clip",
-        // Not destructive: the new edge is clamped to the neighbours, so trimming can
-        // never take another clip with it.
-        annotations: Annotations::SETS,
-        default: true,
-        names: &[("clipId", Names::Clip), ("frame", Names::Time)],
-    },
-    Spec {
-        variant: "SplitClips",
-        name: "timeline.split_clips",
-        area: Area::Timeline,
-        title: "Split clips",
-        // Idempotent for a reason worth knowing: after a split at a frame, no clip
-        // spans it any more, so asking again does nothing.
-        annotations: Annotations::SETS,
-        default: true,
-        names: &[("clipIds", Names::Clips), ("at", Names::Time)],
-    },
-    Spec {
-        variant: "DeleteClips",
-        name: "timeline.delete_clips",
-        area: Area::Timeline,
-        title: "Delete clips",
-        annotations: Annotations::REMOVES,
-        default: true,
-        names: &[("clipIds", Names::Clips)],
-    },
-    Spec {
-        variant: "SetClipsEnabled",
-        name: "clip.set_enabled",
-        area: Area::Clip,
-        title: "Enable or disable clips",
-        annotations: Annotations::SETS,
-        default: false,
-        names: &[("clipIds", Names::Clips)],
-    },
-    Spec {
-        variant: "RenameClip",
-        name: "clip.rename",
-        area: Area::Clip,
-        title: "Rename a clip",
-        annotations: Annotations::SETS,
-        default: false,
-        names: &[("clipId", Names::Clip)],
-    },
-    Spec {
-        variant: "SetClipsTransform",
-        name: "clip.set_transform",
-        area: Area::Clip,
-        title: "Move, scale, turn or fade a clip",
-        // Values are clamped and rotation wraps, so what is stored is already the
-        // canonical form of what was asked for and asking twice changes nothing.
-        annotations: Annotations::SETS,
-        default: true,
-        names: &[("clipIds", Names::Clips)],
-    },
-    Spec {
-        variant: "UnlinkClips",
-        name: "clip.unlink",
-        area: Area::Clip,
-        title: "Unlink picture from sound",
-        // Destructive: it destroys a relation, and there is no command that makes one.
-        annotations: Annotations::REMOVES,
-        default: false,
-        names: &[("clipIds", Names::Clips)],
-    },
-];
+fn specs() -> impl Iterator<Item = &'static Spec> {
+    crate::areas::COMMAND_SPECS
+        .iter()
+        .flat_map(|specs| specs.iter())
+}
 
 fn spec(name: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.name == name)
+    specs().find(|s| s.name == name)
 }
 
 /// The schema for a selector argument: what it accepts, said in the schema rather than
@@ -312,8 +133,7 @@ fn widen(mut schema: Value, names: &[(&str, Names)]) -> Value {
 /// Every command tool.
 pub fn tools() -> Vec<Tool> {
     let schemas = crate::command_schemas();
-    SPECS
-        .iter()
+    specs()
         .filter_map(|spec| {
             let schema = schemas.get(spec.variant)?;
             let description = schema

@@ -1,11 +1,38 @@
 # The agent API
 
-Last verified: 2026-10-22
+Last verified: 2026-11-20
 
 Studio is meant to be driven by an agent as well as by hand. This is how: a catalogue of
 tools, a way of naming parts of the document in text, and a refusal shape that says what
 to do instead. `crates/studio-agent` defines all three, and knows nothing about who is
 calling or how they arrived.
+
+The catalogue is an interface other programs are written against, so it has a version
+(`CATALOGUE_VERSION`) and a snapshot test: it cannot change shape by accident. See
+"Guardrails" below.
+
+## One way in
+
+```rust
+studio_agent::call(session, host, policy, name, arguments) -> Result<Reply, ToolError>
+```
+
+Every carrier goes through this one function: the pane in the window, the assistant's
+function calls, and a protocol server. In order it checks that the tool exists, that it
+is switched on under the policy, that the arguments name only what the tool's schema
+names, and, for a tool that writes, that the document is still at the revision the
+caller says it read. Only then does anything run. Because there is one path, no carrier
+can skip a check another makes.
+
+`Reply.result` is always a JSON object and always carries `revision`.
+
+## Filed by kind
+
+`src/areas/` has one module per `Area`: `query`, `timeline`, `clip`, `track`,
+`sequence`, `media`, `project`, `edit`, `history`, `export`. A tool lives with the
+others of its kind, its name begins with its area, and a whole area can be read or
+switched off in one place. Adding a tool means adding it to its area's module and
+nowhere else; the contract tests hold the filing and the naming to be the same thing.
 
 ## What a tool is
 
@@ -44,7 +71,10 @@ in the protocol says whose edit is being undone.
 **`in_default_surface`** is the curation. Most tools are not in it. A long list is the
 usual way a caller gets worse rather than better, because every entry costs it attention
 on every turn. `Policy { surface, also, except }` widens or narrows it by tool or by
-area, which is what a settings page will eventually drive.
+area. **A tool that is not switched on is not offered and cannot be called**, by name or
+from inside a batch. `Policy::set(name, enabled)` switches one tool or one whole area;
+the shell persists the choice in `agent-tools.json` beside the other app config and
+exposes it as `agent_tool_settings` / `agent_set_tool_enabled`.
 
 ## Naming things without ids
 
@@ -58,6 +88,13 @@ ids:
 | Track | its id, `V1` / `a2`, or `video:1` (one based) |
 | Time | a frame number, `00:00:12:00`, `start`, `end` |
 | Clip | its id, `V1@00:00:12:00` (the clip covering that frame), `V1#3` (third along) |
+
+**What is read can be said straight back.** Every clip in an answer carries `address`
+(`V1#3`) and every track carries `address` (`V1`, or `video:2` when two tracks share a
+name), produced by `select::clip_address` / `track_address`. A test asserts the round
+trip: whatever a caller is told to call a thing, saying that back names the same thing.
+An address is true at the revision it was read at, which is why every answer carries
+one.
 
 The limits are the point. Every form resolves to exactly one thing or it is an error.
 **Ambiguity is never guessed**: two tracks can end up sharing a name, so asking for that
@@ -90,6 +127,7 @@ ToolError { code, message, remedy, retryable, revision, details }
 | `invalid` | The edit would have left the document invalid. |
 | `host` | Something outside the document refused: a file, a tool, a running job. |
 | `busy` | Something else is using the one thing this needs. |
+| `tooLarge` | The answer would have been more than a caller can usefully read. |
 
 `retryable` is false for everything the document refuses, because applying a command is
 deterministic: the same command against the same document is refused again. `busy` is the
@@ -102,10 +140,43 @@ between "that never existed" and "the document moved, look again".
 ## Revisions
 
 `Editor::revision()` is a number that changes whenever the document does, and does not
-when a command changes nothing. Every edit tool takes an optional `expected_revision`:
-left out, the edit applies to whatever the document is now, which is right for a caller
-that has just read it and wrong for one acting on something it read a while ago. Given,
-and different, the call is refused with `staleRevision` and nothing happens.
+when a command changes nothing. Every answer carries it. Every tool that writes takes an
+optional `expectedRevision` argument (added to the schema of all of them in one place,
+and to none of the tools that only read): left out, the edit applies to whatever the
+document is now, which is right for a caller that has just read it and wrong for one
+acting on something it read a while ago. Given, and different, the call is refused with
+`staleRevision` and nothing happens.
+
+## Reading, sized for a reader
+
+- **Detail.** `query.timeline`, `query.at` and `query.clips` describe a clip in a handful
+  of fields (`address`, `name`, frames and timecodes, `mediaName`) unless `detail: "full"`
+  is asked for. Ids, link groups and source offsets are the full form.
+- **Limits.** A list stops at 100 clips unless `limit` says otherwise, 500 at most, and
+  says how to get the rest: `query.timeline` cuts by time, so every track is told up to
+  the same frame, and returns `truncated.continueFrom`.
+- **A ceiling.** No answer exceeds `MAX_RESULT_BYTES` (96 KB, about 25k tokens). Past it
+  the call is refused with `tooLarge` and a remedy.
+- **Objects only.** No answer is a bare array, because an object can say it was cut short.
+
+## Several edits as one
+
+`edit.batch { steps: [{ tool, arguments }] }` applies a run of editing tools to a copy,
+each step against the document as the steps before it left it, and commits the copy only
+if every step worked (`Editor::commit`). A refused step leaves the document untouched and
+says which step and why. The run is one entry to undo. Only command tools can be batched,
+and a batch cannot reach a tool that is switched off.
+
+## Export and history
+
+`export.render`, `export.interchange`, `export.package`, `export.status` and
+`export.cancel` are the delivery half. The split is always the same: the catalogue builds
+a plan (FFmpeg arguments, files to copy, the text of an interchange file) and a `Host`
+does the writing. A destination from a caller is checked harder than one from the window:
+absolute, no `..`, the extension the format produces, and no existing file unless
+`overwrite` is set.
+
+`history.undo` and `history.redo` are offered in the app only.
 
 ## What an edit did
 
@@ -132,5 +203,35 @@ few tools that reach outside the document.
 **The assistant**, through `src-tauri/src/chat/`, which calls the same `agent::run`.
 See the "The assistant" section of `architecture.md`.
 
-There is no MCP server yet. When there is, it is another adapter over the same catalogue:
-nothing in `studio-agent` speaks a wire protocol.
+## The Model Context Protocol
+
+`studio_agent::mcp` renders the catalogue in the protocol's shapes: `descriptor(tool)` for
+`tools/list` (name, title, description, `inputSchema`, all four hints said rather than
+left to their pessimistic defaults), `result(...)` for `tools/call` (`structuredContent`
+with the same JSON as text beside it, `isError` for a refusal), and `handle(...)`, which
+answers one JSON-RPC message. Nothing in it opens a socket: a server is whatever reads
+lines and passes them to `handle`.
+
+Two names. The catalogue's `area.verb` is a valid protocol name. Model providers'
+function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gives
+`area_verb` and `find_by_wire` maps back by lookup, never by substitution.
+
+## Guardrails
+
+`crates/studio-agent/tests/contract.rs` holds every tool, present and future, to:
+
+- a name that is `area.verb`, filed under that area, unique, and valid for both carriers
+- a description long enough to choose by and short enough to carry
+- an input schema that is a closed object (`additionalProperties: false`) with every
+  argument described and camelCase, every `$ref` resolving inside it
+- hints that agree with each other and with the area (a query only reads; only the bin
+  and exports reach outside the document)
+- `expectedRevision` on exactly the tools that write
+- undo never offered to another process, and a default surface of at most 14 tools
+- a snapshot of the whole published surface, which fails on any change until
+  `CATALOGUE_VERSION` is bumped and the snapshot regenerated with
+  `STUDIO_UPDATE_SNAPSHOT=1`
+
+At run time `call` adds: an argument the schema does not name is refused with the
+spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dropped, and
+a number where thousandths are wanted is refused rather than rounded.

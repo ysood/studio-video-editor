@@ -291,12 +291,18 @@ fn a_destructive_tool_says_so_and_a_safe_one_does_not() {
     // Reaching outside the document is the exception and is worth naming: everything
     // else is a closed world, and a caller deciding whether to ask first should not be
     // told otherwise.
-    let outward: Vec<String> = catalogue()
-        .into_iter()
-        .filter(|t| t.annotations.open_world)
-        .map(|t| t.name)
-        .collect();
-    assert_eq!(outward, vec!["media.import".to_string()]);
+    for tool in catalogue().into_iter().filter(|t| t.annotations.open_world) {
+        assert!(
+            matches!(
+                tool.area,
+                studio_agent::Area::Media | studio_agent::Area::Export
+            ),
+            "{} reaches outside the document from an area that should not",
+            tool.name
+        );
+    }
+    assert!(find("media.import").unwrap().annotations.open_world);
+    assert!(!find("timeline.move_clip").unwrap().annotations.open_world);
 }
 
 #[test]

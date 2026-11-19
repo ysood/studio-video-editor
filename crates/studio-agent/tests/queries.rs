@@ -59,7 +59,7 @@ fn the_default_surface_is_short() {
     // rise it should be because someone decided to, not because tools accumulated.
     let offered = surface(&Policy::new(Surface::External));
     assert!(
-        offered.len() <= 12,
+        offered.len() <= 14,
         "the default surface has grown to {}: {:?}",
         offered.len(),
         offered.iter().map(|t| &t.name).collect::<Vec<_>>()
@@ -198,9 +198,12 @@ fn a_missing_required_argument_is_refused() {
 fn clips_can_be_found_by_track_named_as_a_person_would() {
     let session = session();
     let out = ask(&session, "query.clips", json!({ "tracks": ["V1"] })).unwrap();
-    let found = out.as_array().unwrap();
+    let found = out["clips"].as_array().unwrap();
     assert_eq!(found.len(), 2, "the picture half of each pair");
-    assert_eq!(found[0]["trackId"], found[1]["trackId"]);
+    assert_eq!(out["total"], 2);
+    // Named the way a command takes them, so what is read can be said straight back.
+    assert_eq!(found[0]["address"], "V1#1");
+    assert_eq!(found[1]["address"], "V1#2");
 }
 
 #[test]
@@ -212,16 +215,16 @@ fn conditions_narrow_rather_than_widen() {
         json!({ "tracks": ["V1"], "from": "00:00:04:00" }),
     )
     .unwrap();
-    assert_eq!(out.as_array().unwrap().len(), 1);
-    assert_eq!(out[0]["start"], 100);
+    assert_eq!(out["clips"].as_array().unwrap().len(), 1);
+    assert_eq!(out["clips"][0]["start"], 100);
 }
 
 #[test]
 fn the_bin_says_how_many_clips_hold_each_asset() {
     let session = session();
     let out = ask(&session, "query.media", Value::Null).unwrap();
-    assert_eq!(out[0]["usedByClips"], 4);
-    assert_eq!(out[0]["offline"], false);
+    assert_eq!(out["media"][0]["usedByClips"], 4);
+    assert_eq!(out["media"][0]["offline"], false);
 }
 
 #[test]

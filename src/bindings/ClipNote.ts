@@ -6,4 +6,13 @@ import type { TrackId } from "./TrackId";
  * Enough of a clip to say which one, including for one that is no longer there to look
  * up.
  */
-export type ClipNote = { id: ClipId, name: string, trackId: TrackId, start: number, duration: number, };
+export type ClipNote = { id: ClipId, 
+/**
+ * How to name the clip in a command, as in `V1#3`, as the document stands after
+ * the edit. Absent for a clip that is gone, which nothing can name any more.
+ */
+address: string | null, name: string, trackId: TrackId, 
+/**
+ * The track by the name a command can use for it, such as `V1`.
+ */
+track: string, start: number, duration: number, };

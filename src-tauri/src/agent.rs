@@ -1,25 +1,29 @@
 //! The tool catalogue, reachable from inside the app.
 //!
-//! Two commands: what can be done, and do one. Everything they expose comes from
-//! `studio-agent`, so the pane in the window and a caller in another process are
-//! offered the same list built from the same definitions, and nothing is described
-//! twice.
+//! Everything this exposes comes from `studio-agent`, so the pane in the window, the
+//! assistant and a caller in another process are offered the same list built from the
+//! same definitions, and nothing is described twice.
 //!
 //! An edit made here goes through the same session, the same validation and the same
-//! undo stack as one made by clicking, because it is the same command. The only thing
-//! this adds is a name to call it by.
+//! undo stack as one made by clicking, because it is the same command. What this adds
+//! is the two things only the shell has: a [`Host`] that can reach the disk and FFmpeg,
+//! and the person's own choice of which tools are switched on.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use studio_agent::host::ImportFailure as AgentFailure;
-use studio_agent::{Host, Policy, Surface, Tool, ToolError, ToolErrorCode};
+use studio_agent::{Host, JobStatus, Policy, Surface, Tool, ToolError, ToolErrorCode};
+use studio_core::export::package::PackagePlan;
+use studio_core::export::render::RenderPlan;
 use studio_core::ids::MediaId;
-use studio_core::model::MediaAsset;
-use tauri::{AppHandle, State};
+use studio_core::model::{MediaAsset, Project};
+use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
 use crate::commands::{allow_media, probe_file, reply_as, Source};
+use crate::jobs;
 use crate::state::{AppState, Snapshot};
 
 /// What came back, and the document if it changed.
@@ -35,17 +39,115 @@ pub struct AgentReply {
     pub snapshot: Option<Snapshot>,
 }
 
-/// What this process can do beyond the document.
-struct Shell {
-    ffprobe: Option<PathBuf>,
+/// One tool, and whether it is switched on. What a settings page lists.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolSetting {
+    pub tool: Tool,
+    pub enabled: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Which tools are switched on
+// ---------------------------------------------------------------------------
+
+/// The stored choice. Only the two lists are kept: the surface is a fact about who is
+/// calling, not a preference, and is supplied when the policy is built.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredPolicy {
+    version: u32,
+    also: Vec<String>,
+    except: Vec<String>,
+}
+
+const POLICY_VERSION: u32 = 1;
+
+fn policy_file(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("agent-tools.json"))
+}
+
+/// A file that does not parse is treated as no choice having been made. The default is
+/// the short, safe list, so falling back to it can only withhold a tool, never offer
+/// one somebody switched off... except that it could offer one they switched off, so
+/// the unreadable file is left where it is for a person to look at, and not replaced
+/// until they next change a setting.
+fn read_policy(app: &AppHandle) -> Policy {
+    let mut policy = Policy::new(Surface::InApp);
+    let stored = policy_file(app)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<StoredPolicy>(&text).ok());
+    if let Some(stored) = stored.filter(|s| s.version == POLICY_VERSION) {
+        policy.also = stored.also;
+        policy.except = stored.except;
+    }
+    policy
+}
+
+fn write_policy(app: &AppHandle, policy: &Policy) -> std::io::Result<()> {
+    let Some(path) = policy_file(app) else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let stored = StoredPolicy {
+        version: POLICY_VERSION,
+        also: policy.also.clone(),
+        except: policy.except.clone(),
+    };
+    let text = serde_json::to_string_pretty(&stored).unwrap_or_default();
+    // Beside the target and renamed, so a crash mid-write cannot leave half a file.
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, &path)
+}
+
+/// Which tools are in play, as the person last left them.
+pub fn policy(app: &AppHandle, state: &AppState) -> Policy {
+    let mut slot = state.tool_policy.lock().unwrap_or_else(|e| e.into_inner());
+    slot.get_or_insert_with(|| read_policy(app)).clone()
+}
+
+fn settings(policy: &Policy) -> Vec<ToolSetting> {
+    studio_agent::catalogue()
+        .into_iter()
+        // What can never be offered in the app is not a setting.
+        .filter(|tool| tool.available_on(Surface::InApp))
+        .map(|tool| ToolSetting {
+            enabled: policy.allows(&tool),
+            tool,
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// What this process can do beyond the document
+// ---------------------------------------------------------------------------
+
+struct Shell<'a> {
+    app: &'a AppHandle,
+    state: &'a AppState,
     offline: Vec<MediaId>,
 }
 
-impl Host for Shell {
+fn refused(error: crate::error::CommandError) -> ToolError {
+    let code = match error.code {
+        crate::error::ErrorCode::Busy => ToolErrorCode::Busy,
+        _ => ToolErrorCode::Host,
+    };
+    let out = ToolError::new(code, error.message, 0);
+    if code == ToolErrorCode::Busy {
+        out.retryable()
+    } else {
+        out
+    }
+}
+
+impl Host for Shell<'_> {
     fn probe(&self, paths: &[String]) -> Result<(Vec<MediaAsset>, Vec<AgentFailure>), ToolError> {
-        let ffprobe = self.ffprobe.as_ref().ok_or_else(|| {
-            ToolError::new(
-                ToolErrorCode::Host,
+        let ffprobe = self.state.ffprobe().ok_or_else(|| {
+            ToolError::host(
                 "ffprobe was not found. Install FFmpeg (brew install ffmpeg).",
                 0,
             )
@@ -54,7 +156,7 @@ impl Host for Shell {
         let mut assets = Vec::new();
         let mut failed = Vec::new();
         for path in paths {
-            match probe_file(ffprobe, path) {
+            match probe_file(&ffprobe, path) {
                 Ok(asset) => assets.push(asset),
                 Err(e) => failed.push(AgentFailure {
                     path: path.clone(),
@@ -68,6 +170,63 @@ impl Host for Shell {
     fn offline(&self) -> Vec<MediaId> {
         self.offline.clone()
     }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn start_render(&self, plan: RenderPlan, output: &Path) -> Result<(), ToolError> {
+        jobs::start_render(self.app, self.state, plan, output.to_path_buf()).map_err(refused)
+    }
+
+    fn write_text(&self, path: &Path, contents: &str) -> Result<(), ToolError> {
+        std::fs::write(path, contents).map_err(|e| {
+            ToolError::host(format!("could not write {}: {e}", path.display()), 0)
+                .with_remedy("check the folder exists and can be written to")
+        })
+    }
+
+    fn start_package(&self, original: &Project, plan: PackagePlan) -> Result<(), ToolError> {
+        jobs::start_package(self.app, self.state, original.clone(), plan).map_err(refused)
+    }
+
+    fn job(&self) -> JobStatus {
+        jobs::status(self.state)
+    }
+
+    fn cancel_job(&self) -> bool {
+        jobs::cancel(self.state)
+    }
+
+    fn analyse(&self, args: &[String]) -> Result<String, ToolError> {
+        let ffmpeg = self.state.ffmpeg().ok_or_else(|| {
+            ToolError::host(
+                "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
+                0,
+            )
+            .with_remedy("install FFmpeg, then try again")
+        })?;
+        let output = Command::new(ffmpeg)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| ToolError::host(format!("ffmpeg could not be run: {e}"), 0))?;
+        // The analysis filters report on stderr, and the null muxer writes nothing to
+        // stdout, so the two together are everything there is to read.
+        let mut text = String::from_utf8_lossy(&output.stderr).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stdout));
+        if !output.status.success() {
+            return Err(ToolError::host("ffmpeg could not read this file", 0)
+                .with_details(serde_json::json!({ "output": tail(&text) })));
+        }
+        Ok(text)
+    }
+}
+
+/// The end of FFmpeg's output, which is where it says what went wrong.
+fn tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().rev().take(6).collect();
+    lines.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
 fn no_project() -> ToolError {
@@ -75,10 +234,36 @@ fn no_project() -> ToolError {
         .with_remedy("open or create a project first")
 }
 
-/// What can be done from inside the app.
+// ---------------------------------------------------------------------------
+// IPC
+// ---------------------------------------------------------------------------
+
+/// What can be done from inside the app, as it is switched on now.
 #[tauri::command]
-pub fn agent_list_tools() -> Vec<Tool> {
-    studio_agent::surface(&Policy::new(Surface::InApp))
+pub fn agent_list_tools(app: AppHandle, state: State<'_, AppState>) -> Vec<Tool> {
+    studio_agent::surface(&policy(&app, &state))
+}
+
+/// Every tool there is, and whether each is switched on.
+#[tauri::command]
+pub fn agent_tool_settings(app: AppHandle, state: State<'_, AppState>) -> Vec<ToolSetting> {
+    settings(&policy(&app, &state))
+}
+
+/// Switch one tool, or one whole area, on or off, and remember it.
+#[tauri::command]
+pub fn agent_set_tool_enabled(
+    name: String,
+    enabled: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<ToolSetting>, ToolError> {
+    let mut next = policy(&app, &state);
+    next.set(&name, enabled);
+    write_policy(&app, &next)
+        .map_err(|e| ToolError::host(format!("the setting could not be saved: {e}"), 0))?;
+    *state.tool_policy.lock().unwrap_or_else(|e| e.into_inner()) = Some(next.clone());
+    Ok(settings(&next))
 }
 
 /// Do one of them.
@@ -106,8 +291,8 @@ pub fn agent_call_tool(
 /// Run one tool.
 ///
 /// The command above is a thin wrapper, and the assistant calls this directly. One path
-/// on purpose: a tool the model runs has to go through the same validation, the same
-/// undo stack and the same change event as one a pane runs, or the window would end up
+/// on purpose: a tool the model runs has to go through the same checks, the same undo
+/// stack and the same change event as one a pane runs, or the window would end up
 /// showing a document that had moved without it.
 pub fn run(
     name: &str,
@@ -116,57 +301,63 @@ pub fn run(
     app: &AppHandle,
     state: &AppState,
 ) -> Result<AgentReply, ToolError> {
-    let name = name.to_string();
-    let tool = studio_agent::find(&name).ok_or_else(|| ToolError::unknown_tool(&name, 0))?;
-
+    let policy = policy(app, state);
     let mut slot = state.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
 
-    // A question changes nothing, so it neither takes the revision check nor produces a
-    // snapshot: there is nothing new to show.
-    if tool.annotations.read_only {
-        let result = if name == "query.media" {
-            let offline = session.snapshot().offline_media;
-            studio_agent::queries::media(&session.editor, &offline)?
-        } else {
-            studio_agent::ask(&session.editor, &name, arguments)?
-        };
+    // The revision travels as an argument, which is where every carrier puts it. A
+    // caller that passed it beside the arguments instead is the same request.
+    let arguments = with_revision(name, arguments, expected_revision);
+
+    let host = Shell {
+        app,
+        state,
+        offline: session
+            .editor
+            .project()
+            .media
+            .iter()
+            .filter(|m| !Path::new(&m.path).is_file())
+            .map(|m| m.id)
+            .collect(),
+    };
+    let reply = studio_agent::call(&mut session.editor, &host, &policy, name, arguments)?;
+    if !reply.changed {
         return Ok(AgentReply {
-            result,
+            result: reply.result,
             snapshot: None,
         });
     }
 
-    let result = if name == "media.import" {
-        let paths: Vec<String> = arguments
-            .get("paths")
-            .and_then(|p| serde_json::from_value(p.clone()).ok())
-            .ok_or_else(|| {
-                ToolError::bad_arguments(
-                    "paths must be a list of strings",
-                    session.editor.revision(),
-                )
-            })?;
-        let host = Shell {
-            ffprobe: state.ffprobe(),
-            offline: session.snapshot().offline_media,
-        };
-        let out = studio_agent::import(&mut session.editor, &host, &paths, expected_revision)?;
-        // The webview can only read files it has been told about, and media brought in
-        // this way has to be readable the same as media brought in by the dialog.
-        allow_media(app, session.editor.project());
-        serde_json::to_value(out).unwrap_or(Value::Null)
-    } else {
-        let out = studio_agent::act(&mut session.editor, &name, arguments, expected_revision)?;
-        serde_json::to_value(out).unwrap_or(Value::Null)
-    };
-
+    // The webview can only read files it has been told about, and media brought in
+    // this way has to be readable the same as media brought in by the dialog.
+    allow_media(app, session.editor.project());
     // The same path every other edit takes: snapshot, release the lock, then bring the
     // menu up to date and tell the window the document moved.
     let snapshot = reply_as(app, slot, Source::Agent)
         .map_err(|e| ToolError::new(ToolErrorCode::Host, e.message, 0))?;
     Ok(AgentReply {
-        result,
+        result: reply.result,
         snapshot: Some(snapshot),
     })
+}
+
+fn with_revision(name: &str, arguments: Value, expected: Option<u64>) -> Value {
+    let Some(expected) = expected else {
+        return arguments;
+    };
+    // Only a tool that writes takes one; a question given a revision would be refused
+    // for an argument it does not have.
+    if studio_agent::find(name).is_none_or(|tool| tool.annotations.read_only) {
+        return arguments;
+    }
+    let mut object = match arguments {
+        Value::Object(object) => object,
+        Value::Null => serde_json::Map::new(),
+        other => return other,
+    };
+    object
+        .entry(studio_agent::EXPECTED_REVISION)
+        .or_insert(Value::from(expected));
+    Value::Object(object)
 }

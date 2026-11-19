@@ -18,6 +18,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use studio_core::ids::{ClipId, TrackId};
 use studio_core::model::{Clip, Project};
+use studio_core::select;
 use studio_core::time::Frame;
 use ts_rs::TS;
 
@@ -28,8 +29,13 @@ use ts_rs::TS;
 #[ts(export)]
 pub struct ClipNote {
     pub id: ClipId,
+    /// How to name the clip in a command, as in `V1#3`, as the document stands after
+    /// the edit. Absent for a clip that is gone, which nothing can name any more.
+    pub address: Option<String>,
     pub name: String,
     pub track_id: TrackId,
+    /// The track by the name a command can use for it, such as `V1`.
+    pub track: String,
     #[ts(type = "number")]
     pub start: Frame,
     #[ts(type = "number")]
@@ -37,11 +43,20 @@ pub struct ClipNote {
 }
 
 impl ClipNote {
-    fn of(track: TrackId, clip: &Clip) -> Self {
+    /// `project` is the document the clip is in: the one after the edit for a clip
+    /// that is still there, the one before for a clip that is not.
+    fn of(project: &Project, track: TrackId, clip: &Clip, still_there: bool) -> Self {
+        let sequence = project.sequence_of_track(track);
         Self {
             id: clip.id,
+            address: sequence
+                .filter(|_| still_there)
+                .and_then(|s| select::clip_address(s, clip.id)),
             name: clip.name.clone(),
             track_id: track,
+            track: sequence
+                .and_then(|s| select::track_address(s, track))
+                .unwrap_or_else(|| track.to_string()),
             start: clip.start,
             duration: clip.duration,
         }
@@ -133,12 +148,12 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         clips_created: now
             .iter()
             .filter(|(id, _)| !was.contains_key(*id))
-            .map(|(_, (track, clip))| ClipNote::of(*track, clip))
+            .map(|(_, (track, clip))| ClipNote::of(after, *track, clip, true))
             .collect(),
         clips_removed: was
             .iter()
             .filter(|(id, _)| !now.contains_key(*id))
-            .map(|(_, (track, clip))| ClipNote::of(*track, clip))
+            .map(|(_, (track, clip))| ClipNote::of(before, *track, clip, false))
             .collect(),
         ..Delta::default()
     };
@@ -176,7 +191,7 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         }
         if !changes.is_empty() {
             out.clips_changed.push(ClipChange {
-                clip: ClipNote::of(*track, clip),
+                clip: ClipNote::of(after, *track, clip, true),
                 changes,
             });
         }

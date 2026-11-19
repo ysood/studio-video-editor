@@ -7,7 +7,17 @@ import type { TrackId } from "./TrackId";
  * One clip, flattened: the things asked about a clip, without walking to its track and
  * its media to find them.
  */
-export type ClipSummary = { id: ClipId, name: string, trackId: TrackId, start: number, startTimecode: string, duration: number, 
+export type ClipSummary = { id: ClipId, 
+/**
+ * How to name this clip in a command, as in `V1#3`. True at the revision the
+ * answer was read at: an edit that adds or removes a clip before it renumbers
+ * the ones after.
+ */
+address: string, name: string, trackId: TrackId, 
+/**
+ * The track by the name a command can use for it, such as `V1`.
+ */
+track: string, start: number, startTimecode: string, duration: number, 
 /**
  * Frame after the clip's last, which is where the next clip may begin.
  */

@@ -6,4 +6,8 @@ import type { TrackKind } from "./TrackKind";
 /**
  * One track and what is on it.
  */
-export type TrackView = { id: TrackId, name: string, kind: TrackKind, enabled: boolean, locked: boolean, clips: Array<ClipSummary>, };
+export type TrackView = { id: TrackId, 
+/**
+ * How to name this track in a command. The name, unless another track shares it.
+ */
+address: string, name: string, kind: TrackKind, enabled: boolean, locked: boolean, clips: Array<ClipSummary>, };

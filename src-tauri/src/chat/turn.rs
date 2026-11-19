@@ -23,7 +23,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use studio_agent::{Policy, Surface, Tool};
+use studio_agent::Tool;
 use tauri::{AppHandle, Emitter, Manager};
 use ts_rs::TS;
 
@@ -149,8 +149,8 @@ pub fn is_waiting() -> bool {
 ///
 /// Only the dot is a problem: every name here is otherwise lower-case letters and
 /// underscores, which is already inside what the provider allows.
-pub fn wire_name(name: &str) -> String {
-    name.replace('.', "_")
+pub fn wire_name(tool: &Tool) -> String {
+    tool.wire_name()
 }
 
 /// Back from a provider name to the catalogue's, by looking it up rather than guessing.
@@ -161,7 +161,7 @@ pub fn wire_name(name: &str) -> String {
 pub fn catalogue_name(offered: &[Tool], wire: &str) -> Option<String> {
     offered
         .iter()
-        .find(|tool| wire_name(&tool.name) == wire)
+        .find(|tool| tool.wire_name() == wire)
         .map(|tool| tool.name.clone())
 }
 
@@ -172,7 +172,7 @@ pub fn tools_payload(offered: &[Tool]) -> Vec<Value> {
         .map(|tool| {
             json!({
                 "type": "function",
-                "name": wire_name(&tool.name),
+                "name": wire_name(tool),
                 "description": tool.description,
                 "parameters": tool.input_schema,
                 // Said rather than left out. Strict mode would require every property to
@@ -185,9 +185,10 @@ pub fn tools_payload(offered: &[Tool]) -> Vec<Value> {
         .collect()
 }
 
-/// The tools the assistant may use.
-fn offered() -> Vec<Tool> {
-    studio_agent::surface(&Policy::new(Surface::InApp))
+/// The tools the assistant may use: the ones switched on, and no others.
+fn offered(app: &AppHandle) -> Vec<Tool> {
+    let state = app.state::<AppState>();
+    studio_agent::surface(&crate::agent::policy(app, &state))
 }
 
 /// The calls in a finished response.
@@ -247,9 +248,9 @@ pub async fn resume(
     let head = queue.remove(0);
 
     let revision = if approved {
-        let (output, revision) = perform(app, &head, waiting.revision);
-        answer(&head, output);
-        revision
+        let ran = perform(app, &head, waiting.revision);
+        answer(&head, ran.output);
+        ran.revision
     } else {
         answer(
             &head,
@@ -264,7 +265,7 @@ pub async fn resume(
 
     if let Some(mut rest) = work_through(app, queue, revision) {
         rest.said = waiting.said;
-        return Ok(waiting_on(rest));
+        return Ok(waiting_on(app, rest));
     }
     drive(app, token, model, waiting.said).await
 }
@@ -275,7 +276,7 @@ pub async fn resume(
 /// turn that spoke, called a tool and is now being resumed brings its first half back
 /// with it.
 async fn drive(app: &AppHandle, token: &str, model: &str, said: String) -> ChatResult<TurnEnd> {
-    let offered = offered();
+    let offered = offered(app);
     let tools = tools_payload(&offered);
     let mut said = said;
 
@@ -326,7 +327,7 @@ async fn drive(app: &AppHandle, token: &str, model: &str, said: String) -> ChatR
         }
         if let Some(mut rest) = work_through(app, calls, before) {
             rest.said = said;
-            return Ok(waiting_on(rest));
+            return Ok(waiting_on(app, rest));
         }
     }
 
@@ -340,7 +341,7 @@ async fn drive(app: &AppHandle, token: &str, model: &str, said: String) -> ChatR
 
 /// Run calls in order until one needs approving. Returns what is left when so.
 fn work_through(app: &AppHandle, queue: Vec<Call>, revision: Option<u64>) -> Option<Waiting> {
-    let offered = offered();
+    let offered = offered(app);
     let mut revision = revision;
     let mut queue = queue;
 
@@ -375,52 +376,76 @@ fn work_through(app: &AppHandle, queue: Vec<Call>, revision: Option<u64>) -> Opt
         }
 
         queue.remove(0);
-        let (output, after) = perform(app, &call, revision);
-        revision = after;
+        let ran = perform(app, &call, revision);
+        revision = ran.revision;
         let _ = app.emit(
             EVENT_TOOL,
             ChatToolRun {
                 tool: name,
                 title: tool.title.clone(),
-                ok: output.get("error").is_none(),
-                detail: output
-                    .get("remedy")
-                    .or_else(|| output.get("message"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                ok: ran.ok,
+                // Why not, when it did not work: what went wrong first, since that is
+                // what somebody watching wants to know, and the way out beside it.
+                detail: (!ran.ok).then(|| {
+                    ["message", "remedy"]
+                        .iter()
+                        .filter_map(|key| ran.output.get(key).and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(". ")
+                }),
             },
         );
-        answer(&call, output);
+        answer(&call, ran.output);
     }
     None
 }
 
+/// What running one call came to.
+struct Ran {
+    /// What goes back to the model: the tool's answer, or its refusal.
+    output: Value,
+    /// Where the document is afterwards.
+    revision: Option<u64>,
+    /// Whether the tool did what it was asked. A refusal is still an answer, and the
+    /// turn goes on, but the panel should not show it as something that happened.
+    ok: bool,
+}
+
 /// Actually run one call, and say where the document is afterwards.
-fn perform(app: &AppHandle, call: &Call, revision: Option<u64>) -> (Value, Option<u64>) {
-    let offered = offered();
+fn perform(app: &AppHandle, call: &Call, revision: Option<u64>) -> Ran {
+    let offered = offered(app);
     let Some(name) = catalogue_name(&offered, &call.name) else {
-        return (
-            json!({ "error": "no such tool", "detail": call.name }),
+        return Ran {
+            output: json!({ "error": "no such tool", "detail": call.name }),
             revision,
-        );
+            ok: false,
+        };
     };
     let state = app.state::<AppState>();
     match crate::agent::run(&name, call.arguments.clone(), revision, app, &state) {
         Ok(reply) => {
+            // Every answer says where the document is, whether or not it moved it.
             let after = reply
-                .snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.history.revision)
+                .result
+                .get("revision")
+                .and_then(Value::as_u64)
                 .or(revision);
-            (reply.result, after)
+            Ran {
+                output: reply.result,
+                revision: after,
+                ok: true,
+            }
         }
         // A refusal is not a failure of the turn. It is information, and the remedy on
         // it is written for whoever reads it: the model can act on "name the sequence"
         // in a way it cannot act on an exception.
-        Err(error) => (
-            serde_json::to_value(&error).unwrap_or_else(|_| json!({ "error": "failed" })),
-            revision,
-        ),
+        Err(error) => Ran {
+            // The document may have moved under a stale call; the refusal says where
+            // it is now, and that is what the next call should be aimed at.
+            revision: Some(error.revision).filter(|r| *r != 0).or(revision),
+            output: serde_json::to_value(&error).unwrap_or_else(|_| json!({ "error": "failed" })),
+            ok: false,
+        },
     }
 }
 
@@ -437,9 +462,9 @@ fn answer(call: &Call, output: Value) {
     }));
 }
 
-fn waiting_on(waiting: Waiting) -> TurnEnd {
+fn waiting_on(app: &AppHandle, waiting: Waiting) -> TurnEnd {
     let call = waiting.queue[0].clone();
-    let described = catalogue_name(&offered(), &call.name)
+    let described = catalogue_name(&offered(app), &call.name)
         .and_then(|name| studio_agent::find(&name))
         .map(|tool| (tool.name, tool.title, tool.description))
         .unwrap_or_else(|| (call.name.clone(), call.name.clone(), String::new()));
@@ -521,12 +546,17 @@ fn instructions(app: &AppHandle) -> String {
 mod tests {
     use super::*;
 
+    /// What is offered before anybody has changed a setting.
+    fn offered() -> Vec<Tool> {
+        studio_agent::surface(&studio_agent::Policy::new(studio_agent::Surface::InApp))
+    }
+
     #[test]
     fn every_tool_name_crosses_and_comes_back() {
         let offered = studio_agent::catalogue();
         assert!(!offered.is_empty());
         for tool in &offered {
-            let wire = wire_name(&tool.name);
+            let wire = wire_name(tool);
             assert!(
                 wire.len() <= 64
                     && !wire.is_empty()
@@ -548,7 +578,7 @@ mod tests {
         // If two did, one of them could never be run: the name coming back would resolve
         // to whichever was found first, and the other's calls would go to the wrong tool.
         let offered = studio_agent::catalogue();
-        let mut seen: Vec<String> = offered.iter().map(|t| wire_name(&t.name)).collect();
+        let mut seen: Vec<String> = offered.iter().map(wire_name).collect();
         let total = seen.len();
         seen.sort();
         seen.dedup();

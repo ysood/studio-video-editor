@@ -1,0 +1,357 @@
+//! The rules every tool has to keep, checked against the whole catalogue.
+//!
+//! These are the guardrails. Each one is a property a caller leans on without being
+//! told, so each one is asserted here for every tool there is, including the ones that
+//! have not been written yet: a tool added tomorrow is held to all of this the moment
+//! it is added to its area.
+
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use studio_agent::{catalogue, find_by_wire, mcp, Area, Policy, Surface, CATALOGUE_VERSION};
+
+#[test]
+fn a_tool_is_named_for_the_area_it_is_filed_under() {
+    for tool in catalogue() {
+        let (area, verb) = tool
+            .name
+            .split_once('.')
+            .unwrap_or_else(|| panic!("{} is not area.verb", tool.name));
+        assert_eq!(
+            area,
+            tool.area.as_str(),
+            "{} is filed under another area",
+            tool.name
+        );
+        assert!(
+            !verb.is_empty() && verb.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+            "{}: the part after the dot is lower case words joined by underscores",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn every_area_is_listed_once_and_every_tool_is_in_a_listed_area() {
+    let listed: BTreeSet<&str> = Area::ALL.iter().map(|a| a.as_str()).collect();
+    assert_eq!(listed.len(), Area::ALL.len(), "an area is listed twice");
+    for tool in catalogue() {
+        assert!(listed.contains(tool.area.as_str()), "{}", tool.name);
+    }
+}
+
+#[test]
+fn names_are_unique_and_fit_every_carrier() {
+    let tools = catalogue();
+    let names: BTreeSet<_> = tools.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names.len(), tools.len(), "two tools share a name");
+
+    let wires: BTreeSet<_> = tools.iter().map(|t| t.wire_name()).collect();
+    assert_eq!(wires.len(), tools.len(), "two tools share a wire name");
+
+    for tool in &tools {
+        // The Model Context Protocol: 1 to 128 of letters, digits, underscore, hyphen
+        // and dot.
+        assert!(
+            (1..=128).contains(&tool.name.len())
+                && tool
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)),
+            "{} is not a name the protocol allows",
+            tool.name
+        );
+        // The model providers' function calling: 1 to 64 of letters, digits,
+        // underscore and hyphen.
+        let wire = tool.wire_name();
+        assert!(
+            (1..=64).contains(&wire.len())
+                && wire
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)),
+            "{wire} is not a name a model provider allows"
+        );
+        assert_eq!(
+            find_by_wire(&wire).map(|t| t.name),
+            Some(tool.name.clone()),
+            "{wire} does not lead back to its tool"
+        );
+    }
+}
+
+#[test]
+fn every_tool_says_enough_to_be_chosen() {
+    for tool in catalogue() {
+        let words = tool.description.split_whitespace().count();
+        assert!(
+            words >= 8,
+            "{}: a description of {words} words does not say what it does",
+            tool.name
+        );
+        assert!(
+            tool.description.len() <= 1024,
+            "{}: a description this long costs every caller on every turn",
+            tool.name
+        );
+        assert!(
+            !tool.title.is_empty() && tool.title.len() <= 60,
+            "{}",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn an_input_schema_is_closed_and_every_argument_is_described() {
+    for tool in catalogue() {
+        let schema = &tool.input_schema;
+        assert_eq!(schema["type"], "object", "{}", tool.name);
+        assert_eq!(
+            schema["additionalProperties"], false,
+            "{}: an argument the schema does not name has to be refused",
+            tool.name
+        );
+        assert!(
+            schema.get("$schema").is_none(),
+            "{}: carries a dialect nobody reads",
+            tool.name
+        );
+        let properties = schema["properties"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{} has no properties", tool.name));
+        for (name, property) in properties {
+            let described = property.get("description").and_then(Value::as_str);
+            assert!(
+                described.is_some_and(|d| d.len() >= 8),
+                "{}.{name} is not described",
+                tool.name
+            );
+            assert!(
+                name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                    && name.chars().all(|c| c.is_ascii_alphanumeric()),
+                "{}.{name} is not camelCase",
+                tool.name
+            );
+        }
+        for required in schema["required"].as_array().into_iter().flatten() {
+            let name = required.as_str().unwrap();
+            assert!(
+                properties.contains_key(name),
+                "{} requires {name}, which it does not have",
+                tool.name
+            );
+        }
+    }
+}
+
+#[test]
+fn every_reference_in_a_schema_resolves_inside_it() {
+    fn refs(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if let Some(Value::String(r)) = map.get("$ref") {
+                    out.push(r.clone());
+                }
+                map.values().for_each(|v| refs(v, out));
+            }
+            Value::Array(items) => items.iter().for_each(|v| refs(v, out)),
+            _ => {}
+        }
+    }
+    for tool in catalogue() {
+        let mut found = Vec::new();
+        refs(&tool.input_schema, &mut found);
+        for reference in found {
+            let pointer = reference
+                .strip_prefix('#')
+                .unwrap_or_else(|| panic!("{}: {reference} points outside the schema", tool.name));
+            assert!(
+                tool.input_schema.pointer(pointer).is_some(),
+                "{}: {reference} resolves to nothing",
+                tool.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hints_agree_with_each_other_and_with_the_area() {
+    for tool in catalogue() {
+        let a = tool.annotations;
+        if a.read_only {
+            assert!(!a.destructive, "{}: reads and destroys", tool.name);
+            assert!(
+                a.idempotent,
+                "{}: a question asked twice is the same question",
+                tool.name
+            );
+        }
+        if tool.area == Area::Query {
+            assert!(
+                a.read_only,
+                "{}: everything under query only reads",
+                tool.name
+            );
+            assert!(
+                !a.open_world,
+                "{}: a query reads the document, nothing else",
+                tool.name
+            );
+        }
+        if a.open_world {
+            assert!(
+                matches!(tool.area, Area::Media | Area::Export),
+                "{}: only the bin and exports reach outside the document",
+                tool.name
+            );
+        }
+        assert!(
+            !tool.surfaces.is_empty(),
+            "{} is offered nowhere",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn only_a_tool_that_changes_something_takes_a_revision() {
+    for tool in catalogue() {
+        let takes = tool.input_schema["properties"]
+            .get("expectedRevision")
+            .is_some();
+        assert_eq!(
+            takes, !tool.annotations.read_only,
+            "{}: expectedRevision is for the tools that write, and for all of them",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn undo_is_never_offered_to_another_process() {
+    let outside = Policy {
+        surface: Surface::External,
+        also: Area::ALL.iter().map(|a| a.as_str().to_string()).collect(),
+        except: Vec::new(),
+    };
+    for tool in studio_agent::surface(&outside) {
+        assert_ne!(tool.area, Area::History, "{}", tool.name);
+    }
+}
+
+#[test]
+fn the_default_surface_stays_short_enough_to_read() {
+    for surface in [Surface::InApp, Surface::External] {
+        let offered = studio_agent::surface(&Policy::new(surface));
+        assert!(
+            offered.len() <= 14,
+            "{} tools are offered by default; every one costs a caller on every turn",
+            offered.len()
+        );
+    }
+}
+
+#[test]
+fn a_descriptor_is_what_the_protocol_asks_for() {
+    for tool in catalogue() {
+        let d = mcp::descriptor(&tool);
+        assert_eq!(d["name"], json!(tool.name));
+        assert!(d["description"].is_string());
+        assert_eq!(d["inputSchema"]["type"], "object");
+        for hint in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ] {
+            assert!(
+                d["annotations"][hint].is_boolean(),
+                "{}: {hint} is left to a default that assumes the worst",
+                tool.name
+            );
+        }
+    }
+}
+
+/// The whole published surface, as one value that can be compared.
+fn surface_snapshot() -> Value {
+    let tools: Vec<Value> = catalogue()
+        .iter()
+        .map(|tool| {
+            json!({
+                "name": tool.name,
+                "title": tool.title,
+                "description": tool.description,
+                "annotations": tool.annotations,
+                "surfaces": tool.surfaces,
+                "default": tool.in_default_surface,
+                "inputSchema": tool.input_schema,
+            })
+        })
+        .collect();
+    json!({ "version": CATALOGUE_VERSION, "tools": tools })
+}
+
+/// The catalogue is an interface other programs are written against, so it does not
+/// change by accident. This compares it with a copy kept beside the tests.
+///
+/// When it fails because you meant to change a tool: bump `CATALOGUE_VERSION` in
+/// `src/lib.rs`, then run the tests once with `STUDIO_UPDATE_SNAPSHOT=1` to write the
+/// new copy, and commit both.
+#[test]
+fn the_published_surface_only_changes_on_purpose() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/catalogue.json");
+    let now = surface_snapshot();
+    if std::env::var_os("STUDIO_UPDATE_SNAPSHOT").is_some() {
+        let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let kept: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| {
+            panic!(
+                "no snapshot at {}; run once with STUDIO_UPDATE_SNAPSHOT=1",
+                path.display()
+            )
+        });
+    if kept == now {
+        return;
+    }
+    let names = |v: &Value| -> BTreeSet<String> {
+        v["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect()
+    };
+    let (was, is) = (names(&kept), names(&now));
+    let added: Vec<_> = is.difference(&was).collect();
+    let removed: Vec<_> = was.difference(&is).collect();
+    let changed: Vec<String> = now["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| {
+            let name = &t["name"];
+            kept["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|k| &k["name"] == name && k != *t)
+        })
+        .filter_map(|t| t["name"].as_str().map(str::to_string))
+        .collect();
+    let bumped = kept["version"] != now["version"];
+    panic!(
+        "the catalogue changed. added: {added:?} removed: {removed:?} changed: {changed:?}. \
+         {} Then run with STUDIO_UPDATE_SNAPSHOT=1 and commit the snapshot.",
+        if bumped {
+            "CATALOGUE_VERSION was bumped."
+        } else {
+            "Bump CATALOGUE_VERSION in src/lib.rs first."
+        }
+    );
+}

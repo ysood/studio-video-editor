@@ -2,14 +2,14 @@
 //! fresh [`Snapshot`]. Long work (probing, rendering, packaging) runs off the main thread.
 
 use crate::error::{CommandError, CommandResult, ErrorCode};
+use crate::jobs;
 use crate::menu;
-use crate::state::{AppState, Job, Session, Snapshot};
+use crate::state::{AppState, Session, Snapshot};
 use crate::tools::{self, ToolsStatus};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::MutexGuard;
 use std::thread;
 use studio_core::export::render::{self, RenderSettings};
 use studio_core::export::{fcp7, otio, package};
@@ -416,13 +416,6 @@ pub fn export_package(
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     let root = absolute(&folder)?;
-    let mut job = state.job.lock().unwrap_or_else(|e| e.into_inner());
-    if job.is_some() {
-        return Err(CommandError::new(
-            ErrorCode::Busy,
-            "another export is running",
-        ));
-    }
     let project = state
         .session()
         .as_ref()
@@ -434,32 +427,7 @@ pub fn export_package(
         CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
     })?;
     let plan = package::plan(&project, sequence, &root);
-    let total = plan.total_bytes().max(1);
-    *job = Some(Job {
-        child: Arc::new(Mutex::new(None)),
-    });
-    drop(job);
-
-    thread::spawn(move || {
-        let progress_app = app.clone();
-        let result = package::write(&project, &plan, |bytes| {
-            let _ = progress_app.emit(
-                EVENT_PROGRESS,
-                JobProgress {
-                    kind: JobKind::Package,
-                    fraction: bytes as f64 / total as f64,
-                },
-            );
-        });
-        finish(
-            &app,
-            JobKind::Package,
-            root.display().to_string(),
-            result.map_err(|e| e.to_string()),
-            false,
-        );
-    });
-    Ok(())
+    jobs::start_package(&app, &state, project, plan)
 }
 
 #[tauri::command]
@@ -471,19 +439,6 @@ pub fn render_start(
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     let output = absolute(&path)?;
-    let ffmpeg = state.ffmpeg().ok_or_else(|| {
-        CommandError::new(
-            ErrorCode::Tool,
-            "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
-        )
-    })?;
-    let mut job = state.job.lock().unwrap_or_else(|e| e.into_inner());
-    if job.is_some() {
-        return Err(CommandError::new(
-            ErrorCode::Busy,
-            "another export is running",
-        ));
-    }
     let plan = {
         let slot = state.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
@@ -492,111 +447,12 @@ pub fn render_start(
         })?;
         render::plan(project, sequence, settings, &output)?
     };
-
-    let mut child = Command::new(ffmpeg)
-        .args(&plan.args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = child.stdout.take().expect("stdout was piped");
-    let stderr = child.stderr.take().expect("stderr was piped");
-    let shared = Arc::new(Mutex::new(Some(child)));
-    *job = Some(Job {
-        child: shared.clone(),
-    });
-    drop(job);
-
-    // Drain stderr on its own thread so a chatty FFmpeg never blocks on a full pipe.
-    let stderr_reader = thread::spawn(move || {
-        let mut text = String::new();
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if text.len() < 16 * 1024 {
-                text.push_str(&line);
-                text.push('\n');
-            }
-        }
-        text
-    });
-
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Some(us) = render::parse_progress(&line) {
-                let fraction = (us as f64 / plan.duration_us.max(1) as f64).clamp(0.0, 1.0);
-                let _ = app.emit(
-                    EVENT_PROGRESS,
-                    JobProgress {
-                        kind: JobKind::Render,
-                        fraction,
-                    },
-                );
-            }
-        }
-        let status = shared
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .map(|mut c| c.wait());
-        let errors = stderr_reader.join().unwrap_or_default();
-        let (result, cancelled) = match status {
-            Some(Ok(s)) if s.success() => (Ok(()), false),
-            Some(Ok(_)) => (Err(last_line(&errors)), false),
-            Some(Err(e)) => (Err(e.to_string()), false),
-            None => (Err("cancelled".to_string()), true),
-        };
-        if result.is_err() {
-            let _ = std::fs::remove_file(&output);
-        }
-        finish(
-            &app,
-            JobKind::Render,
-            output.display().to_string(),
-            result,
-            cancelled,
-        );
-    });
-    Ok(())
+    jobs::start_render(&app, &state, plan, output)
 }
 
 #[tauri::command]
 pub fn render_cancel(state: State<'_, AppState>) {
-    let job = state.job.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(job) = job.as_ref() {
-        if let Some(mut child) = job.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn finish(
-    app: &AppHandle,
-    kind: JobKind,
-    output: String,
-    result: Result<(), String>,
-    cancelled: bool,
-) {
-    if let Some(state) = app.try_state::<AppState>() {
-        *state.job.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-    let _ = app.emit(
-        EVENT_FINISHED,
-        JobFinished {
-            kind,
-            ok: result.is_ok(),
-            cancelled,
-            output,
-            message: result.err(),
-        },
-    );
-}
-
-fn last_line(text: &str) -> String {
-    text.lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("ffmpeg failed")
-        .to_string()
+    jobs::cancel(&state);
 }
 
 /// Position the native preview surface over the viewer's matte (ADR-0003). The rect

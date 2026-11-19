@@ -61,101 +61,154 @@ pub enum TrackChoice {
 #[ts(export)]
 pub enum EditCommand {
     /// Renames the project. The name is trimmed and must be 1 to 256 characters.
-    RenameProject { name: String },
+    RenameProject {
+        /// The new name, 1 to 256 characters.
+        name: String,
+    },
     /// The frame rate can change only while that sequence is empty, because every
     /// frame count stored in it is relative to the rate.
     SetSequenceFormat {
+        /// The sequence to change.
         sequence_id: SequenceId,
+        /// The whole format: frame size in pixels (even, at most 8192), frame rate as
+        /// a fraction such as 24000/1001, and sample rate (44100, 48000 or 96000).
         format: SequenceFormat,
     },
     /// A new empty sequence, which becomes the last in the bin.
     AddSequence {
+        /// What to call it, 1 to 256 characters.
         name: String,
+        /// Frame size in pixels (even, at most 8192), frame rate as a fraction such as
+        /// 24/1, and sample rate (44100, 48000 or 96000).
         format: SequenceFormat,
     },
-    /// Rejected for the last sequence: a project always has one.
-    RemoveSequence { sequence_id: SequenceId },
+    /// Removes one sequence and everything on its timeline. The media it used stays in
+    /// the bin. Rejected for the last sequence: a project always has one.
+    RemoveSequence {
+        /// The sequence to remove, with everything on its timeline.
+        sequence_id: SequenceId,
+    },
     /// Renames one sequence. The name is trimmed and must be 1 to 256 characters.
     RenameSequence {
+        /// The sequence to rename.
         sequence_id: SequenceId,
+        /// The new name, 1 to 256 characters.
         name: String,
     },
     /// Adds probed assets to the bin. An asset whose path is already in the bin is skipped.
     ImportMedia { assets: Vec<MediaAsset> },
-    /// Rejected while any clip uses the media.
-    RemoveMedia { media_id: MediaId },
+    /// Takes one asset out of the bin. The file on disk is not touched. Rejected
+    /// while any clip on any timeline still uses the media.
+    RemoveMedia {
+        /// The asset to take out of the bin.
+        media_id: MediaId,
+    },
     /// Adds an empty track of this kind, named from the kind and how many of that kind
     /// there already are (V1, V2, A1). It goes last among its own kind, which puts a new
     /// video track on top of the stack and a new audio track at the bottom. The new
     /// track's id comes back in the report.
     AddTrack {
+        /// The sequence to add the track to.
         sequence_id: SequenceId,
+        /// `video` or `audio`.
         kind: TrackKind,
     },
     /// Removes a track and every clip on it. Rejected while the track is locked. A
     /// track knows its own sequence, so the command does not name one.
-    RemoveTrack { track_id: TrackId },
+    RemoveTrack {
+        /// The track to remove, with every clip on it.
+        track_id: TrackId,
+    },
     /// Turns a track's output on or off, and locks or unlocks it against editing. A
     /// field left `None` keeps the value it had, so either can be set without sending
     /// the other back unchanged. A disabled track still holds its clips; it is left out
     /// of playback and of the render. Locking changes what may be edited, not what
     /// plays.
     SetTrackState {
+        /// The track to change.
         track_id: TrackId,
+        /// False leaves the track out of playback and the render. Left out, unchanged.
         enabled: Option<bool>,
+        /// True refuses every edit to the track's clips. Left out, unchanged.
         locked: Option<bool>,
     },
     /// Places media on the timeline. `video_track` and `audio_track` each say where that
     /// stream goes, or that it is left out; two streams placed together are linked.
     InsertMedia {
+        /// The sequence to place it in.
         sequence_id: SequenceId,
+        /// The asset in the bin to place.
         media_id: MediaId,
+        /// Where on the timeline the clip begins. `end` appends after everything.
         #[ts(type = "number")]
         start: Frame,
+        /// How far into the media the clip begins. Zero, or `start`, is its first
+        /// frame.
         #[ts(type = "number")]
         source_start: Frame,
         /// Defaults to the rest of the media, or five seconds for a still image.
         #[ts(type = "number | null")]
         duration: Option<Frame>,
+        /// Where the picture goes.
         video_track: TrackChoice,
+        /// Where the sound goes.
         audio_track: TrackChoice,
     },
     /// Moves a clip and its link group in time. `track_id` moves only this clip to
     /// another track of the same kind.
     MoveClip {
+        /// The clip to move.
         clip_id: ClipId,
+        /// Where its first frame goes.
         #[ts(type = "number")]
         start: Frame,
+        /// Another track of the same kind to move this clip to. Left out, it stays on
+        /// its track.
         track_id: Option<TrackId>,
     },
     /// Moves one edge of a clip and its link group to `frame`, clamped so the clip stays
     /// at least one frame long, inside its media, and clear of neighbouring clips.
     TrimClip {
+        /// The clip to trim.
         clip_id: ClipId,
+        /// Which edge moves: `start` or `end`.
         edge: ClipEdge,
+        /// Where on the timeline that edge goes.
         #[ts(type = "number")]
         frame: Frame,
     },
     /// Splits every listed clip (and its link group) that spans `at`.
     SplitClips {
+        /// The clips to cut. One that does not span the frame is left alone.
         clip_ids: Vec<ClipId>,
+        /// The frame to cut at, which becomes the first frame of each right half.
         #[ts(type = "number")]
         at: Frame,
     },
     /// Removes each listed clip and the rest of its link group, so deleting a picture
     /// takes its sound with it. Rejected if any of them sits on a locked track.
-    DeleteClips { clip_ids: Vec<ClipId> },
+    DeleteClips {
+        /// The clips to remove.
+        clip_ids: Vec<ClipId>,
+    },
     /// Takes clips out of playback and the render while leaving them in place on the
     /// timeline. Reaches the whole link group, and is rejected if any of them sits on a
     /// locked track.
     SetClipsEnabled {
+        /// The clips to turn on or off.
         clip_ids: Vec<ClipId>,
+        /// False takes them out of playback and the render; true puts them back.
         enabled: bool,
     },
     /// Renames one clip. Unlike the commands that change timing, this does not reach
     /// the link group: a picture and its sound can be named separately. The name is
     /// trimmed and must be 1 to 256 characters, and the clip's track must be unlocked.
-    RenameClip { clip_id: ClipId, name: String },
+    RenameClip {
+        /// The clip to rename.
+        clip_id: ClipId,
+        /// The new name, 1 to 256 characters.
+        name: String,
+    },
     /// Moves, scales, rotates or fades the picture of each listed clip. A field left
     /// `None` keeps the value it had, so a panel commits one number at a time without
     /// having to send the rest back unchanged. Out of range values are clamped, and
@@ -164,18 +217,33 @@ pub enum EditCommand {
     ///
     /// Unlike the timing commands this does not reach the link group: a transform
     /// belongs to the picture, and the audio half of a pair has none.
+    ///
+    /// Every number is a whole count of thousandths, never a fraction: 1000 is one
+    /// pixel, one degree, or a factor of one. Half opacity is 500, not 0.5.
     SetClipsTransform {
+        /// The clips to change. They have to be on video tracks.
         clip_ids: Vec<ClipId>,
+        /// Where the picture sits, as x and y in thousandths of a pixel right and down
+        /// from the centre of the frame. Zero for both is centred.
         position: Option<Offset>,
+        /// Size, as x and y in thousandths of the size the picture has when fitted to
+        /// the frame. 1000 for both is unchanged; 500 is half size.
         scale: Option<Scale>,
+        /// Clockwise turn in thousandths of a degree, so 90000 is a quarter turn.
         rotation: Option<Milli>,
+        /// The point the picture scales and turns about, as x and y in thousandths of
+        /// a pixel from the centre of the picture.
         anchor: Option<Offset>,
+        /// 1000 is opaque and 0 is invisible.
         opacity: Option<Milli>,
     },
     /// Breaks the link between a picture and its sound so that each can then be moved,
     /// trimmed and deleted on its own. Unlinking any clip unlinks the whole group it
     /// belonged to.
-    UnlinkClips { clip_ids: Vec<ClipId> },
+    UnlinkClips {
+        /// Any clip of each pair to separate.
+        clip_ids: Vec<ClipId>,
+    },
 }
 
 impl EditCommand {

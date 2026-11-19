@@ -94,8 +94,30 @@ impl Editor {
             return Ok(report);
         }
         let previous = std::mem::replace(&mut self.project, next);
+        self.record(command.label(), previous);
+        Ok(report)
+    }
+
+    /// Replace the document with one that several commands produced, as a single step.
+    ///
+    /// For a caller that applied a run of commands to a copy and wants them to land
+    /// together or not at all: the undo stack gets one entry, so undoing takes the
+    /// whole run back, and nothing is recorded if the copy ended where it began. The
+    /// document is validated again here rather than trusted, because this is the one
+    /// way in that does not go through [`apply`].
+    pub fn commit(&mut self, next: Project, label: &'static str) -> Result<(), EditError> {
+        next.validate()?;
+        if next == self.project {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.project, next);
+        self.record(label, previous);
+        Ok(())
+    }
+
+    fn record(&mut self, label: &'static str, previous: Project) {
         self.undo.push(Entry {
-            label: command.label(),
+            label,
             project: previous,
             revision: self.revision,
         });
@@ -105,7 +127,6 @@ impl Editor {
         self.redo.clear();
         self.revision = self.next_revision;
         self.next_revision += 1;
-        Ok(report)
     }
 
     pub fn undo(&mut self) -> bool {
@@ -257,6 +278,49 @@ mod tests {
         let mut editor = Editor::opened(project_with(vec![]));
         assert!(editor.apply(&rename("   ")).is_err());
         editor.apply(&rename("Test")).unwrap();
+        assert!(!editor.history_state().can_undo);
+    }
+
+    #[test]
+    fn a_committed_run_of_edits_is_one_step_to_undo() {
+        let mut editor = Editor::opened(project_with(vec![]));
+        let start = editor.revision();
+        let mut scratch = Editor::new(editor.project().clone());
+        scratch.apply(&rename("A")).unwrap();
+        scratch.apply(&rename("B")).unwrap();
+        editor
+            .commit(scratch.project().clone(), "Several edits")
+            .unwrap();
+        assert_eq!(editor.project().name, "B");
+        assert_ne!(editor.revision(), start);
+        assert_eq!(
+            editor.history_state().undo_label.as_deref(),
+            Some("Several edits")
+        );
+        assert!(editor.undo());
+        assert_eq!(
+            editor.project().name,
+            "Test",
+            "both edits went back at once"
+        );
+        assert!(!editor.undo());
+    }
+
+    #[test]
+    fn committing_a_document_that_did_not_change_records_nothing() {
+        let mut editor = Editor::opened(project_with(vec![]));
+        let same = editor.project().clone();
+        editor.commit(same, "Several edits").unwrap();
+        assert!(!editor.history_state().can_undo);
+    }
+
+    #[test]
+    fn committing_an_invalid_document_is_refused_and_changes_nothing() {
+        let mut editor = Editor::opened(project_with(vec![]));
+        let mut broken = editor.project().clone();
+        broken.sequences.clear();
+        assert!(editor.commit(broken, "Several edits").is_err());
+        assert_eq!(editor.project().sequences.len(), 1);
         assert!(!editor.history_state().can_undo);
     }
 

@@ -17,6 +17,7 @@
 
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
 use crate::model::{Clip, MediaKind, Project, Sequence, SequenceFormat, Track, TrackKind};
+use crate::select;
 use crate::time::{timecode, Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -58,8 +59,14 @@ pub struct ProjectOverview {
 #[ts(export)]
 pub struct ClipSummary {
     pub id: ClipId,
+    /// How to name this clip in a command, as in `V1#3`. True at the revision the
+    /// answer was read at: an edit that adds or removes a clip before it renumbers
+    /// the ones after.
+    pub address: String,
     pub name: String,
     pub track_id: TrackId,
+    /// The track by the name a command can use for it, such as `V1`.
+    pub track: String,
     #[ts(type = "number")]
     pub start: Frame,
     pub start_timecode: String,
@@ -90,6 +97,8 @@ pub struct ClipSummary {
 #[ts(export)]
 pub struct TrackView {
     pub id: TrackId,
+    /// How to name this track in a command. The name, unless another track shares it.
+    pub address: String,
     pub name: String,
     pub kind: TrackKind,
     pub enabled: bool,
@@ -157,8 +166,12 @@ pub fn clip_summary(
     let media_id = clip.source.media_id();
     ClipSummary {
         id: clip.id,
+        // Both fall back to the id, which every command also accepts, so a caller is
+        // never handed something it cannot say back.
+        address: select::clip_address(sequence, clip.id).unwrap_or_else(|| clip.id.to_string()),
         name: clip.name.clone(),
         track_id: track.id,
+        track: select::track_address(sequence, track.id).unwrap_or_else(|| track.id.to_string()),
         start: clip.start,
         start_timecode: timecode(clip.start, rate),
         duration: clip.duration,
@@ -194,6 +207,8 @@ pub fn describe(
             .iter()
             .map(|track| TrackView {
                 id: track.id,
+                address: select::track_address(sequence, track.id)
+                    .unwrap_or_else(|| track.id.to_string()),
                 name: track.name.clone(),
                 kind: track.kind,
                 enabled: track.enabled,

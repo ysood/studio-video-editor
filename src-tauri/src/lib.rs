@@ -5,6 +5,7 @@ mod agent;
 mod chat;
 mod commands;
 mod error;
+mod jobs;
 mod menu;
 mod peaks;
 mod recents;
@@ -52,6 +53,8 @@ pub fn run() {
             commands::viewer_pause,
             commands::viewer_seek,
             agent::agent_list_tools,
+            agent::agent_tool_settings,
+            agent::agent_set_tool_enabled,
             agent::agent_call_tool,
             chat::chat_status,
             chat::chat_sign_in,

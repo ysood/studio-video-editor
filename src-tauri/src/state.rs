@@ -56,6 +56,11 @@ pub struct AppState {
     /// around. Both reference editors open on a hub instead.
     session: Mutex<Option<Session>>,
     pub job: Mutex<Option<Job>>,
+    /// What the job is doing, or how the last one ended, for a caller that asks rather
+    /// than listens.
+    pub job_status: Mutex<studio_agent::JobStatus>,
+    /// Which tools the assistant may use. Read from disk the first time it is wanted.
+    pub tool_policy: Mutex<Option<studio_agent::Policy>>,
     ffmpeg: Mutex<Option<PathBuf>>,
     ffprobe: Mutex<Option<PathBuf>>,
 }
@@ -65,6 +70,8 @@ impl AppState {
         Self {
             session: Mutex::new(None),
             job: Mutex::new(None),
+            job_status: Mutex::new(studio_agent::JobStatus::Idle),
+            tool_policy: Mutex::new(None),
             ffmpeg: Mutex::new(None),
             ffprobe: Mutex::new(None),
         }

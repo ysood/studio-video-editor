@@ -8,50 +8,80 @@
 //! catalogue serves a pane inside the app, a server in front of it, and a process with
 //! no window at all.
 //!
-//! Three ideas carry the design.
+//! Four ideas carry the design.
 //!
 //! The catalogue is derived, not written. Tool names, argument schemas and descriptions
 //! come from the command enum itself, so a command added later arrives with a tool
 //! already attached rather than needing one remembered.
 //!
-//! Everything is in the catalogue; only a little is offered. A long list of tools is the
-//! usual way a caller gets worse rather than better, because every entry costs it
-//! attention on every turn. [`catalogue`] holds all of them and [`surface`] decides
-//! which are put in front of anyone.
+//! Everything is in the catalogue; only what is switched on is offered, and only what is
+//! offered can be called. A long list of tools is the usual way a caller gets worse
+//! rather than better, because every entry costs it attention on every turn.
+//! [`catalogue`] holds all of them and a [`Policy`] decides which are in play.
 //!
 //! A refusal is an answer. The document turning an edit down is how a caller learns what
 //! it may do, so errors carry what to do instead and whether trying again could help.
+//!
+//! There is one way in. [`call`] is the only function a carrier needs: it checks the
+//! policy, the arguments and the revision, runs the tool, and hands back an object that
+//! says where the document now is. A pane, a model's function call and a protocol
+//! server all go through it, so none of them can skip a check the others make.
 
+pub mod areas;
 pub mod commands;
 pub mod delta;
 pub mod error;
 pub mod host;
+pub mod mcp;
 pub mod queries;
 pub mod schema;
 pub mod session;
 pub mod tool;
 
 use schemars::schema_for;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use ts_rs::TS;
 
 pub use delta::{delta, Delta};
 pub use error::{ToolError, ToolErrorCode};
-pub use host::{Host, NoHost};
+pub use host::{Host, JobStatus, NoHost};
 pub use session::Session;
 pub use tool::{Annotations, Area, Surface, Tool};
 
-/// Which tools a caller is offered.
+/// The shape of the catalogue, as a version a caller can pin.
 ///
-/// The default is deliberately short. Everything not in it is still in the catalogue and
-/// still reachable by name, so widening this is a decision someone makes rather than a
-/// thing they have to build.
-#[derive(Debug, Clone, PartialEq)]
+/// Changed whenever a tool is added, removed or renamed, or an argument or a result
+/// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
+/// when it moves without this moving with it, so the surface cannot change by accident.
+pub const CATALOGUE_VERSION: &str = "2.0.0";
+
+/// The argument every tool that changes something accepts, on top of its own.
+pub const EXPECTED_REVISION: &str = "expectedRevision";
+
+/// The largest answer a tool may give, in bytes of JSON.
+///
+/// Roughly twenty five thousand tokens, which is where an answer stops being something
+/// a model reads and becomes something that crowds out everything else it was holding.
+/// The reading tools stay far below it by default; this is the backstop for when a
+/// caller asks for everything at once.
+pub const MAX_RESULT_BYTES: usize = 96 * 1024;
+
+/// Which tools are in play for a caller.
+///
+/// The default is deliberately short. Everything not in it is still in the catalogue
+/// and can be switched on, by name or a whole area at a time, which is what a settings
+/// page drives. A tool that is not in play is not offered and cannot be called.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Policy {
     pub surface: Surface,
-    /// Names beyond the default set. An area's name on its own means all of it.
+    /// Names switched on beyond the default set. An area's name on its own means all
+    /// of it.
     pub also: Vec<String>,
-    /// Names to withhold, which wins over everything else.
+    /// Names switched off, which wins over everything else.
     pub except: Vec<String>,
 }
 
@@ -64,10 +94,13 @@ impl Policy {
         }
     }
 
-    fn allows(&self, tool: &Tool) -> bool {
-        if !tool.available_on(self.surface) {
-            return false;
-        }
+    /// Whether this tool is in play. The one question both the list and the call ask.
+    pub fn allows(&self, tool: &Tool) -> bool {
+        tool.available_on(self.surface) && self.switched_on(tool)
+    }
+
+    /// Whether the switches say this tool is on, leaving aside where it may be offered.
+    fn switched_on(&self, tool: &Tool) -> bool {
         let named_in = |list: &[String]| {
             list.iter()
                 .any(|n| n == &tool.name || n == tool.area.as_str())
@@ -77,13 +110,47 @@ impl Policy {
         }
         tool.in_default_surface || named_in(&self.also)
     }
+
+    /// Switch one tool, or one whole area, on or off.
+    ///
+    /// Written so that the lists stay as short as they can be. A tool's own entry is
+    /// dropped first, and one is added back only if the tool would otherwise not be in
+    /// the state asked for, so a setting that is back where its area and its default
+    /// put it leaves no trace of having been changed. A tool's own switch is always
+    /// honoured over its area's: turning an area on and then one tool in it off leaves
+    /// that tool off.
+    pub fn set(&mut self, name: &str, enabled: bool) {
+        self.also.retain(|n| n != name);
+        self.except.retain(|n| n != name);
+        let list = if enabled {
+            &mut self.also
+        } else {
+            &mut self.except
+        };
+        match find(name) {
+            // An area, or a name the catalogue does not know: record what was asked.
+            None => list.push(name.to_string()),
+            Some(tool) => {
+                if self.switched_on(&tool) == enabled {
+                    return;
+                }
+                // Off because the area is off: the area's entry wins over `also`, so
+                // a tool cannot be switched on inside an area that is switched off.
+                // That is the safer reading of "this whole kind of thing is off".
+                let list = if enabled {
+                    &mut self.also
+                } else {
+                    &mut self.except
+                };
+                list.push(name.to_string());
+            }
+        }
+    }
 }
 
 /// Every tool there is, in name order.
 pub fn catalogue() -> Vec<Tool> {
-    let mut tools = queries();
-    tools.extend(commands::tools());
-    tools.extend(host_tools());
+    let mut tools: Vec<Tool> = areas::tools().into_iter().map(sealed).collect();
     tools.sort_by(|a, b| a.name.cmp(&b.name));
     tools
 }
@@ -103,131 +170,216 @@ pub fn find(name: &str) -> Option<Tool> {
     catalogue().into_iter().find(|t| t.name == name)
 }
 
-fn schema_of<T: schemars::JsonSchema>() -> Value {
+/// A tool by the name a model provider knows it by. See [`Tool::wire_name`].
+pub fn find_by_wire(wire: &str) -> Option<Tool> {
+    catalogue().into_iter().find(|t| t.wire_name() == wire)
+}
+
+pub(crate) fn schema_of<T: schemars::JsonSchema>() -> Value {
     serde_json::to_value(schema_for!(T)).unwrap_or_else(|_| schema::nothing())
 }
 
-fn host_tools() -> Vec<Tool> {
-    vec![Tool {
-        name: "media.import".into(),
-        area: Area::Media,
-        title: "Bring media into the bin".into(),
-        description: "Read these files and add what is usable to the bin. A file that \
-            cannot be read is reported and the rest are still added. A path already in the \
-            bin is skipped rather than added twice, so running this again after a failure \
-            is safe."
-            .into(),
-        input_schema: serde_json::json!({
-            "type": "object",
-            "properties": {
-                "paths": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "Absolute paths to media files."
-                }
-            },
-            "required": ["paths"]
-        }),
-        // Idempotent by path, which is worth advertising: a caller retrying after a
-        // partial failure does not end up with the bin twice over.
-        annotations: Annotations::SETS.reaching_outside(),
-        surfaces: vec![Surface::InApp, Surface::External],
-        in_default_surface: true,
-    }]
-}
-
-fn queries() -> Vec<Tool> {
-    vec![
-        Tool {
-            name: "query.overview".into(),
-            area: Area::Query,
-            title: "Project overview".into(),
-            description: "The project and its sequences, with each sequence's length and \
-                how many tracks and clips it has, and no clips listed. The place to start: \
-                it names the sequences every other tool can then be pointed at."
-                .into(),
-            input_schema: schema::nothing(),
-            annotations: Annotations::READ,
-            surfaces: vec![Surface::InApp, Surface::External],
-            in_default_surface: true,
-        },
-        Tool {
-            name: "query.timeline".into(),
-            area: Area::Query,
-            title: "Read the timeline".into(),
-            description: "The tracks of one sequence and the clips on them, each clip with \
-                its id, its name, where it starts and ends in frames and in timecode, the \
-                media it reads and the clips linked to it. Give from and to to read a long \
-                timeline in pieces; a clip lying across the edge is reported by both."
-                .into(),
-            input_schema: schema_of::<queries::TimelineArgs>(),
-            annotations: Annotations::READ,
-            surfaces: vec![Surface::InApp, Surface::External],
-            in_default_surface: true,
-        },
-        Tool {
-            name: "query.at".into(),
-            area: Area::Query,
-            title: "What is playing".into(),
-            description: "Every clip playing at one point, picture and sound, in the order \
-                they are drawn: lowest track first, so the last one listed is in front. \
-                Disabled clips and disabled tracks are left out, as they are in the render."
-                .into(),
-            input_schema: schema_of::<queries::AtArgs>(),
-            annotations: Annotations::READ,
-            surfaces: vec![Surface::InApp, Surface::External],
-            in_default_surface: true,
-        },
-        Tool {
-            name: "query.media".into(),
-            area: Area::Query,
-            title: "Read the bin".into(),
-            description: "Everything in the bin, with its size, length and format, whether \
-                its file is still where it was, and how many clips read it. That last is \
-                what to check before removing one."
-                .into(),
-            input_schema: schema::nothing(),
-            annotations: Annotations::READ,
-            surfaces: vec![Surface::InApp, Surface::External],
-            in_default_surface: false,
-        },
-        Tool {
-            name: "query.clips".into(),
-            area: Area::Query,
-            title: "Find clips".into(),
-            description: "The clips matching every condition given, and all of them when \
-                none is. One search rather than one tool per question: which clips use this \
-                media, what is on V2 between these timecodes, which are disabled."
-                .into(),
-            input_schema: schema_of::<queries::FindArgs>(),
-            annotations: Annotations::READ,
-            surfaces: vec![Surface::InApp, Surface::External],
-            in_default_surface: false,
-        },
-    ]
-}
-
-/// Run a read-only tool.
+/// A tool as it is published: its schema closed, and the revision argument added where
+/// the tool changes something.
 ///
-/// Edits are not here yet; when they arrive they need a session that can be written to
-/// and a revision to check against, which is a different signature.
+/// Done in one place and to every tool, rather than remembered tool by tool, so that
+/// the two properties a caller leans on hold across the whole catalogue: an argument
+/// that is not in the schema is refused rather than quietly dropped, and anything that
+/// writes can be told which state it was aimed at.
+fn sealed(mut tool: Tool) -> Tool {
+    let mut input = match std::mem::take(&mut tool.input_schema) {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    };
+    // Generated by the schema library and of no use to a reader: the name of a Rust
+    // type, and a dialect every consumer already assumes.
+    input.remove("$schema");
+    input.remove("title");
+    input.insert("type".into(), json!("object"));
+    if !input.contains_key("properties") {
+        input.insert("properties".into(), json!({}));
+    }
+    if !tool.annotations.read_only {
+        if let Some(properties) = input.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.insert(
+                EXPECTED_REVISION.into(),
+                json!({
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The revision the project was at when you last read it, \
+                        which every answer carries. Given, the call is refused if the \
+                        project has changed since, instead of being applied to a timeline \
+                        you have not seen. Leave it out only straight after reading."
+                }),
+            );
+        }
+    }
+    input.insert("additionalProperties".into(), json!(false));
+    tool.input_schema = Value::Object(input);
+    tool
+}
+
+/// What a call did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    /// Always an object, and always carrying `revision`: where the document is now.
+    pub result: Value,
+    /// Whether the document is different from before the call.
+    pub changed: bool,
+}
+
+/// Call a tool. The one way in.
+///
+/// In order: the tool has to exist, it has to be in play under the policy, its
+/// arguments have to be an object naming only what its schema names, and if it changes
+/// something and the caller said which revision it was looking at, that has to be the
+/// revision the document is at. Only then does anything run.
+pub fn call(
+    session: &mut dyn Session,
+    host: &dyn Host,
+    policy: &Policy,
+    name: &str,
+    arguments: Value,
+) -> Result<Reply, ToolError> {
+    let revision = session.revision();
+    let tool = find(name).ok_or_else(|| ToolError::unknown_tool(name, revision))?;
+    if !policy.allows(&tool) {
+        return Err(ToolError::not_available(name, revision));
+    }
+    let mut arguments = checked_arguments(&tool, arguments, revision)?;
+
+    if !tool.annotations.read_only {
+        let expected = arguments
+            .as_object_mut()
+            .and_then(|object| object.remove(EXPECTED_REVISION));
+        match expected {
+            None | Some(Value::Null) => {}
+            Some(value) => {
+                let expected = value.as_u64().ok_or_else(|| {
+                    ToolError::bad_arguments(
+                        format!("{EXPECTED_REVISION} must be a whole number, not {value}"),
+                        revision,
+                    )
+                })?;
+                if expected != revision {
+                    return Err(ToolError::stale(expected, revision));
+                }
+            }
+        }
+    }
+
+    let mut ctx = areas::Context {
+        session,
+        host,
+        policy,
+    };
+    let result = areas::run(&mut ctx, &tool, arguments)?;
+    let after = ctx.session.revision();
+    let result = enveloped(result, after)?;
+    Ok(Reply {
+        result,
+        changed: after != revision,
+    })
+}
+
+/// The arguments as an object, with nothing in it the tool's schema does not name.
+///
+/// A name the schema does not have is refused rather than ignored. Ignoring it is the
+/// quiet kind of wrong: a caller that wrote `clip_id` for `clipId` would otherwise be
+/// told the argument was missing, or worse, have an optional one dropped and the call
+/// go through meaning something else.
+pub(crate) fn checked_arguments(
+    tool: &Tool,
+    arguments: Value,
+    revision: u64,
+) -> Result<Value, ToolError> {
+    let object = match arguments {
+        // An absent argument object means "no arguments", which is what a tool taking
+        // none is always called with.
+        Value::Null => Map::new(),
+        Value::Object(map) => map,
+        other => {
+            return Err(ToolError::bad_arguments(
+                format!("arguments must be an object, not {other}"),
+                revision,
+            ))
+        }
+    };
+    let known: Vec<&str> = tool
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    for key in object.keys() {
+        if known.contains(&key.as_str()) {
+            continue;
+        }
+        let folded = |s: &str| s.replace(['_', '-'], "").to_lowercase();
+        let meant = known.iter().find(|k| folded(k) == folded(key));
+        let error = ToolError::bad_arguments(
+            format!("{} has no argument called {key}", tool.name),
+            revision,
+        );
+        return Err(match meant {
+            Some(meant) => error.with_remedy(format!("it is spelled {meant}")),
+            None if known.is_empty() => error.with_remedy("this tool takes no arguments"),
+            None => error.with_remedy(format!("its arguments are: {}", known.join(", "))),
+        });
+    }
+    Ok(Value::Object(object))
+}
+
+/// The answer as every caller gets it: an object, saying where the document is, and
+/// not so large that reading it costs more than it tells.
+fn enveloped(result: Value, revision: u64) -> Result<Value, ToolError> {
+    let mut object = match result {
+        Value::Object(object) => object,
+        // Unreachable for the tools in the catalogue, which a contract test checks.
+        // Wrapped rather than panicked on, so a tool added carelessly still answers.
+        other => {
+            let mut object = Map::new();
+            object.insert("result".into(), other);
+            object
+        }
+    };
+    object.insert("revision".into(), json!(revision));
+    let result = Value::Object(object);
+    let size = serde_json::to_string(&result).map_or(0, |text| text.len());
+    if size > MAX_RESULT_BYTES {
+        return Err(ToolError::new(
+            ToolErrorCode::TooLarge,
+            format!(
+                "the answer was {size} bytes, more than the {MAX_RESULT_BYTES} a call may return"
+            ),
+            revision,
+        )
+        .with_remedy(
+            "ask for less: a smaller limit, a from and to around the part you need, or \
+             detail left at concise",
+        ));
+    }
+    Ok(result)
+}
+
+pub(crate) fn to_value<T: Serialize>(value: T) -> Result<Value, ToolError> {
+    serde_json::to_value(value).map_err(|e| ToolError::new(ToolErrorCode::Host, e.to_string(), 0))
+}
+
+/// Run a read-only tool against a document nobody is changing.
+///
+/// For a caller that holds only a shared reference. Everything else goes through
+/// [`call`], which this agrees with: the same arguments give the same answer, less the
+/// revision that `call` adds.
 pub fn ask(session: &dyn Session, name: &str, arguments: Value) -> Result<Value, ToolError> {
     let revision = session.revision();
-    let Some(tool) = find(name) else {
-        return Err(ToolError::unknown_tool(name, revision));
-    };
-    // An absent argument object means "no arguments", which is what a tool taking none
-    // is always called with.
-    let arguments = if arguments.is_null() {
-        Value::Object(Default::default())
-    } else {
-        arguments
-    };
-    match tool.name.as_str() {
+    let tool = find(name).ok_or_else(|| ToolError::unknown_tool(name, revision))?;
+    let arguments = checked_arguments(&tool, arguments, revision)?;
+    match name {
         "query.overview" => queries::overview(session),
         "query.timeline" => queries::timeline(session, parse(arguments, revision)?),
         "query.at" => queries::at(session, parse(arguments, revision)?),
-        "query.media" => queries::media(session, &[]),
+        "query.media" => queries::media(session, parse(arguments, revision)?, &[]),
         "query.clips" => queries::clips(session, parse(arguments, revision)?),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
@@ -235,8 +387,18 @@ pub fn ask(session: &dyn Session, name: &str, arguments: Value) -> Result<Value,
 
 /// Arguments into the shape a tool wants, with a refusal the caller can read rather
 /// than serde's own wording alone.
-fn parse<T: serde::de::DeserializeOwned>(value: Value, revision: u64) -> Result<T, ToolError> {
-    serde_json::from_value(value).map_err(|e| ToolError::bad_arguments(e.to_string(), revision))
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(
+    value: Value,
+    revision: u64,
+) -> Result<T, ToolError> {
+    serde_json::from_value(value).map_err(|e| {
+        let message = e.to_string();
+        let error = ToolError::bad_arguments(message.clone(), revision);
+        if message.contains("missing field") {
+            return error.with_remedy("the tool's input schema lists what is required");
+        }
+        error
+    })
 }
 
 /// Bring media into the bin.
@@ -262,10 +424,18 @@ pub fn import(
         return Err(ToolError::bad_arguments("no paths given", revision));
     }
     let (assets, failed) = host.probe(paths)?;
+    let failed: Vec<ImportFailed> = failed
+        .into_iter()
+        .map(|f| ImportFailed {
+            path: f.path,
+            reason: f.reason,
+        })
+        .collect();
     if assets.is_empty() {
         return Ok(Import {
             outcome: None,
-            failed: failed.into_iter().map(|f| (f.path, f.reason)).collect(),
+            imported: Vec::new(),
+            failed,
         });
     }
     let before = session.project().clone();
@@ -273,14 +443,25 @@ pub fn import(
     let report = session
         .apply(&command)
         .map_err(|e| ToolError::from_edit(e, revision))?;
+    let project = session.project();
+    let imported = report
+        .created_media
+        .iter()
+        .filter_map(|id| project.media(*id))
+        .map(|m| Imported {
+            media_id: m.id.to_string(),
+            name: m.name.clone(),
+        })
+        .collect();
     Ok(Import {
         outcome: Some(Outcome {
             label: command.label().to_string(),
             revision: session.revision(),
-            delta: delta::delta(&before, session.project()),
+            delta: delta::delta(&before, project),
             report,
         }),
-        failed: failed.into_iter().map(|f| (f.path, f.reason)).collect(),
+        imported,
+        failed,
     })
 }
 
@@ -288,12 +469,29 @@ pub fn import(
 ///
 /// A file that could not be read is not an error for the whole call: importing six
 /// files of which one is a text document should add five and say so.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Import {
     /// Absent when nothing could be read, so nothing was applied.
     pub outcome: Option<Outcome>,
-    pub failed: Vec<(String, String)>,
+    /// What is now in the bin for each file that could be read, by the id the
+    /// timeline tools take. A file that was already there is listed too.
+    pub imported: Vec<Imported>,
+    pub failed: Vec<ImportFailed>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    pub media_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFailed {
+    pub path: String,
+    pub reason: String,
 }
 
 /// Do something that changes the document.
@@ -330,7 +528,7 @@ pub fn act(
 }
 
 /// What an edit did.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
     /// How the edit reads in the undo history.
@@ -345,8 +543,8 @@ pub struct Outcome {
 
 /// Every command the document has, and the schema for its arguments.
 ///
-/// Not tools yet: this is the raw material the edit tools are built from, kept public so
-/// the test that every command reaches a tool can read it.
+/// The raw material the edit tools are built from, kept public so the test that every
+/// command reaches a tool can read it.
 pub fn command_schemas() -> BTreeMap<String, Value> {
     schema::per_variant(&schema_of::<studio_core::edit::EditCommand>())
 }

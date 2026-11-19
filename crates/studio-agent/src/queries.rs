@@ -5,13 +5,19 @@
 //! every turn whether or not it was used.
 //!
 //! Every argument that names part of the document takes a selector, so a caller can say
-//! `V1@00:00:12:00` before it holds any ids at all.
+//! `V1@00:00:12:00` before it holds any ids at all. And every answer says how to name
+//! what it lists the same way, so what a caller reads it can say straight back.
+//!
+//! Answers are sized for a reader with a limited amount of attention. A clip is
+//! described in a handful of fields unless the caller asks for all of them, a list
+//! stops at a limit and says how to get the rest, and no answer is ever an array on its
+//! own: an object can say it was cut short, and an array cannot.
 
 use crate::error::ToolError;
 use crate::session::Session;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use studio_core::model::Sequence;
 use studio_core::query::{self, ClipFilter};
 use studio_core::select;
@@ -39,6 +45,75 @@ impl Selector {
     }
 }
 
+/// How much to say about each clip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Detail {
+    /// What it is called, how to name it and where it sits. Enough to decide what to
+    /// do next, which is nearly always what a list is read for.
+    #[default]
+    Concise,
+    /// Everything, ids included.
+    Full,
+}
+
+/// How many clips a list returns when the caller does not say.
+pub const DEFAULT_LIMIT: usize = 100;
+/// The most a caller may ask for at once. Past this an answer stops being something
+/// that can be read and becomes something that has to be searched.
+pub const MAX_LIMIT: usize = 500;
+
+fn limit_of(asked: Option<usize>) -> usize {
+    asked.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
+}
+
+/// The fields a concise clip keeps.
+///
+/// `address` rather than the id: it is what a command takes, it reads as a place on
+/// the timeline, and it is a fifth of the length. Both frames and timecodes stay,
+/// because arithmetic wants the one and a person wants the other.
+const CONCISE: [&str; 8] = [
+    "address",
+    "name",
+    "start",
+    "startTimecode",
+    "end",
+    "endTimecode",
+    "mediaName",
+    "enabled",
+];
+
+/// One clip, cut down to what was asked for.
+fn shape(clip: Value, detail: Detail) -> Value {
+    let Value::Object(full) = clip else {
+        return clip;
+    };
+    if detail == Detail::Full {
+        return Value::Object(full);
+    }
+    let mut out = Map::new();
+    for key in CONCISE {
+        if let Some(value) = full.get(key) {
+            // Nearly every clip is enabled, so saying so on each one is noise. The
+            // disabled ones say it, which is when it matters.
+            if key == "enabled" && value == &Value::Bool(true) {
+                continue;
+            }
+            out.insert(key.to_string(), value.clone());
+        }
+    }
+    // Only the clips that move with something say so, by the names of what they move
+    // with rather than by ids nobody was given.
+    if full
+        .get("linkGroup")
+        .and_then(Value::as_array)
+        .is_some_and(|g| g.len() > 1)
+    {
+        out.insert("linked".into(), Value::Bool(true));
+    }
+    Value::Object(out)
+}
+
 /// Which sequence to read, and where in it.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -50,7 +125,14 @@ pub struct TimelineArgs {
     /// with some part between them come back, which is how a long timeline is read in
     /// pieces.
     pub from: Option<Selector>,
+    /// Where to stop reading: a frame, a timecode, or `end`.
     pub to: Option<Selector>,
+    /// `concise` (the default) or `full`. Ask for `full` only when the ids, the link
+    /// groups or the source offsets are what you need.
+    pub detail: Detail,
+    /// The most clips to return, 100 unless said and 500 at most. When there are more,
+    /// the answer says so and says where to read on from.
+    pub limit: Option<usize>,
 }
 
 /// A point in one sequence.
@@ -62,12 +144,16 @@ pub struct AtArgs {
     /// Id or name. Left out, the project's first sequence answers.
     #[serde(default)]
     pub sequence: Option<Selector>,
+    /// `concise` (the default) or `full`.
+    #[serde(default)]
+    pub detail: Detail,
 }
 
 /// Which clips to find. Every field left out widens the search.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct FindArgs {
+    /// Id or name. Left out, the project's first sequence answers.
     pub sequence: Option<Selector>,
     /// Track ids, names such as `V1`, or `video:1`.
     pub tracks: Vec<Selector>,
@@ -75,13 +161,34 @@ pub struct FindArgs {
     pub media: Option<String>,
     /// Matched without regard to case.
     pub name_contains: Option<String>,
+    /// Only clips with some part at or after this frame or timecode.
     pub from: Option<Selector>,
+    /// Only clips with some part before this frame or timecode.
     pub to: Option<Selector>,
+    /// True for only the clips that play, false for only the disabled ones.
     pub enabled: Option<bool>,
+    /// `concise` (the default) or `full`.
+    pub detail: Detail,
+    /// The most clips to return, 100 unless said and 500 at most.
+    pub limit: Option<usize>,
+}
+
+/// Which of the bin to read. Every field left out widens the search.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct MediaArgs {
+    /// Matched against the name without regard to case.
+    pub name_contains: Option<String>,
+    /// Only what nothing on any timeline uses, which is what may be removed.
+    pub unused_only: bool,
+    /// Only what is not where the project says it is.
+    pub offline_only: bool,
+    /// The most assets to return, 100 unless said and 500 at most.
+    pub limit: Option<usize>,
 }
 
 /// The sequence a caller named, or the first one when it named none.
-fn sequence_of<'a>(
+pub(crate) fn sequence_of<'a>(
     session: &'a dyn Session,
     named: Option<&Selector>,
 ) -> Result<&'a Sequence, ToolError> {
@@ -140,22 +247,130 @@ pub fn timeline(session: &dyn Session, args: TimelineArgs) -> Result<Value, Tool
             Some((from, to))
         }
     };
-    json(query::describe(session.project(), sequence, window))
+    let limit = limit_of(args.limit);
+    let mut view = query::describe(session.project(), sequence, window);
+
+    // Cut by time rather than by count per track, so what comes back is a whole slice
+    // of the timeline: every track is told up to the same frame, and reading on from
+    // there misses nothing.
+    let total: usize = view.tracks.iter().map(|t| t.clips.len()).sum();
+    let mut cut = None;
+    if total > limit {
+        let mut starts: Vec<Frame> = view
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(|c| c.start))
+            .collect();
+        starts.sort_unstable();
+        // The first frame not to be included. Clips that start together, a picture
+        // and its sound, are kept together, and at least one clip always comes back
+        // so that reading on makes progress.
+        let boundary = starts[limit];
+        let boundary = if boundary == starts[0] {
+            starts.iter().copied().find(|s| *s > boundary)
+        } else {
+            Some(boundary)
+        };
+        if let Some(boundary) = boundary {
+            for track in &mut view.tracks {
+                track.clips.retain(|c| c.start < boundary);
+            }
+            cut = Some(boundary);
+        }
+    }
+    let shown: usize = view.tracks.iter().map(|t| t.clips.len()).sum();
+
+    let mut out = json(view)?;
+    reshape_clips(&mut out, args.detail);
+    if let (Some(boundary), Some(object)) = (cut, out.as_object_mut()) {
+        let timecode = studio_core::time::timecode(boundary, sequence.format.frame_rate);
+        object.insert(
+            "truncated".into(),
+            json!({
+                "shown": shown,
+                "total": total,
+                "continueFrom": boundary,
+                "continueFromTimecode": timecode,
+                "hint": format!(
+                    "there is more: call again with from set to {timecode}. A clip lying \
+                     across that point is listed again"
+                ),
+            }),
+        );
+    }
+    Ok(out)
+}
+
+/// Apply the detail asked for to every clip of a timeline view.
+fn reshape_clips(view: &mut Value, detail: Detail) {
+    let tracks = view
+        .get_mut("tracks")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten();
+    for track in tracks {
+        if detail == Detail::Concise {
+            // The track's own id goes the way of the clips': its address names it.
+            if let Some(object) = track.as_object_mut() {
+                object.remove("id");
+            }
+        }
+        if let Some(clips) = track.get_mut("clips").and_then(Value::as_array_mut) {
+            for clip in clips.iter_mut() {
+                *clip = shape(clip.take(), detail);
+            }
+        }
+    }
 }
 
 pub fn at(session: &dyn Session, args: AtArgs) -> Result<Value, ToolError> {
     let sequence = sequence_of(session, args.sequence.as_ref())?;
     let frame = frame_of(session, sequence, &args.at.as_text())?;
-    json(query::clips_at(session.project(), sequence, frame))
+    let mut out = json(query::clips_at(session.project(), sequence, frame))?;
+    for kind in ["video", "audio"] {
+        let playing = out
+            .get_mut(kind)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten();
+        for active in playing {
+            if let Some(clip) = active.get_mut("clip") {
+                *clip = shape(clip.take(), args.detail);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The bin. `offline` is whatever the caller found missing on disk; a caller that
 /// cannot look says nothing is.
 pub fn media(
     session: &dyn Session,
+    args: MediaArgs,
     offline: &[studio_core::ids::MediaId],
 ) -> Result<Value, ToolError> {
-    json(query::media(session.project(), offline))
+    let needle = args.name_contains.as_ref().map(|n| n.to_lowercase());
+    let all = query::media(session.project(), offline);
+    let matching: Vec<_> = all
+        .into_iter()
+        .filter(|m| {
+            needle
+                .as_ref()
+                .is_none_or(|n| m.name.to_lowercase().contains(n.as_str()))
+        })
+        .filter(|m| !args.unused_only || m.used_by_clips == 0)
+        .filter(|m| !args.offline_only || m.offline)
+        .collect();
+    let total = matching.len();
+    let limit = limit_of(args.limit);
+    let shown: Vec<_> = matching.into_iter().take(limit).collect();
+    Ok(listed(
+        "media",
+        json(&shown)?,
+        shown.len(),
+        total,
+        "nameContains",
+    ))
 }
 
 pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> {
@@ -184,5 +399,39 @@ pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> 
             .transpose()?,
         enabled: args.enabled,
     };
-    json(query::find(session.project(), &filter))
+    let found = query::find(session.project(), &filter);
+    let total = found.len();
+    let limit = limit_of(args.limit);
+    let shown: Vec<Value> = found
+        .into_iter()
+        .take(limit)
+        .map(|clip| json(clip).map(|value| shape(value, args.detail)))
+        .collect::<Result<_, _>>()?;
+    let count = shown.len();
+    Ok(listed(
+        "clips",
+        Value::Array(shown),
+        count,
+        total,
+        "tracks, from and to, or nameContains",
+    ))
+}
+
+/// A list as an object: the items under their own name, how many there are, and what
+/// to do about it when not all of them are here.
+fn listed(name: &str, items: Value, shown: usize, total: usize, narrow_with: &str) -> Value {
+    let mut out = Map::new();
+    out.insert(name.to_string(), items);
+    out.insert("total".into(), json!(total));
+    if shown < total {
+        out.insert(
+            "truncated".into(),
+            json!({
+                "shown": shown,
+                "total": total,
+                "hint": format!("there are more: narrow the search with {narrow_with}"),
+            }),
+        );
+    }
+    Value::Object(out)
 }

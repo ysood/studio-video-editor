@@ -5,7 +5,7 @@
 //! twice. They are not tied to it: nothing in this crate speaks a wire protocol, and an
 //! adapter decides how a tool and its result are rendered.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
@@ -30,7 +30,27 @@ pub enum Area {
     Query,
     /// Undo and redo.
     History,
+    /// Everything that writes a file for somebody else: a render, an interchange file,
+    /// a conform package.
     Export,
+    /// Several edits as one step.
+    Edit,
+}
+
+impl Area {
+    /// Every area, in the order a list of them reads best.
+    pub const ALL: [Area; 10] = [
+        Area::Query,
+        Area::Timeline,
+        Area::Clip,
+        Area::Track,
+        Area::Sequence,
+        Area::Media,
+        Area::Project,
+        Area::Edit,
+        Area::History,
+        Area::Export,
+    ];
 }
 
 impl Area {
@@ -45,6 +65,7 @@ impl Area {
             Area::Query => "query",
             Area::History => "history",
             Area::Export => "export",
+            Area::Edit => "edit",
         }
     }
 }
@@ -55,7 +76,7 @@ impl Area {
 /// own window is showing, with the person watching, so it may undo. A caller in another
 /// process is not: an undo there is a rewind of whatever the person was doing, and
 /// nothing in the protocol says whose edit is being undone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum Surface {
@@ -161,5 +182,17 @@ pub struct Tool {
 impl Tool {
     pub fn available_on(&self, surface: Surface) -> bool {
         self.surfaces.contains(&surface)
+    }
+
+    /// The name as a model provider will accept it.
+    ///
+    /// The catalogue names tools `area.verb`, which the Model Context Protocol allows
+    /// and which is what makes a list of them read grouped. The function-calling APIs
+    /// of the model providers are narrower: letters, digits, underscores and dashes,
+    /// 64 at most. Only the dot is outside that, so only the dot changes. The way back
+    /// is [`crate::find_by_wire`], a lookup rather than a substitution, because an
+    /// underscore in the result could have come from either side of the dot.
+    pub fn wire_name(&self) -> String {
+        self.name.replace('.', "_")
     }
 }

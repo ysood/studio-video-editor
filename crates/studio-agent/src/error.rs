@@ -42,6 +42,8 @@ pub enum ToolErrorCode {
     Host,
     /// Something else is using the one thing this needs. The only code worth retrying.
     Busy,
+    /// The answer would have been larger than a caller can usefully read.
+    TooLarge,
 }
 
 #[derive(Debug, Clone, PartialEq, Error, Serialize, TS)]
@@ -159,5 +161,25 @@ impl ToolError {
 
     pub fn bad_arguments(why: impl Into<String>, revision: u64) -> Self {
         Self::new(ToolErrorCode::BadArguments, why, revision)
+    }
+
+    /// The tool exists and is switched off for this caller.
+    pub fn not_available(name: &str, revision: u64) -> Self {
+        Self::new(
+            ToolErrorCode::NotAvailable,
+            format!("{name} is not switched on here"),
+            revision,
+        )
+        .with_remedy(
+            "use one of the tools you were offered; this one has to be enabled in settings",
+        )
+    }
+
+    pub fn host(why: impl Into<String>, revision: u64) -> Self {
+        Self::new(ToolErrorCode::Host, why, revision)
+    }
+
+    pub fn busy(why: impl Into<String>, revision: u64) -> Self {
+        Self::new(ToolErrorCode::Busy, why, revision).retryable()
     }
 }

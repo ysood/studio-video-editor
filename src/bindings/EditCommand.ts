@@ -11,8 +11,179 @@ import type { TrackChoice } from "./TrackChoice";
 import type { TrackId } from "./TrackId";
 import type { TrackKind } from "./TrackKind";
 
-export type EditCommand = { "type": "RenameProject", name: string, } | { "type": "SetSequenceFormat", sequenceId: SequenceId, format: SequenceFormat, } | { "type": "AddSequence", name: string, format: SequenceFormat, } | { "type": "RemoveSequence", sequenceId: SequenceId, } | { "type": "RenameSequence", sequenceId: SequenceId, name: string, } | { "type": "ImportMedia", assets: Array<MediaAsset>, } | { "type": "RemoveMedia", mediaId: MediaId, } | { "type": "AddTrack", sequenceId: SequenceId, kind: TrackKind, } | { "type": "RemoveTrack", trackId: TrackId, } | { "type": "SetTrackState", trackId: TrackId, enabled: boolean | null, locked: boolean | null, } | { "type": "InsertMedia", sequenceId: SequenceId, mediaId: MediaId, start: number, sourceStart: number, 
+export type EditCommand = { "type": "RenameProject", 
+/**
+ * The new name, 1 to 256 characters.
+ */
+name: string, } | { "type": "SetSequenceFormat", 
+/**
+ * The sequence to change.
+ */
+sequenceId: SequenceId, 
+/**
+ * The whole format: frame size in pixels (even, at most 8192), frame rate as
+ * a fraction such as 24000/1001, and sample rate (44100, 48000 or 96000).
+ */
+format: SequenceFormat, } | { "type": "AddSequence", 
+/**
+ * What to call it, 1 to 256 characters.
+ */
+name: string, 
+/**
+ * Frame size in pixels (even, at most 8192), frame rate as a fraction such as
+ * 24/1, and sample rate (44100, 48000 or 96000).
+ */
+format: SequenceFormat, } | { "type": "RemoveSequence", 
+/**
+ * The sequence to remove, with everything on its timeline.
+ */
+sequenceId: SequenceId, } | { "type": "RenameSequence", 
+/**
+ * The sequence to rename.
+ */
+sequenceId: SequenceId, 
+/**
+ * The new name, 1 to 256 characters.
+ */
+name: string, } | { "type": "ImportMedia", assets: Array<MediaAsset>, } | { "type": "RemoveMedia", 
+/**
+ * The asset to take out of the bin.
+ */
+mediaId: MediaId, } | { "type": "AddTrack", 
+/**
+ * The sequence to add the track to.
+ */
+sequenceId: SequenceId, 
+/**
+ * `video` or `audio`.
+ */
+kind: TrackKind, } | { "type": "RemoveTrack", 
+/**
+ * The track to remove, with every clip on it.
+ */
+trackId: TrackId, } | { "type": "SetTrackState", 
+/**
+ * The track to change.
+ */
+trackId: TrackId, 
+/**
+ * False leaves the track out of playback and the render. Left out, unchanged.
+ */
+enabled: boolean | null, 
+/**
+ * True refuses every edit to the track's clips. Left out, unchanged.
+ */
+locked: boolean | null, } | { "type": "InsertMedia", 
+/**
+ * The sequence to place it in.
+ */
+sequenceId: SequenceId, 
+/**
+ * The asset in the bin to place.
+ */
+mediaId: MediaId, 
+/**
+ * Where on the timeline the clip begins. `end` appends after everything.
+ */
+start: number, 
+/**
+ * How far into the media the clip begins. Zero, or `start`, is its first
+ * frame.
+ */
+sourceStart: number, 
 /**
  * Defaults to the rest of the media, or five seconds for a still image.
  */
-duration: number | null, videoTrack: TrackChoice, audioTrack: TrackChoice, } | { "type": "MoveClip", clipId: ClipId, start: number, trackId: TrackId | null, } | { "type": "TrimClip", clipId: ClipId, edge: ClipEdge, frame: number, } | { "type": "SplitClips", clipIds: Array<ClipId>, at: number, } | { "type": "DeleteClips", clipIds: Array<ClipId>, } | { "type": "SetClipsEnabled", clipIds: Array<ClipId>, enabled: boolean, } | { "type": "RenameClip", clipId: ClipId, name: string, } | { "type": "SetClipsTransform", clipIds: Array<ClipId>, position: Offset | null, scale: Scale | null, rotation: number | null, anchor: Offset | null, opacity: number | null, } | { "type": "UnlinkClips", clipIds: Array<ClipId>, };
+duration: number | null, 
+/**
+ * Where the picture goes.
+ */
+videoTrack: TrackChoice, 
+/**
+ * Where the sound goes.
+ */
+audioTrack: TrackChoice, } | { "type": "MoveClip", 
+/**
+ * The clip to move.
+ */
+clipId: ClipId, 
+/**
+ * Where its first frame goes.
+ */
+start: number, 
+/**
+ * Another track of the same kind to move this clip to. Left out, it stays on
+ * its track.
+ */
+trackId: TrackId | null, } | { "type": "TrimClip", 
+/**
+ * The clip to trim.
+ */
+clipId: ClipId, 
+/**
+ * Which edge moves: `start` or `end`.
+ */
+edge: ClipEdge, 
+/**
+ * Where on the timeline that edge goes.
+ */
+frame: number, } | { "type": "SplitClips", 
+/**
+ * The clips to cut. One that does not span the frame is left alone.
+ */
+clipIds: Array<ClipId>, 
+/**
+ * The frame to cut at, which becomes the first frame of each right half.
+ */
+at: number, } | { "type": "DeleteClips", 
+/**
+ * The clips to remove.
+ */
+clipIds: Array<ClipId>, } | { "type": "SetClipsEnabled", 
+/**
+ * The clips to turn on or off.
+ */
+clipIds: Array<ClipId>, 
+/**
+ * False takes them out of playback and the render; true puts them back.
+ */
+enabled: boolean, } | { "type": "RenameClip", 
+/**
+ * The clip to rename.
+ */
+clipId: ClipId, 
+/**
+ * The new name, 1 to 256 characters.
+ */
+name: string, } | { "type": "SetClipsTransform", 
+/**
+ * The clips to change. They have to be on video tracks.
+ */
+clipIds: Array<ClipId>, 
+/**
+ * Where the picture sits, as x and y in thousandths of a pixel right and down
+ * from the centre of the frame. Zero for both is centred.
+ */
+position: Offset | null, 
+/**
+ * Size, as x and y in thousandths of the size the picture has when fitted to
+ * the frame. 1000 for both is unchanged; 500 is half size.
+ */
+scale: Scale | null, 
+/**
+ * Clockwise turn in thousandths of a degree, so 90000 is a quarter turn.
+ */
+rotation: number | null, 
+/**
+ * The point the picture scales and turns about, as x and y in thousandths of
+ * a pixel from the centre of the picture.
+ */
+anchor: Offset | null, 
+/**
+ * 1000 is opaque and 0 is invisible.
+ */
+opacity: number | null, } | { "type": "UnlinkClips", 
+/**
+ * Any clip of each pair to separate.
+ */
+clipIds: Array<ClipId>, };

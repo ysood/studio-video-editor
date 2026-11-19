@@ -5,4 +5,4 @@
  * reading a list sees them grouped, and so a whole area can be turned on or off at
  * once without naming each tool in it.
  */
-export type Area = "project" | "sequence" | "track" | "timeline" | "clip" | "media" | "query" | "history" | "export";
+export type Area = "project" | "sequence" | "track" | "timeline" | "clip" | "media" | "query" | "history" | "export" | "edit";

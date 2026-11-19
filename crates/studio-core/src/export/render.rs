@@ -62,6 +62,8 @@ pub enum RenderError {
     EmptyTimeline,
     #[error("media path is not absolute: {0}")]
     RelativePath(String),
+    #[error("{0}")]
+    InvalidSettings(String),
 }
 
 pub fn plan(
