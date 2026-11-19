@@ -16,13 +16,13 @@ output resolution override, and other containers, audio-only and image-sequence 
 | `ffprobe` streams, format, duration, frame rate | Yes | `media.import`, `query.media` |
 | Still-image and cover-art detection | Yes | implicit |
 | Offline / replaced-file detection (fingerprint) | Yes | `query.media` (`offlineOnly`) |
-| Audio peaks for the timeline waveform | Yes | not yet |
+| Audio peaks for the timeline waveform | Yes | None, on purpose: it is what the timeline draws with. What a caller would ask of a waveform is answered by `media.find_silence` and `media.measure_loudness` |
 | Silence detection (`silencedetect`) | Yes | `media.find_silence` |
 | Scene-cut detection (`select=gt(scene)`) | Yes | `media.find_cuts` |
 | Black detection (`blackdetect`) | Yes | `media.find_black` |
 | Loudness measurement (`loudnorm` analysis, EBU R128) | Yes | `media.measure_loudness` |
 | Thumbnails and contact sheets of a clip (`fps`, `scale`, `tile`) | Yes. The bin's own tiles are drawn by the webview from the file and need no FFmpeg | `media.contact_sheet` |
-| Proxy generation on import | Partly: ProRes 422 Proxy is a render codec | `export.render` |
+| Proxy workflow (edit on small copies, render from the originals) | No. ProRes 422 Proxy is a render codec, and `media.copy_range` cuts a selection out without loss, but nothing swaps a proxy in for its original | |
 
 The four analysis tools take a **clip** and answer in **timeline frames**, mapped
 through the clip's position and speed, so an answer can be acted on as it stands.
