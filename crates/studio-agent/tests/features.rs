@@ -2541,3 +2541,32 @@ fn a_cut_with_a_gap_is_not_copied_and_says_what_would_export_it() {
     assert!(host.ffmpeg_calls.borrow().is_empty());
     assert!(host.renders.borrow().is_empty());
 }
+
+#[test]
+fn a_listing_that_is_cut_short_says_where_to_read_on_and_reading_on_gets_the_rest() {
+    let mut session = session();
+    let first = ok(&mut session, "query.clips", json!({ "limit": 3 }));
+    assert_eq!(first["clips"].as_array().unwrap().len(), 3);
+    assert_eq!(first["total"], json!(4));
+    assert_eq!(first["truncated"]["nextOffset"], json!(3));
+    let rest = ok(
+        &mut session,
+        "query.clips",
+        json!({ "limit": 3, "offset": 3 }),
+    );
+    assert_eq!(rest["clips"].as_array().unwrap().len(), 1);
+    assert!(
+        rest.get("truncated").is_none(),
+        "nothing follows the last page"
+    );
+    // No clip is on both pages.
+    let names = |page: &Value| -> Vec<String> {
+        page["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["address"].to_string())
+            .collect()
+    };
+    assert!(names(&first).iter().all(|n| !names(&rest).contains(n)));
+}

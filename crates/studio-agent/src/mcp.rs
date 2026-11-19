@@ -58,6 +58,21 @@ pub fn descriptor(tool: &Tool) -> Value {
         "title": tool.title,
         "description": tool.description,
         "inputSchema": tool.input_schema,
+        // What every answer has, and all that is promised of every answer: an object
+        // carrying where the project is. What else is in it is the tool's own, said
+        // in its description. Stated so that a client which checks an answer against
+        // a schema has one to check against, and it is one every answer meets, the
+        // refusals included.
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "description": "The revision the project is at after the call. Pass it back as expectedRevision."
+                }
+            },
+            "required": ["revision"]
+        },
         "annotations": {
             "title": tool.title,
             "readOnlyHint": tool.annotations.read_only,

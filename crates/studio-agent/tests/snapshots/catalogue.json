@@ -2929,6 +2929,16 @@
               "null"
             ]
           },
+          "offset": {
+            "default": null,
+            "description": "How many matching clips to pass over first, for reading on from where an\nanswer that was cut short said to. Left out, none.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "sequence": {
             "anyOf": [
               {
@@ -3003,6 +3013,16 @@
             "default": false,
             "description": "Only what is not where the project says it is.",
             "type": "boolean"
+          },
+          "offset": {
+            "default": null,
+            "description": "How many matching assets to pass over first, for reading on from where an\nanswer that was cut short said to. Left out, none.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "unusedOnly": {
             "default": false,
@@ -3864,5 +3884,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.13.0"
+  "version": "2.14.0"
 }

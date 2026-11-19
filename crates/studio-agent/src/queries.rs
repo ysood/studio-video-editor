@@ -205,6 +205,9 @@ pub struct FindArgs {
     pub detail: Detail,
     /// The most clips to return, 100 unless said and 500 at most.
     pub limit: Option<usize>,
+    /// How many matching clips to pass over first, for reading on from where an
+    /// answer that was cut short said to. Left out, none.
+    pub offset: Option<usize>,
 }
 
 /// Which of the bin to read. Every field left out widens the search.
@@ -219,6 +222,9 @@ pub struct MediaArgs {
     pub offline_only: bool,
     /// The most assets to return, 100 unless said and 500 at most.
     pub limit: Option<usize>,
+    /// How many matching assets to pass over first, for reading on from where an
+    /// answer that was cut short said to. Left out, none.
+    pub offset: Option<usize>,
 }
 
 /// The sequence a caller named, or the first one when it named none.
@@ -402,11 +408,12 @@ pub fn media(
         .collect();
     let total = matching.len();
     let limit = limit_of(args.limit);
-    let shown: Vec<_> = matching.into_iter().take(limit).collect();
+    let offset = args.offset.unwrap_or(0);
+    let shown: Vec<_> = matching.into_iter().skip(offset).take(limit).collect();
     Ok(listed(
         "media",
         json(&shown)?,
-        shown.len(),
+        (offset, shown.len()),
         total,
         "nameContains",
     ))
@@ -455,8 +462,10 @@ pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> 
     let found = query::find(session.project(), &filter);
     let total = found.len();
     let limit = limit_of(args.limit);
+    let offset = args.offset.unwrap_or(0);
     let shown: Vec<Value> = found
         .into_iter()
+        .skip(offset)
         .take(limit)
         .map(|clip| json(clip).map(|value| shape(value, args.detail)))
         .collect::<Result<_, _>>()?;
@@ -464,7 +473,7 @@ pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> 
     Ok(listed(
         "clips",
         Value::Array(shown),
-        count,
+        (offset, count),
         total,
         "tracks, from and to, or nameContains",
     ))
@@ -472,17 +481,31 @@ pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> 
 
 /// A list as an object: the items under their own name, how many there are, and what
 /// to do about it when not all of them are here.
-fn listed(name: &str, items: Value, shown: usize, total: usize, narrow_with: &str) -> Value {
+///
+/// `shown` is how many were passed over and how many are here. When more follow, the
+/// answer carries the `offset` that reads on from the last one, so a caller can walk
+/// the whole list a page at a time and does not have to guess a narrower search.
+fn listed(
+    name: &str,
+    items: Value,
+    (offset, shown): (usize, usize),
+    total: usize,
+    narrow_with: &str,
+) -> Value {
     let mut out = Map::new();
     out.insert(name.to_string(), items);
     out.insert("total".into(), json!(total));
-    if shown < total {
+    let read = offset + shown;
+    if read < total && shown > 0 {
         out.insert(
             "truncated".into(),
             json!({
                 "shown": shown,
                 "total": total,
-                "hint": format!("there are more: narrow the search with {narrow_with}"),
+                "nextOffset": read,
+                "hint": format!(
+                    "there are more: call again with offset {read}, or narrow the search with {narrow_with}"
+                ),
             }),
         );
     }

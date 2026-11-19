@@ -296,7 +296,7 @@ The bar along the bottom of the window is `size.statusbar`, the same height as e
 other bar, and carries the workspace switch in its centre: Edit (every panel) and
 Assistant (the conversation down the left at a quarter of the window, the viewer and the
 timeline beside it). Each workspace keeps its own saved arrangement
-(`src/workspace/layout.ts`). The same two are in the native Workspace menu
+(`src/workspace/layout.ts`). Measured in the built application at a 1400 point window: the conversation is 350 points wide, a quarter of the window and one to three against the rest, and runs the full height between the top bar and the bottom bar; beside it are the viewer and the timeline and nothing else. The same two are in the native Workspace menu
 (Cmd+Shift+1 and Cmd+Shift+2), with Assistant Tools under them.
 
 Stacking is `src/theme/layers.ts`, not a theme: `--z-raised`, `--z-sticky`, `--z-overlay`,

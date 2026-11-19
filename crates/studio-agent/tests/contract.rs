@@ -257,6 +257,12 @@ fn a_descriptor_is_what_the_protocol_asks_for() {
         assert_eq!(d["name"], json!(tool.name));
         assert!(d["description"].is_string());
         assert_eq!(d["inputSchema"]["type"], "object");
+        // And says what every answer has, for a client that checks answers.
+        assert_eq!(d["outputSchema"]["type"], "object", "{}", tool.name);
+        assert_eq!(
+            d["outputSchema"]["required"],
+            serde_json::json!(["revision"])
+        );
         for hint in [
             "readOnlyHint",
             "destructiveHint",

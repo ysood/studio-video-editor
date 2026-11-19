@@ -155,9 +155,19 @@ acting on something it read a while ago. Given, and different, the call is refus
 - **Limits.** A list stops at 100 clips unless `limit` says otherwise, 500 at most, and
   says how to get the rest: `query.timeline` cuts by time, so every track is told up to
   the same frame, and returns `truncated.continueFrom`.
-- **A ceiling.** No answer exceeds `MAX_RESULT_BYTES` (96 KB, about 25k tokens). Past it
+- **A ceiling.** No answer exceeds `MAX_RESULT_BYTES` (72 KB, at most about 25k tokens at three bytes a token, which is what JSON full of ids costs). Past it
   the call is refused with `tooLarge` and a remedy.
 - **Objects only.** No answer is a bare array, because an object can say it was cut short.
+
+A listing that stops at its limit (`query.media`, `query.clips`) says how many there are
+and carries `nextOffset`; calling again with that as `offset` reads on from the last
+one, so a long bin can be walked a page at a time. `query.timeline` does the same by
+time, with `continueFrom`.
+
+Over the protocol every tool also states an `outputSchema`: an object with `revision`.
+It is deliberately the least that is true of every answer, the refusals included, so a
+client that checks an answer against it never rejects a good one. What else an answer
+holds is in the tool's description.
 
 ## What an edit says back
 

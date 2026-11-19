@@ -57,18 +57,21 @@ pub use tool::{Annotations, Area, Surface, Tool};
 /// Changed whenever a tool is added, removed or renamed, or an argument or a result
 /// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
 /// when it moves without this moving with it, so the surface cannot change by accident.
-pub const CATALOGUE_VERSION: &str = "2.13.0";
+pub const CATALOGUE_VERSION: &str = "2.14.0";
 
 /// The argument every tool that changes something accepts, on top of its own.
 pub const EXPECTED_REVISION: &str = "expectedRevision";
 
 /// The largest answer a tool may give, in bytes of JSON.
 ///
-/// Roughly twenty five thousand tokens, which is where an answer stops being something
-/// a model reads and becomes something that crowds out everything else it was holding.
-/// The reading tools stay far below it by default; this is the backstop for when a
-/// caller asks for everything at once.
-pub const MAX_RESULT_BYTES: usize = 96 * 1024;
+/// At most about twenty five thousand tokens, which is where an answer stops being
+/// something a model reads and becomes something that crowds out everything else it
+/// was holding. Counted in bytes because that is what can be counted here, at three
+/// bytes to a token and not the four that prose averages: an answer is JSON full of
+/// ids and numbers, which a tokenizer cuts far finer than words. The reading tools
+/// stay far below it by default; this is the backstop for when a caller asks for
+/// everything at once.
+pub const MAX_RESULT_BYTES: usize = 72 * 1024;
 
 /// Which tools are in play for a caller.
 ///
