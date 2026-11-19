@@ -653,9 +653,16 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             ensure_clips_unlocked(p, clip_ids)?;
             let effect = effect.clone().clamped();
             if !effect.is_valid() {
-                return Err(invalid(
-                    "a lookup table is an absolute path to a .cube or .3dl file, without quotes, colons or commas in it",
-                ));
+                // Numbers are clamped, so what is left to refuse is the two things
+                // that are not numbers, and each is told what it should have been.
+                return Err(invalid(match effect {
+                    Effect::Text { .. } => {
+                        "text is up to 500 characters, with no control characters but a line break"
+                    }
+                    _ => {
+                        "a lookup table is an absolute path to a .cube or .3dl file, without quotes, colons or commas in it"
+                    }
+                }));
             }
             for_each_clip_mut(p, clip_ids, |c| {
                 c.effects.retain(|e| e.kind() != kind);

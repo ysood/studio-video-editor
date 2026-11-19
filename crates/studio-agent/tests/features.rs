@@ -390,7 +390,8 @@ fn a_title_is_set_as_written_and_a_bad_one_is_refused_with_nothing_changed() {
 
     // A tab is a control character, which no renderer draws.
     let before = session.project().clone();
-    refused(&mut session, "clip.set_effect", title("a\tb"));
+    let why = refused(&mut session, "clip.set_effect", title("a\tb"));
+    assert!(why.message.contains("text is up to"), "{}", why.message);
     refused(&mut session, "clip.set_effect", title(&"a".repeat(501)));
     assert_eq!(session.project(), &before);
     // Lettering belongs on a picture.
