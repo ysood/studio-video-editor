@@ -333,11 +333,21 @@ function TimelineSample() {
   const rows = layoutRows(sequence, theme.timeline);
   const height = contentHeight(rows, theme.timeline);
   const selected = sequence.tracks[0]!.clips[1]!;
+  // Measured, and measured again when it changes. The width used to be read once, in
+  // the effect that paints, which ran before the section had been laid out: it read
+  // zero, nothing ever asked again, and the specimen was a canvas no pixels wide.
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const parent = ref.current?.parentElement;
+    if (!parent) return;
+    const observer = new ResizeObserver(() => setWidth(parent.clientWidth));
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
-    const width = canvas.parentElement?.clientWidth ?? 0;
+    if (!canvas || width === 0) return;
     const dpr = window.devicePixelRatio || 1;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -362,7 +372,7 @@ function TimelineSample() {
       peaks: sampleWaveforms(project),
       ghosts: [],
     });
-  }, [theme, revision, project, rows, height, selected]);
+  }, [theme, revision, project, rows, height, selected, width]);
 
   return (
     <div className="gallery-timeline">
