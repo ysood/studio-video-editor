@@ -104,7 +104,8 @@ start: number,
  */
 sourceStart: number, 
 /**
- * Defaults to the rest of the media, or five seconds for a still image.
+ * How long the clip is, in frames of the timeline. Left out, the rest of the
+ * media, or five seconds for a still image.
  */
 duration: number | null, 
 /**

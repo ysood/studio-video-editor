@@ -418,13 +418,27 @@ pub fn clips(session: &dyn Session, args: FindArgs) -> Result<Value, ToolError> 
     for name in &args.tracks {
         tracks.push(track_of(session, sequence, &name.as_text())?);
     }
+    // A filter that names nothing is refused. Dropped instead, it became no filter at
+    // all, and a caller asking for the clips of one file was handed every clip there is.
+    let media = match args.media.as_deref() {
+        None => None,
+        Some(text) => Some(
+            studio_core::ids::MediaId::parse(text.trim())
+                .filter(|id| session.project().media(*id).is_some())
+                .ok_or_else(|| {
+                    ToolError::new(
+                        crate::error::ToolErrorCode::BadSelector,
+                        format!("no media called {text}"),
+                        session.revision(),
+                    )
+                    .with_remedy("query.media lists the bin with each asset's id")
+                })?,
+        ),
+    };
     let filter = ClipFilter {
         sequence: Some(sequence.id),
         tracks,
-        media: args
-            .media
-            .as_deref()
-            .and_then(studio_core::ids::MediaId::parse),
+        media,
         name_contains: args.name_contains.clone(),
         from: args
             .from

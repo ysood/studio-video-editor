@@ -274,6 +274,15 @@ function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gi
   used to bring every shared type with it, which made the published catalogue five times
   the size it needed to be; `schema::prune_defs` keeps only what is referenced
 
+The contract tests also hold that no description speaks Rust (a field "left `None`", an
+argument in snake_case), that a tool which takes somewhere to write says it reaches
+outside the document and one that removes says it is destructive, and that every tool
+which takes an address can be told which sequence the address is in.
+
+`call` is the entry that checks the policy. `act`, `ask` and `import` are the pieces it
+is made of, public for a host and for tests that hold a document and nothing else; a
+carrier that offers tools to a caller goes through `call`.
+
 At run time `call` adds: an argument the schema does not name is refused with the
 spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dropped, and
 a number where thousandths are wanted is refused rather than rounded, with a remedy

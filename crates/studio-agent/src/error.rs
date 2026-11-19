@@ -171,7 +171,7 @@ impl ToolError {
             revision,
         )
         .with_remedy(
-            "use one of the tools you were offered; this one has to be enabled in settings",
+            "use one of the tools you were offered. A person switches this one on: under Workspace > Assistant Tools in the app, or with --enable when the server is started",
         )
     }
 

@@ -77,7 +77,7 @@ fn selector_schema(names: Names) -> Value {
         ),
         Names::TrackOrWord => (
             json!(["string"]),
-            "A track, by id or by name such as V1; or `new` to add one; or `skip` to leave \
+            "A track, by id or by name such as V1 or A1; or `new` to add one; or `skip` to leave \
              this stream off the timeline.",
         ),
         Names::Clip => (
@@ -130,6 +130,45 @@ fn widen(mut schema: Value, names: &[(&str, Names)]) -> Value {
     schema
 }
 
+/// The argument that says which sequence a tool's addresses are in, for a command
+/// that does not carry a sequence of its own.
+pub const SEQUENCE: &str = "sequence";
+
+/// Whether a command takes addresses (V1, V1#3, a timecode) and so has to be told
+/// which sequence they are read in, having no `sequenceId` of its own to say it.
+fn addressed(spec: &Spec, schema: &Value) -> bool {
+    let names_a_place = spec.names.iter().any(|(_, kind)| {
+        matches!(
+            kind,
+            Names::Clip | Names::Clips | Names::Track | Names::TrackOrWord | Names::Time
+        )
+    });
+    names_a_place && schema.pointer("/properties/sequenceId").is_none()
+}
+
+/// The schema with `sequence` added where the tool takes addresses.
+///
+/// An address such as V1#3 means a different clip in each sequence. Without this a
+/// caller who had read a second sequence and said one of its addresses back had it
+/// read in the first, and the edit landed on a clip nobody had been looking at.
+fn with_sequence(mut schema: Value, spec: &Spec) -> Value {
+    if !addressed(spec, &schema) {
+        return schema;
+    }
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.insert(
+            SEQUENCE.into(),
+            json!({
+                "type": ["string"],
+                "description": "Id or name of the sequence the addresses here are in, such \
+                    as V1#3 or a timecode. Left out, the project's first sequence. Not \
+                    needed for ids, which name their own sequence."
+            }),
+        );
+    }
+    schema
+}
+
 /// Every command tool.
 pub fn tools() -> Vec<Tool> {
     let schemas = crate::command_schemas();
@@ -146,7 +185,7 @@ pub fn tools() -> Vec<Tool> {
                 area: spec.area,
                 title: spec.title.to_string(),
                 description,
-                input_schema: widen(schema.clone(), spec.names),
+                input_schema: with_sequence(widen(schema.clone(), spec.names), spec),
                 annotations: spec.annotations,
                 // Everything that changes the document is offered in the app. Whether a
                 // caller in another process gets it is the policy's business, not the
@@ -183,7 +222,24 @@ pub fn to_command(
 
     // The sequence a selector is read against. Most commands name one; the rest are
     // about a clip or track, which the first sequence holding it answers for.
-    let sequence = sequence_for(session, &object, spec)?;
+    // Taken out before the command is built: it says where to read the addresses,
+    // and is no part of the command itself, which names things by id.
+    let named = match crate::command_schemas().get(spec.variant) {
+        Some(schema) if addressed(spec, schema) => object.remove(SEQUENCE),
+        _ => None,
+    };
+    let sequence = match named.as_ref().and_then(as_text) {
+        Some(named) => {
+            let id = select::sequence(session.project(), &named)
+                .map_err(|e| ToolError::from_select(e, revision))?;
+            session
+                .project()
+                .sequence(id)
+                .cloned()
+                .ok_or_else(|| ToolError::bad_arguments("no such sequence", revision))?
+        }
+        None => sequence_for(session, &object, spec)?,
+    };
 
     for (field, kind) in spec.names {
         let Some(value) = object.get(*field).cloned() else {

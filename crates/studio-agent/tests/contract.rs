@@ -390,3 +390,101 @@ fn every_object_a_caller_can_write_is_closed_however_deep_it_is() {
         );
     }
 }
+
+#[test]
+fn a_description_is_written_for_a_caller_and_not_for_a_rust_programmer() {
+    // Descriptions come from doc comments on Rust types, and it shows when one is not
+    // reread as a caller would read it: a field "left `None`", an argument called by
+    // its snake_case name when the schema spells it in camelCase.
+    fn texts(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(text) = map.get("description").and_then(|d| d.as_str()) {
+                    out.push(text.to_string());
+                }
+                map.values().for_each(|v| texts(v, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| texts(v, out)),
+            _ => {}
+        }
+    }
+    for tool in catalogue() {
+        let mut said = vec![tool.description.clone()];
+        texts(&tool.input_schema, &mut said);
+        for text in said {
+            assert!(
+                !text.contains("`None`") && !text.contains("Some("),
+                "{}: {text:?} speaks of Rust's Option",
+                tool.name
+            );
+            for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '`')) {
+                let named = word.trim_matches('`');
+                let quoted = word.starts_with('`') && word.ends_with('`');
+                let snake = named.contains('_')
+                    && named.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                    && !named.starts_with('_')
+                    && !named.ends_with('_');
+                assert!(
+                    !(quoted && snake),
+                    "{}: {text:?} names `{named}` in snake_case, which no argument is spelled in",
+                    tool.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tool_that_writes_a_file_says_it_reaches_outside_and_one_that_removes_says_so() {
+    for tool in catalogue() {
+        let writes_a_file = tool
+            .input_schema
+            .pointer("/properties/path")
+            .or_else(|| tool.input_schema.pointer("/properties/folder"))
+            .is_some();
+        // media.set_proxy names a file that is already there; it writes none.
+        if writes_a_file && tool.area != Area::Query && tool.name != "media.set_proxy" {
+            assert!(
+                tool.annotations.open_world && !tool.annotations.read_only,
+                "{} takes somewhere to write and does not say it reaches outside the document",
+                tool.name
+            );
+        }
+        let removes = ["remove", "delete"].iter().any(|verb| {
+            tool.name
+                .split('.')
+                .nth(1)
+                .is_some_and(|v| v.starts_with(verb))
+        });
+        if removes {
+            assert!(
+                tool.annotations.destructive,
+                "{} takes something away and is not marked as doing so",
+                tool.name
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tool_that_takes_addresses_can_be_told_which_sequence_they_are_in() {
+    // V1#3 is a different clip in each sequence. A tool that reads one and cannot be
+    // told which sequence it is in edits the first sequence's, whatever was meant.
+    for tool in catalogue() {
+        let properties = tool.input_schema["properties"].as_object().unwrap();
+        let takes_an_address = properties.iter().any(|(_, schema)| {
+            schema["description"]
+                .as_str()
+                .is_some_and(|d| d.contains("V1#3") || d.contains("such as V1"))
+        });
+        let names_a_sequence = ["sequence", "sequenceId"]
+            .iter()
+            .any(|name| properties.contains_key(*name));
+        // A batch's steps each say their own.
+        assert!(
+            !takes_an_address || names_a_sequence || tool.name == "edit.batch",
+            "{} takes an address and has no way to say which sequence it is in",
+            tool.name
+        );
+    }
+}

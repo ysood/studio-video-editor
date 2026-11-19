@@ -53,6 +53,12 @@
           "kind": {
             "$ref": "#/$defs/EffectKind",
             "description": "Which effect to remove."
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -98,6 +104,12 @@
               "string",
               "integer"
             ]
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -139,6 +151,12 @@
           "name": {
             "description": "The new name, 1 to 256 characters.",
             "type": "string"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -237,6 +255,12 @@
           "mode": {
             "$ref": "#/$defs/BlendMode",
             "description": "`normal`, `multiply`, `screen`, `overlay`, `softLight`, `add`, `darken`,\n`lighten` or `difference`."
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -284,6 +308,12 @@
             "description": "How many frames the dissolve lasts. Zero removes it.",
             "format": "int64",
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -849,6 +879,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -895,6 +931,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -953,6 +995,12 @@
               "integer",
               "null"
             ]
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -999,6 +1047,12 @@
             "description": "Thousandths of a decibel from unchanged: 0 is as recorded, -6000 is 6 dB\nquieter, 6000 is 6 dB louder. From -60000 to 24000.",
             "format": "int32",
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -1022,7 +1076,7 @@
         "readOnly": false
       },
       "default": false,
-      "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
+      "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line, at a steady rate or (`ease`: `smooth`)\nstarting and ending gently, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
       "inputSchema": {
         "$defs": {
           "Ease": {
@@ -1082,7 +1136,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
+        "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line, at a steady rate or (`ease`: `smooth`)\nstarting and ending gently, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
         "properties": {
           "anchor": {
             "anyOf": [
@@ -1161,6 +1215,12 @@
               }
             ],
             "description": "Size, as x and y in thousandths of the fitted size: 1000 is unchanged."
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -1204,6 +1264,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          },
           "speed": {
             "description": "Thousandths of normal speed: 1000 is unchanged, 2000 twice as fast, 500\nhalf speed. From 100 to 16000.",
             "format": "int32",
@@ -1231,7 +1297,7 @@
         "readOnly": false
       },
       "default": true,
-      "description": "Moves, scales, rotates or fades the picture of each listed clip. A field left\n`None` keeps the value it had, so a panel commits one number at a time without\nhaving to send the rest back unchanged. Out of range values are clamped, and\nrotation wraps, so this command cannot produce a transform the document would\nreject.\n\nUnlike the timing commands this does not reach the link group: a transform\nbelongs to the picture, and the audio half of a pair has none.\n\nEvery number is a whole count of thousandths, never a fraction: 1000 is one\npixel, one degree, or a factor of one. Half opacity is 500, not 0.5.",
+      "description": "Moves, scales, rotates or fades the picture of each listed clip. A field left\nout keeps the value it had, so a panel commits one number at a time without\nhaving to send the rest back unchanged. Out of range values are clamped, and\nrotation wraps, so this command cannot produce a transform the document would\nreject.\n\nUnlike the timing commands this does not reach the link group: a transform\nbelongs to the picture, and the audio half of a pair has none.\n\nEvery number is a whole count of thousandths, never a fraction: 1000 is one\npixel, one degree, or a factor of one. Half opacity is 500, not 0.5.",
       "inputSchema": {
         "$defs": {
           "Offset": {
@@ -1276,7 +1342,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Moves, scales, rotates or fades the picture of each listed clip. A field left\n`None` keeps the value it had, so a panel commits one number at a time without\nhaving to send the rest back unchanged. Out of range values are clamped, and\nrotation wraps, so this command cannot produce a transform the document would\nreject.\n\nUnlike the timing commands this does not reach the link group: a transform\nbelongs to the picture, and the audio half of a pair has none.\n\nEvery number is a whole count of thousandths, never a fraction: 1000 is one\npixel, one degree, or a factor of one. Half opacity is 500, not 0.5.",
+        "description": "Moves, scales, rotates or fades the picture of each listed clip. A field left\nout keeps the value it had, so a panel commits one number at a time without\nhaving to send the rest back unchanged. Out of range values are clamped, and\nrotation wraps, so this command cannot produce a transform the document would\nreject.\n\nUnlike the timing commands this does not reach the link group: a transform\nbelongs to the picture, and the audio half of a pair has none.\n\nEvery number is a whole count of thousandths, never a fraction: 1000 is one\npixel, one degree, or a factor of one. Half opacity is 500, not 0.5.",
         "properties": {
           "anchor": {
             "anyOf": [
@@ -1341,6 +1407,12 @@
               }
             ],
             "description": "Size, as x and y in thousandths of the size the picture has when fitted to\nthe frame. 1000 for both is unchanged; 500 is half size."
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -1382,6 +1454,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -1404,7 +1482,7 @@
         "readOnly": false
       },
       "default": true,
-      "description": "Makes a run of edits together: all of them, or none. Each step names an editing tool and gives its arguments, and is applied to the timeline as the steps before it left it. If any step is refused nothing changes, and the refusal says which step and why. The whole run is one entry to undo. Use it whenever an edit takes more than one change, such as laying several clips end to end or splitting and then deleting.",
+      "description": "Makes a run of edits together: all of them, or none. Each step names an editing tool and gives its arguments, and is applied to the timeline as the steps before it left it. If any step is refused nothing changes, and the refusal says which step and why. The whole run is one entry to undo. Use it whenever an edit takes more than one change, such as laying several clips end to end or splitting and then deleting. A step may be any tool that changes the project: the ones whose names begin clip., timeline., track., sequence. or project., and media.remove and media.set_proxy. Its arguments are that tool's own, as tools/list gives them.",
       "inputSchema": {
         "$defs": {
           "Step": {
@@ -3284,6 +3362,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -3306,19 +3390,19 @@
         "readOnly": false
       },
       "default": true,
-      "description": "Places media on the timeline. `video_track` and `audio_track` each say where that\nstream goes, or that it is left out; two streams placed together are linked.",
+      "description": "Places media on the timeline. `videoTrack` and `audioTrack` each say where that\nstream goes, or that it is left out; two streams placed together are linked.",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "Places media on the timeline. `video_track` and `audio_track` each say where that\nstream goes, or that it is left out; two streams placed together are linked.",
+        "description": "Places media on the timeline. `videoTrack` and `audioTrack` each say where that\nstream goes, or that it is left out; two streams placed together are linked.",
         "properties": {
           "audioTrack": {
-            "description": "Where the sound goes. A track, by id or by name such as V1; or `new` to add one; or `skip` to leave this stream off the timeline.",
+            "description": "Where the sound goes. A track, by id or by name such as V1 or A1; or `new` to add one; or `skip` to leave this stream off the timeline.",
             "type": [
               "string"
             ]
           },
           "duration": {
-            "description": "Defaults to the rest of the media, or five seconds for a still image.",
+            "description": "How long the clip is, in frames of the timeline. Left out, the rest of the\nmedia, or five seconds for a still image.",
             "format": "int64",
             "type": [
               "integer",
@@ -3357,7 +3441,7 @@
             ]
           },
           "videoTrack": {
-            "description": "Where the picture goes. A track, by id or by name such as V1; or `new` to add one; or `skip` to leave this stream off the timeline.",
+            "description": "Where the picture goes. A track, by id or by name such as V1 or A1; or `new` to add one; or `skip` to leave this stream off the timeline.",
             "type": [
               "string"
             ]
@@ -3388,10 +3472,10 @@
         "readOnly": false
       },
       "default": true,
-      "description": "Moves a clip and its link group in time. `track_id` moves only this clip to\nanother track of the same kind.",
+      "description": "Moves a clip and its link group in time. `trackId` moves only this clip to\nanother track of the same kind.",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "Moves a clip and its link group in time. `track_id` moves only this clip to\nanother track of the same kind.",
+        "description": "Moves a clip and its link group in time. `trackId` moves only this clip to\nanother track of the same kind.",
         "properties": {
           "clipId": {
             "description": "The clip to move. A clip, by id, by the track and time it covers such as V1@00:00:12:00, or by its position along a track such as V1#3.",
@@ -3403,6 +3487,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           },
           "start": {
             "description": "Where its first frame goes. A frame number, a timecode such as 00:00:12:00, or `start` / `end`.",
@@ -3465,6 +3555,12 @@
             "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
             "minimum": 0,
             "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
           }
         },
         "required": [
@@ -3522,6 +3618,12 @@
             "type": [
               "string",
               "integer"
+            ]
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
             ]
           }
         },
@@ -3608,6 +3710,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          },
           "trackId": {
             "description": "The track to remove, with every clip on it. A track, by id, by name such as V1, or by kind and position such as video:1.",
             "type": [
@@ -3635,10 +3743,10 @@
         "readOnly": false
       },
       "default": false,
-      "description": "Turns a track's output on or off, and locks or unlocks it against editing. A\nfield left `None` keeps the value it had, so either can be set without sending\nthe other back unchanged. A disabled track still holds its clips; it is left out\nof playback and of the render. Locking changes what may be edited, not what\nplays.",
+      "description": "Turns a track's output on or off, and locks or unlocks it against editing. A\nfield left out keeps the value it had, so either can be set without sending\nthe other back unchanged. A disabled track still holds its clips; it is left out\nof playback and of the render. Locking changes what may be edited, not what\nplays.",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "Turns a track's output on or off, and locks or unlocks it against editing. A\nfield left `None` keeps the value it had, so either can be set without sending\nthe other back unchanged. A disabled track still holds its clips; it is left out\nof playback and of the render. Locking changes what may be edited, not what\nplays.",
+        "description": "Turns a track's output on or off, and locks or unlocks it against editing. A\nfield left out keeps the value it had, so either can be set without sending\nthe other back unchanged. A disabled track still holds its clips; it is left out\nof playback and of the render. Locking changes what may be edited, not what\nplays.",
         "properties": {
           "enabled": {
             "description": "False leaves the track out of playback and the render. Left out, unchanged.",
@@ -3657,6 +3765,12 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
             ]
           },
           "trackId": {
@@ -3679,5 +3793,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.10.0"
+  "version": "2.11.0"
 }

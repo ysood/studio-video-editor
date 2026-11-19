@@ -59,7 +59,10 @@ pub(crate) fn tools() -> Vec<Tool> {
             timeline as the steps before it left it. If any step is refused nothing \
             changes, and the refusal says which step and why. The whole run is one \
             entry to undo. Use it whenever an edit takes more than one change, such as \
-            laying several clips end to end or splitting and then deleting."
+            laying several clips end to end or splitting and then deleting. A step may \
+            be any tool that changes the project: the ones whose names begin clip., \
+            timeline., track., sequence. or project., and media.remove and \
+            media.set_proxy. Its arguments are that tool's own, as tools/list gives them."
             .into(),
         input_schema: crate::schema_of::<BatchArgs>(),
         // It can carry any edit, so it is whatever the most destructive of them is.

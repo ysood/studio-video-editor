@@ -57,7 +57,7 @@ pub use tool::{Annotations, Area, Surface, Tool};
 /// Changed whenever a tool is added, removed or renamed, or an argument or a result
 /// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
 /// when it moves without this moving with it, so the surface cannot change by accident.
-pub const CATALOGUE_VERSION: &str = "2.10.0";
+pub const CATALOGUE_VERSION: &str = "2.11.0";
 
 /// The argument every tool that changes something accepts, on top of its own.
 pub const EXPECTED_REVISION: &str = "expectedRevision";
@@ -295,7 +295,15 @@ pub fn call(
         host,
         policy,
     };
-    let result = areas::run(&mut ctx, &tool, arguments)?;
+    let result = areas::run(&mut ctx, &tool, arguments).map_err(|mut error| {
+        // A host does not know the document's revision and reports none. Said here,
+        // so that every refusal carries where the document is, as promised, and a
+        // caller never reads a host's nought as the project having gone back to it.
+        if error.revision == 0 {
+            error.revision = ctx.session.revision();
+        }
+        error
+    })?;
     let after = ctx.session.revision();
     let changed = after != revision;
     let result = match enveloped(result, after) {

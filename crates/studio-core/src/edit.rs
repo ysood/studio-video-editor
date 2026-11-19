@@ -131,7 +131,7 @@ pub enum EditCommand {
         track_id: TrackId,
     },
     /// Turns a track's output on or off, and locks or unlocks it against editing. A
-    /// field left `None` keeps the value it had, so either can be set without sending
+    /// field left out keeps the value it had, so either can be set without sending
     /// the other back unchanged. A disabled track still holds its clips; it is left out
     /// of playback and of the render. Locking changes what may be edited, not what
     /// plays.
@@ -143,7 +143,7 @@ pub enum EditCommand {
         /// True refuses every edit to the track's clips. Left out, unchanged.
         locked: Option<bool>,
     },
-    /// Places media on the timeline. `video_track` and `audio_track` each say where that
+    /// Places media on the timeline. `videoTrack` and `audioTrack` each say where that
     /// stream goes, or that it is left out; two streams placed together are linked.
     InsertMedia {
         /// The sequence to place it in.
@@ -157,7 +157,8 @@ pub enum EditCommand {
         /// frame.
         #[ts(type = "number")]
         source_start: Frame,
-        /// Defaults to the rest of the media, or five seconds for a still image.
+        /// How long the clip is, in frames of the timeline. Left out, the rest of the
+        /// media, or five seconds for a still image.
         #[ts(type = "number | null")]
         duration: Option<Frame>,
         /// Where the picture goes.
@@ -165,7 +166,7 @@ pub enum EditCommand {
         /// Where the sound goes.
         audio_track: TrackChoice,
     },
-    /// Moves a clip and its link group in time. `track_id` moves only this clip to
+    /// Moves a clip and its link group in time. `trackId` moves only this clip to
     /// another track of the same kind.
     MoveClip {
         /// The clip to move.
@@ -221,7 +222,7 @@ pub enum EditCommand {
         name: String,
     },
     /// Moves, scales, rotates or fades the picture of each listed clip. A field left
-    /// `None` keeps the value it had, so a panel commits one number at a time without
+    /// out keeps the value it had, so a panel commits one number at a time without
     /// having to send the rest back unchanged. Out of range values are clamped, and
     /// rotation wraps, so this command cannot produce a transform the document would
     /// reject.
@@ -291,7 +292,8 @@ pub enum EditCommand {
     },
     /// Sets what a clip's picture is doing at one frame, so that it moves, grows,
     /// turns or fades over time: between two such frames the picture goes from one
-    /// to the other in a straight line at a steady rate, and before the first and
+    /// to the other in a straight line, at a steady rate or (`ease`: `smooth`)
+    /// starting and ending gently, and before the first and
     /// after the last it holds. A field left out keeps the value the clip already has
     /// at that frame, so setting one thing at a frame does not disturb the others.
     /// One keyframe alone is not a move: the clip holds it from start to end. A move

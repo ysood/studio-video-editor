@@ -2435,3 +2435,86 @@ fn making_a_proxy_starts_the_copy_and_names_it_and_exports_still_read_the_origin
     );
     assert_eq!(session.project().media[0].proxy, None);
 }
+
+// --------------------------------------------------------------------------- audit fixes
+
+#[test]
+fn an_address_is_read_in_the_sequence_the_caller_names() {
+    let mut session = session();
+    // A second sequence with one clip of its own on V1, at a different place.
+    ok(
+        &mut session,
+        "sequence.add",
+        json!({ "name": "Second", "format": { "width": 1920, "height": 1080,
+                "frameRate": { "num": 24, "den": 1 }, "sampleRate": 48000 } }),
+    );
+    let media = session.project().media[0].id.to_string();
+    ok(
+        &mut session,
+        "timeline.insert_media",
+        json!({ "sequenceId": "Second", "mediaId": media, "start": 0, "sourceStart": 0,
+                "duration": 24, "videoTrack": "V1", "audioTrack": "skip" }),
+    );
+    let first_before = clip_of(&session, 0, 0).clone();
+    // V1#1 said with the second sequence named changes the second sequence's clip.
+    ok(
+        &mut session,
+        "clip.set_fade",
+        json!({ "sequence": "Second", "clipIds": ["V1#1"], "fadeIn": 6 }),
+    );
+    assert_eq!(
+        clip_of(&session, 0, 0),
+        &first_before,
+        "the first sequence's is untouched"
+    );
+    let second = &session.project().sequences[1].tracks[0].clips[0];
+    assert_eq!(second.fade_in, 6);
+    // And with none named it is the first sequence's, as before.
+    ok(
+        &mut session,
+        "clip.set_fade",
+        json!({ "clipIds": ["V1#1"], "fadeIn": 3 }),
+    );
+    assert_eq!(clip_of(&session, 0, 0).fade_in, 3);
+    // A sequence that is not there is a refusal, not a fall back to the first.
+    refused(
+        &mut session,
+        "clip.set_fade",
+        json!({ "sequence": "Third", "clipIds": ["V1#1"], "fadeIn": 9 }),
+    );
+    assert_eq!(clip_of(&session, 0, 0).fade_in, 3);
+}
+
+#[test]
+fn a_clip_search_for_media_that_is_not_there_is_refused_rather_than_unfiltered() {
+    let mut session = session();
+    let why = refused(&mut session, "query.clips", json!({ "media": "not-an-id" }));
+    assert!(why.message.contains("no media"), "{}", why.message);
+}
+
+#[test]
+fn a_refusal_from_the_host_still_says_where_the_document_is() {
+    struct Failing;
+    impl Host for Failing {
+        fn ffmpeg(&self, _args: &[String]) -> Result<String, ToolError> {
+            Err(ToolError::host("ffmpeg could not do this", 0))
+        }
+    }
+    let mut session = session();
+    ok(
+        &mut session,
+        "clip.set_fade",
+        json!({ "clipIds": ["V1#1"], "fadeIn": 3 }),
+    );
+    let revision = studio_agent::Session::revision(&session);
+    assert!(revision > 0);
+    let error = studio_agent::call(
+        &mut session,
+        &Failing,
+        &everything(),
+        "media.find_silence",
+        json!({ "clip": "A1#1" }),
+    )
+    .unwrap_err();
+    assert_eq!(error.revision, revision);
+}

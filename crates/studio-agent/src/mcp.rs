@@ -29,7 +29,11 @@ use serde_json::{json, Value};
 /// Protocol revisions this speaks, newest first. All of them describe tools the same
 /// way as far as anything here goes, so the answer to a client is the one it asked for
 /// when that is in this list and the newest otherwise.
-pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+///
+/// 2025-03-26 is left out on purpose: it is the one revision that lets a client send
+/// several messages as one array, which this answers a message at a time and so
+/// would have dropped.
+pub const PROTOCOL_VERSIONS: [&str; 2] = ["2025-11-25", "2025-06-18"];
 
 pub const SERVER_NAME: &str = "studio";
 
@@ -117,9 +121,14 @@ pub fn handle(
     message: &Value,
 ) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str);
-    let id = message.get("id");
+    // A null id is no id: the specification does not allow one on a request.
+    let id = message.get("id").filter(|id| !id.is_null());
     let (Some(method), true) = (method, message.get("jsonrpc") == Some(&json!("2.0"))) else {
-        // A response to something we never asked, or not a request at all.
+        // An answer to something this never asked is not a request to refuse: a
+        // server that replied to replies could be made to talk to itself.
+        if message.get("result").is_some() || message.get("error").is_some() {
+            return None;
+        }
         return id.map(|id| failure(id, INVALID_REQUEST, "not a JSON-RPC 2.0 request"));
     };
     // No id means a notification: act on it if it means something, and say nothing.
@@ -156,9 +165,16 @@ pub fn handle(
             };
             // The one refusal the specification wants as a protocol error: a name
             // that is no tool at all. Everything else is the tool's own answer.
-            if crate::find(name).is_none() {
+            // Either spelling of a name is the same tool: the one this lists, and the
+            // one with no dot in it that a client which cannot carry a dot will have
+            // rewritten it to.
+            let Some(name) = crate::find(name)
+                .or_else(|| crate::find_by_wire(name))
+                .map(|tool| tool.name)
+            else {
                 return Some(failure(id, INVALID_PARAMS, format!("unknown tool: {name}")));
-            }
+            };
+            let name = name.as_str();
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             response(
                 id,
