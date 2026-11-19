@@ -1,0 +1,139 @@
+//! Studio's tool catalogue as a Model Context Protocol server, over stdio.
+//!
+//! A project file in, a conversation on stdin and stdout, and the file saved whenever a
+//! call changes it. No window: this is the catalogue driven by a process that has none,
+//! which is the case `studio-agent` was written so as to cost nothing.
+//!
+//! ```text
+//! studio-mcp --project /path/to/cut.studio [--new "Name"] [--enable NAME]... [--disable NAME]...
+//! ```
+//!
+//! Everything about the protocol is in `studio_agent::mcp`. This file is the three
+//! things only a process can do: read lines, reach the disk and FFmpeg, and save.
+//!
+//! Standard output carries the protocol and nothing else, one JSON message to a line.
+//! Anything said for a person goes to standard error.
+
+mod host;
+
+use host::FileHost;
+use serde_json::Value;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use studio_agent::{mcp, Policy, Session, Surface};
+use studio_core::history::Editor;
+use studio_core::model::{Project, SequenceFormat};
+use studio_core::persist;
+
+/// What was asked for on the command line.
+struct Options {
+    project: PathBuf,
+    /// Make the project if the file is not there, with this name.
+    new: Option<String>,
+    policy: Policy,
+}
+
+const USAGE: &str = "usage: studio-mcp --project <file.studio> [--new <name>] \
+                     [--enable <tool-or-area>]... [--disable <tool-or-area>]...";
+
+fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
+    let mut project = None;
+    let mut new = None;
+    // A caller in another process: never offered undo, whatever is enabled.
+    let mut policy = Policy::new(Surface::External);
+    let mut args = args;
+    while let Some(flag) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--project" => project = Some(PathBuf::from(value()?)),
+            "--new" => new = Some(value()?),
+            "--enable" => policy.set(&value()?, true),
+            "--disable" => policy.set(&value()?, false),
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    let project = project.ok_or("no project given")?;
+    if !project.is_absolute() {
+        return Err("the project path has to be absolute".into());
+    }
+    Ok(Options {
+        project,
+        new,
+        policy,
+    })
+}
+
+fn open(options: &Options) -> Result<Editor, String> {
+    if options.project.exists() {
+        return persist::load(&options.project)
+            .map(Editor::opened)
+            .map_err(|e| e.to_string());
+    }
+    let name = options
+        .new
+        .as_deref()
+        .ok_or("that project does not exist; pass --new <name> to make it")?;
+    let project = Project::new(name, SequenceFormat::default());
+    persist::save(&project, &options.project).map_err(|e| e.to_string())?;
+    Ok(Editor::opened(project))
+}
+
+/// Answer messages until standard input closes.
+fn serve(mut editor: Editor, path: &Path, policy: &Policy) -> std::io::Result<()> {
+    let host = FileHost::default();
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(message) => {
+                let before = Session::revision(&editor);
+                host.look_at(editor.project());
+                let reply = mcp::handle(&mut editor, &host, policy, &message);
+                // Saved after every call that changed something, so the file is never
+                // more than one call behind and a client that goes away loses nothing.
+                if Session::revision(&editor) != before {
+                    match persist::save(editor.project(), path) {
+                        Ok(()) => editor.mark_saved(),
+                        Err(error) => eprintln!("studio-mcp: could not save: {error}"),
+                    }
+                }
+                reply
+            }
+            Err(_) => Some(mcp::parse_failure()),
+        };
+        if let Some(reply) = reply {
+            writeln!(stdout, "{reply}")?;
+            stdout.flush()?;
+        }
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let options = match options(std::env::args().skip(1)) {
+        Ok(options) => options,
+        Err(why) => {
+            eprintln!("studio-mcp: {why}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let editor = match open(&options) {
+        Ok(editor) => editor,
+        Err(why) => {
+            eprintln!("studio-mcp: {why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match serve(editor, &options.project, &options.policy) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("studio-mcp: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}

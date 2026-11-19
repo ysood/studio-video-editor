@@ -1,0 +1,23 @@
+[package]
+name = "studio-mcp"
+description = "Studio's tool catalogue as a Model Context Protocol server over stdio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "studio-mcp"
+path = "src/main.rs"
+
+[dependencies]
+studio-core = { path = "../studio-core" }
+studio-agent = { path = "../studio-agent" }
+serde_json.workspace = true
+
+[dev-dependencies]
+studio-core = { path = "../studio-core", features = ["testing"] }
+tempfile = "3"
+
+[lints]
+workspace = true

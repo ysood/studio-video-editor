@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-22
+Last verified: 2026-11-20
 
 ## Layers
 
@@ -32,6 +32,10 @@ Last verified: 2026-10-22
 │  export/    otio.rs  fcp7.rs  render.rs (FFmpeg plan)  package.rs (conform)  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+`crates/studio-mcp` sits beside the shell on the same two crates: the catalogue as a
+Model Context Protocol server over stdio, for a caller with no window (see
+`docs/agent-api.md`).
 
 ## Rules that hold the design together
 
@@ -160,8 +164,7 @@ copies used media next to both files plus a provenance manifest.
 ## Known limits (milestone 1)
 
 - Clips carry a transform (position, scale, rotation, anchor, opacity) and the stack
-  composites, in the renderer and both previews. No other effects and no transitions yet,
-  and no keyframes: a transform holds for the whole clip. On macOS the picture comes
+  composites, in the renderer and both previews. On macOS the picture comes
   from AVFoundation and plays 60 Mbps H.264 smoothly; the element path used everywhere
   else still cannot stream that bitrate through the asset protocol.
 - Transforms travel in the handoff, but have not been round-tripped through Premiere or
@@ -183,10 +186,14 @@ copies used media next to both files plus a provenance manifest.
   reported frame skips one between updates. Raise `OBSERVE_HZ` if that shows.
 - Still images are skipped by the macOS preview; only clips with a decodable video or
   audio track reach the composition.
-- No speed changes, ripple edits, transitions, markers, keyframes or audio levels. The
-  timeline draws a waveform but nothing can yet change the gain it is drawing.
-- Peaks are not an agent tool: nothing in the catalogue reads them, so an assistant
-  cannot yet reason about where a clip is loud or silent.
+- No ripple edits, cross dissolves between adjacent clips, markers or keyframes: speed,
+  fades, level and effects each hold one value for the whole clip.
+- Picture effects are defined by the render. The browser preview approximates colour and
+  blur and the native preview shows none of them (ADR-0007); `export.still` shows a frame
+  exactly.
+- A clip turned up past its recorded level is certain only in the render: AVFoundation
+  documents volume up to one, and a browser element cannot exceed its file.
+- The waveform is drawn from the media as recorded, not scaled by the clip's level.
 - A flip is not a negative scale: scale stays positive because FFmpeg's `scale` filter
   needs positive dimensions. A flip will be its own effect.
 - FCP7 XML writes `in` and `out` at the sequence rate; mixed-rate footage may need conform.

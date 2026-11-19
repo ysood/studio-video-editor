@@ -212,6 +212,22 @@ with the same JSON as text beside it, `isError` for a refusal), and `handle(...)
 answers one JSON-RPC message. Nothing in it opens a socket: a server is whatever reads
 lines and passes them to `handle`.
 
+`crates/studio-mcp` is that server, over stdio, with no window:
+
+```sh
+studio-mcp --project /abs/path/cut.studio [--new "Name"] [--enable NAME]... [--disable NAME]...
+```
+
+It opens (or with `--new` makes) one project file, answers one JSON-RPC message per line,
+and saves the file after every call that changed it. Its policy starts from the external
+surface, so undo is never offered, and `--enable` / `--disable` take a tool or a whole
+area exactly as the app's settings do. FFmpeg and ffprobe are found by `STUDIO_FFMPEG` /
+`STUDIO_FFPROBE` or on the path. To use it from Claude Code:
+
+```sh
+claude mcp add studio -- /abs/path/to/studio-mcp --project /abs/path/cut.studio
+```
+
 Two names. The catalogue's `area.verb` is a valid protocol name. Model providers'
 function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gives
 `area_verb` and `find_by_wire` maps back by lookup, never by substitution.
