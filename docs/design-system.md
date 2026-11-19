@@ -245,7 +245,7 @@ large they are relative to each other; none of Studio's colours, type or token v
 were changed to match it. "Kept" means the difference is Studio's own design and was
 left alone on purpose.
 
-Seven things changed and the rest were kept.
+Eight things changed and the rest were kept.
 
 | What | Resolve | Studio | Decision |
 |---|---|---|---|
@@ -264,6 +264,35 @@ Seven things changed and the rest were kept.
 | Timeline zoom | minus, a 55 rail, plus, right of the tools | minus, a 76 rail, plus, far right | Kept |
 | Workspace switch | a bar along the bottom, 24 tall, the current page underlined | a bar along the bottom, 38 tall, a segmented control | Kept: it is `size.statusbar`, the height of Studio's other bars, and carries the project path as well |
 | Tools dialog | an area's switch and its tools in one column read as one list | the same fault | **Changed**: tools sit a step in under their area |
+
+#### Panel by panel
+
+Every panel of the Edit page in both, captured from the running applications at the same
+window width and measured in points. "Kept" is a difference that is Studio's own design.
+
+| Panel | Part | Resolve | Studio | Decision |
+|---|---|---|---|---|
+| Bin | Thumbnails across a 350 point panel | four, 55 wide | two, 160 wide | **Changed**: a thumbnail size slider, from the full size down to about a third, which fits five across |
+| Bin | Where the view, search and sort controls are | a row along the top | a row along the bottom | Kept: Premiere's place for them, and the bin's tabs have the top |
+| Bin | What a tile says | a name, cut short | a name and a duration | Kept: the duration is why the tile is wider |
+| Bin | Which tile is chosen | an outline in the accent | the same | Already matched |
+| Viewer | Timecodes | in the header, left and right | in the transport row, left and right | Kept: one row less, the same two ends |
+| Viewer | Transport | five buttons centred, 24 apart, 14 glyphs | five centred, 30 apart, 12 glyphs, play filled | Kept |
+| Timeline | Toolbar height | 37 | 38 | Already matched |
+| Timeline | Playhead timecode | 16 point, over the track headers | 11 point, first in the toolbar | Kept: Studio's one size of numeric text |
+| Timeline | Tool groups | ruled apart | gaps only | **Changed**: `ToolbarRule` |
+| Timeline | Zoom | minus, 55 rail, plus | minus, 76 rail, plus | Kept |
+| Timeline | Ruler labels | left of their tick, 7 point | the same, 9 point | Already matched |
+| Timeline | Track header width | 200 | 140 | Kept: Studio's has a name and two switches, Resolve's five |
+| Timeline | Track header icons | 9 glyphs, 21 apart | 11 glyphs, 23 apart | Already matched |
+| Timeline | Keyframes on a clip | diamonds along the clip | the same | Added with keyframes |
+| Inspector | Rows, sliders, fields, resets | see the next table | | Three changed |
+| Inspector | Tabs | six, icon over label, underlined | three, labels, segmented | Kept: three is few enough to read |
+| Inspector | Section on and off | a switch leading the heading | the same | Already matched |
+| Audio tab | Rows | the same row as picture | the same row as picture | Already matched: one `Param` for both |
+| Bottom bar | Workspace switch | centred, 24 tall, underline | centred, 38 tall, segmented | Kept |
+| Bottom bar | What else is on it | project and settings buttons, right | the project's path, right | Kept |
+| Dialogs | Tools list | n/a | an area's switch read as one more tool | **Changed**: tools sit a step in |
 
 #### A slider row, part by part
 

@@ -237,3 +237,15 @@
   color: var(--color-status-danger);
   font-style: normal;
 }
+
+/* The thumbnail size slider: the same short rail the timeline's zoom has, since it is
+   the same kind of control, and never so wide that it takes the search field's room. */
+.bin-zoom {
+  width: var(--size-zoom-slider);
+  flex: none;
+}
+
+/* Small tiles: the name has the caption to itself. */
+.bin-grid-compact .bin-tile-duration {
+  display: none;
+}

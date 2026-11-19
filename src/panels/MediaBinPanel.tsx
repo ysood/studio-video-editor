@@ -9,7 +9,7 @@ import { ipc } from "../ipc";
 import { useEditor } from "../store";
 import { useTheme } from "../theme";
 import { cn } from "../lib/cn";
-import { ContextMenu, EmptyState, Icon, IconButton, List, Menu, type MenuEntry, Panel, PanelToolbar, PlainButton, Row, SearchInput, Segmented, TextInput } from "../ui";
+import { ContextMenu, EmptyState, Icon, IconButton, List, Menu, Panel, PanelToolbar, PlainButton, Row, SearchInput, Segmented, Slider, TextInput, type MenuEntry } from "../ui";
 import { activeSequence } from "../sequences";
 import {
   defaultDirection,
@@ -36,7 +36,14 @@ interface Prefs {
   view: ViewMode;
   sort: SortKey;
   direction: SortDirection;
+  /** How large a tile is drawn, as a percentage of the theme's thumbnail. */
+  tileSize?: number;
 }
+
+/** A third of the full thumbnail is as small as a tile still shows which shot it is. */
+const TILE_SIZES = { min: 35, max: 100 } as const;
+/** The tile size below which a tile's caption is its name alone. */
+const COMPACT_BELOW = 70;
 
 function loadPrefs(): Prefs {
   try {
@@ -49,6 +56,7 @@ function loadPrefs(): Prefs {
       // Preferences saved before there was a direction have none; the key's own
       // default reproduces the order they were already seeing.
       direction: parsed.direction ?? defaultDirection(sort),
+      tileSize: typeof parsed.tileSize === "number" ? parsed.tileSize : undefined,
     };
   } catch {
     return { bin: "all", view: "grid", sort: "name", direction: "asc" };
@@ -167,6 +175,8 @@ export function MediaBinPanel() {
     snapshot ? snapshot.project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips.map((c) => c.source.mediaId))) : [],
   );
   const thumbnail = theme.size.thumbnail;
+  // A share of the theme's thumbnail, never a size of its own.
+  const tileSize = Math.min(TILE_SIZES.max, Math.max(TILE_SIZES.min, prefs.tileSize ?? TILE_SIZES.max));
   const searching = query.trim() !== "";
   const shownSequences = filterByName(sequences, query);
   const shownMedia = filterByName(bin.media, query);
@@ -334,10 +344,12 @@ export function MediaBinPanel() {
               noMatches
             ) : prefs.view === "grid" ? (
               <List
-                className="bin-grid"
+                // A small tile has room for a name or a duration and not both, and
+                // the name is the one that says which clip it is.
+                className={tileSize < COMPACT_BELOW ? "bin-grid bin-grid-compact" : "bin-grid"}
                 label={bin.name}
                 layout="grid"
-                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumbnail}px, 1fr))` }}
+                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round((thumbnail * tileSize) / 100)}px, 1fr))` }}
               >
                 {shownMedia.map((m) => (
                   <MediaTile
@@ -403,6 +415,23 @@ export function MediaBinPanel() {
             { value: "list", label: "List view", icon: "list", iconOnly: true },
           ]}
         />
+        {/* How large the tiles are, beside the choice of tiles or a list, which is
+            where Premiere keeps it and where the hand already is. Resolve's media pool
+            fits four thumbnails across a panel this wide and Studio's fitted two: a
+            bin of fifty clips is a long scroll at that size. The full size is still
+            the default, since a tile that large is what shows a shot well. */}
+        {prefs.view === "grid" && (
+          <Slider
+            className="bin-zoom"
+            min={TILE_SIZES.min}
+            max={TILE_SIZES.max}
+            step={5}
+            value={tileSize}
+            resetTo={TILE_SIZES.max}
+            onChange={(size) => setPrefs({ ...prefs, tileSize: size })}
+            ariaLabel="Thumbnail size"
+          />
+        )}
         <SearchInput
           value={query}
           onChange={setQuery}
