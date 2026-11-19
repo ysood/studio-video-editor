@@ -136,6 +136,13 @@ export const ipc = {
       expectedRevision: expectedRevision ?? null,
     }),
 
+  /**
+   * Do one of the catalogue's tools for the person at the window. The assistant's tool
+   * switches do not apply: they say what the assistant may do, not what a menu may.
+   */
+  paneCallTool: (name: string, args?: unknown) =>
+    invoke<AgentReply>("pane_call_tool", { name, arguments: args ?? null }),
+
   /** Who is signed in, from what is stored. Answers without touching the network. */
   chatStatus: () => invoke<ChatStatus>("chat_status"),
   /**

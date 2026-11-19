@@ -265,6 +265,31 @@ Seven things changed and the rest were kept.
 | Workspace switch | a bar along the bottom, 24 tall, the current page underlined | a bar along the bottom, 38 tall, a segmented control | Kept: it is `size.statusbar`, the height of Studio's other bars, and carries the project path as well |
 | Tools dialog | an area's switch and its tools in one column read as one list | the same fault | **Changed**: tools sit a step in under their area |
 
+#### A slider row, part by part
+
+Both measured from a capture of the running application at the same window width, in
+points. The last column is what makes two rows look alike or not: each part as a share
+of the thing beside it, which is what the eye compares.
+
+| Part | Resolve | Studio | As a proportion |
+|---|---|---|---|
+| Row pitch | 19.2 | 24.5 | |
+| Rail length | 103.7 | 126 | 5.4 and 5.1 row pitches |
+| Rail thickness | 1.2 | 1.75 | |
+| Handle diameter | 6.9 | 8.75 | 36% of the row pitch in both; 6.7% and 6.9% of the rail |
+| Rail to number field | 4.2 | 7.4 | |
+| Number field width | 41 | 51.6 | rail is 2.5 and 2.4 fields long |
+| Number field height | 14.6 | 21 | 76% and 86% of the row pitch (was 100%) |
+| Field to first icon | 22 | 17.5 | |
+| Icon glyph | 10 | 9.6 | |
+| Icon to panel edge | 16 | 16.6 | |
+| Track header icon pitch | 21 | 23 | |
+| Track header icon glyph | 9 | 11 | |
+
+Studio's row is a quarter larger all round, which is its own control height, and inside
+that the parts are in Resolve's proportions to within a few percent. The one part that
+was not, the field filling its row, is the one that was changed.
+
 ### Workspaces
 
 The bar along the bottom of the window is `size.statusbar`, the same height as every

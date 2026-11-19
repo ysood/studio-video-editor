@@ -73,7 +73,7 @@ frame exactly as the render draws it (ADR-0007).
 | Interchange: OpenTimelineIO, FCP7 XML, conform package | Yes | `export.interchange`, `export.package` |
 | A video bitrate in place of a quality, with the peak capped (`-b:v`, `-maxrate`, `-bufsize`); audio bitrate; keyframe interval (`-g`) | Yes, H.264 and H.265 | `export.render` (`videoKbps`, `audioKbps`, `keyframeInterval`) |
 | Stream copy of the stretch of a file a clip shows (`-c copy`) | Yes | `media.copy_range` |
-| Exporting a cut without encoding it (`concat` with `-c copy`): one track, no gaps, untouched clips of one kind of footage, every cut on a keyframe | Yes, frame for frame, and refused with the reason and the nearest keyframes otherwise. From the assistant and the protocol server; the export dialog does not offer it yet | `export.copy` |
+| Exporting a cut without encoding it (`concat` with `-c copy`): one track, no gaps, untouched clips of one kind of footage, every cut on a keyframe | Yes, frame for frame, and refused with the reason and the nearest keyframes otherwise. Also a choice in the export dialog | `export.copy` |
 | Re-encoding only the frames around each cut and copying the rest (a full smart render) | No: it needs an encoder matched exactly to each source's own settings, which is not something to guess at | |
 
 Keyframes, blend modes, masks and text do not travel to another editor: FCP7 XML

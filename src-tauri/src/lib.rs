@@ -58,6 +58,7 @@ pub fn run() {
             agent::agent_tool_settings,
             agent::agent_set_tool_enabled,
             agent::agent_call_tool,
+            agent::pane_call_tool,
             chat::chat_status,
             chat::chat_sign_in,
             chat::chat_sign_out,

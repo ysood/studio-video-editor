@@ -50,15 +50,15 @@ midtones: number,
 highlights: number, 
 /**
  * The same three for the red channel alone, on top of the master curve: for
- * warming the highlights or taking a cast out of the shadows.
+ * warming the highlights or taking a cast out of the shadows. Left out, flat.
  */
 red: Tone, 
 /**
- * The same three for the green channel alone.
+ * The same three for the green channel alone. Left out, flat.
  */
 green: Tone, 
 /**
- * The same three for the blue channel alone.
+ * The same three for the blue channel alone. Left out, flat.
  */
 blue: Tone, } | { "type": "lut", 
 /**
@@ -93,7 +93,7 @@ shape: MaskShape,
 /**
  * The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty
  * for the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and
- * `feather`: it is where its points are, with a hard edge.
+ * `feather`: it is where its points are, with a hard edge. Left out, none.
  */
 points: Array<Point>, 
 /**

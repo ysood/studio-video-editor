@@ -9,10 +9,11 @@ import { Actions, Button, Dialog, Field, NumberInput, RadioGroup, Select, Switch
 import "./export-dialog.css";
 import { useActiveSequence } from "../store";
 
-type Choice = "render" | "otio" | "fcp7" | "package";
+type Choice = "render" | "copy" | "otio" | "fcp7" | "package";
 
 const CHOICES: RadioOption[] = [
   { value: "render", label: "Video file", detail: "One file to watch, send or deliver." },
+  { value: "copy", label: "Copy without re-encoding", detail: "The footage as it is, joined: no loss and very quick. Only for a plain cut whose edits fall on keyframes; anything else is refused with the reason." },
   { value: "package", label: "Conform package", detail: "A folder with every used file, OTIO, XML and a manifest. Best for handing to a colorist." },
   { value: "fcp7", label: "Timeline for Premiere or Resolve", detail: "FCP7 XML that points at your original files." },
   { value: "otio", label: "OpenTimelineIO", detail: "Interchange for Resolve and pipeline tools." },
@@ -94,6 +95,18 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
         });
         setJob({ kind: "render", fraction: 0 });
         notify("info", `Rendering ${path}`);
+      } else if (choice === "copy") {
+        // The same container as the footage, since its streams go out as they are.
+        const project = useEditor.getState().snapshot?.project;
+        const first = sequence?.tracks.flatMap((t) => (t.kind === "video" ? t.clips : []))[0];
+        const media = project?.media.find((m) => m.id === first?.source.mediaId);
+        const ext = media?.path.split(".").pop()?.toLowerCase() ?? "mp4";
+        const path = await save({ defaultPath: `${name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+        if (!path) return;
+        // The save panel has already asked about replacing a file that is there.
+        await ipc.paneCallTool("export.copy", { sequence: sequenceId, path, overwrite: true });
+        setJob({ kind: "render", fraction: 0 });
+        notify("info", `Copying to ${path}`);
       } else if (choice === "otio" || choice === "fcp7") {
         const ext = choice === "otio" ? "otio" : "xml";
         const path = await save({ defaultPath: `${name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });

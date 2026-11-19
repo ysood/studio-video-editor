@@ -316,7 +316,52 @@ pub fn run(
     app: &AppHandle,
     state: &AppState,
 ) -> Result<AgentReply, ToolError> {
-    let policy = policy(app, state);
+    run_under(
+        policy(app, state),
+        name,
+        arguments,
+        expected_revision,
+        app,
+        state,
+    )
+}
+
+/// Do one of the things the catalogue can do, for the person at the window.
+///
+/// The switches under Assistant Tools say what the assistant may do. They are not a
+/// lock on the application: somebody who chooses a thing from a menu or a dialog has
+/// chosen it, and is not refused because the assistant was not allowed to. So a pane
+/// runs a tool with every tool allowed, on the same path in every other respect.
+#[tauri::command]
+pub fn pane_call_tool(
+    name: String,
+    arguments: Option<Value>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AgentReply, ToolError> {
+    let mut everything = Policy::new(Surface::InApp);
+    everything.also = studio_agent::catalogue()
+        .into_iter()
+        .map(|tool| tool.name)
+        .collect();
+    run_under(
+        everything,
+        &name,
+        arguments.unwrap_or(Value::Null),
+        None,
+        &app,
+        &state,
+    )
+}
+
+fn run_under(
+    policy: Policy,
+    name: &str,
+    arguments: Value,
+    expected_revision: Option<u64>,
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<AgentReply, ToolError> {
     let mut slot = state.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
 

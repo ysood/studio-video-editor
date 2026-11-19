@@ -207,11 +207,14 @@ pub enum Effect {
         /// The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.
         highlights: Milli,
         /// The same three for the red channel alone, on top of the master curve: for
-        /// warming the highlights or taking a cast out of the shadows.
+        /// warming the highlights or taking a cast out of the shadows. Left out, flat.
+        #[serde(default)]
         red: Tone,
-        /// The same three for the green channel alone.
+        /// The same three for the green channel alone. Left out, flat.
+        #[serde(default)]
         green: Tone,
-        /// The same three for the blue channel alone.
+        /// The same three for the blue channel alone. Left out, flat.
+        #[serde(default)]
         blue: Tone,
     },
     /// A colour lookup table, as a .cube file.
@@ -246,7 +249,10 @@ pub enum Effect {
         shape: MaskShape,
         /// The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty
         /// for the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and
-        /// `feather`: it is where its points are, with a hard edge.
+        /// `feather`: it is where its points are, with a hard edge. Left out, none.
+        // Optional to write, for a caller setting an ellipse who has no points to
+        // give. A saved project always has it: the migration writes it in.
+        #[serde(default)]
         points: Vec<Point>,
         /// The centre of the shape across the picture, 0 to 1000; 500 is the middle.
         x: Milli,

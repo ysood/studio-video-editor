@@ -454,11 +454,21 @@
                 "properties": {
                   "blue": {
                     "$ref": "#/$defs/Tone",
-                    "description": "The same three for the blue channel alone."
+                    "default": {
+                      "highlights": 0,
+                      "midtones": 0,
+                      "shadows": 0
+                    },
+                    "description": "The same three for the blue channel alone. Left out, flat."
                   },
                   "green": {
                     "$ref": "#/$defs/Tone",
-                    "description": "The same three for the green channel alone."
+                    "default": {
+                      "highlights": 0,
+                      "midtones": 0,
+                      "shadows": 0
+                    },
+                    "description": "The same three for the green channel alone. Left out, flat."
                   },
                   "highlights": {
                     "description": "The bright quarter of the range: -1000 pulls it down, 1000 pushes it up.",
@@ -472,7 +482,12 @@
                   },
                   "red": {
                     "$ref": "#/$defs/Tone",
-                    "description": "The same three for the red channel alone, on top of the master curve: for\nwarming the highlights or taking a cast out of the shadows."
+                    "default": {
+                      "highlights": 0,
+                      "midtones": 0,
+                      "shadows": 0
+                    },
+                    "description": "The same three for the red channel alone, on top of the master curve: for\nwarming the highlights or taking a cast out of the shadows. Left out, flat."
                   },
                   "shadows": {
                     "description": "The dark quarter of the range: -1000 crushes it, 0 unchanged, 1000 lifts it.",
@@ -488,10 +503,7 @@
                   "type",
                   "shadows",
                   "midtones",
-                  "highlights",
-                  "red",
-                  "green",
-                  "blue"
+                  "highlights"
                 ],
                 "type": "object"
               },
@@ -604,7 +616,8 @@
                     "type": "boolean"
                   },
                   "points": {
-                    "description": "The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty\nfor the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and\n`feather`: it is where its points are, with a hard edge.",
+                    "default": [],
+                    "description": "The corners of a `polygon`, in order round it, from 3 to 16 of them. Empty\nfor the other two shapes. A polygon ignores `x`, `y`, `width`, `height` and\n`feather`: it is where its points are, with a hard edge. Left out, none.",
                     "items": {
                       "$ref": "#/$defs/Point"
                     },
@@ -637,7 +650,6 @@
                 "required": [
                   "type",
                   "shape",
-                  "points",
                   "x",
                   "y",
                   "width",
@@ -3852,5 +3864,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.12.0"
+  "version": "2.13.0"
 }
