@@ -67,11 +67,10 @@ fn policy_file(app: &AppHandle) -> Option<PathBuf> {
     Some(app.path().app_config_dir().ok()?.join("agent-tools.json"))
 }
 
-/// A file that does not parse is treated as no choice having been made. The default is
-/// the short, safe list, so falling back to it can only withhold a tool, never offer
-/// one somebody switched off... except that it could offer one they switched off, so
-/// the unreadable file is left where it is for a person to look at, and not replaced
-/// until they next change a setting.
+/// A file that does not parse is read as no choice having been made, which gives the
+/// default list. That can offer a tool somebody had switched off, so the file is left
+/// where it is for a person to look at rather than replaced, and is only written again
+/// when they next change a setting.
 fn read_policy(app: &AppHandle) -> Policy {
     let mut policy = Policy::new(Surface::InApp);
     let stored = policy_file(app)

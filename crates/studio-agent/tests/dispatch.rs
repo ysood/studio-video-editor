@@ -866,3 +866,24 @@ fn only_a_name_that_is_no_tool_at_all_is_a_protocol_error() {
     assert_eq!(out["result"]["isError"], true);
     assert_eq!(out["result"]["structuredContent"]["code"], "notAvailable");
 }
+
+#[test]
+fn a_tool_can_be_switched_back_on_inside_an_area_that_was_switched_off() {
+    // An area is switched tool by tool, so no rule about the area is left behind to
+    // overrule the one tool somebody then wants.
+    let mut policy = Policy::new(Surface::InApp);
+    let insert = studio_agent::find("timeline.insert_media").unwrap();
+    let trim = studio_agent::find("timeline.trim_clip").unwrap();
+    policy.set("timeline", false);
+    assert!(!policy.allows(&insert) && !policy.allows(&trim));
+    policy.set("timeline.insert_media", true);
+    assert!(policy.allows(&insert));
+    assert!(!policy.allows(&trim), "the rest of the area stays off");
+    // And the whole area back on returns it to its defaults, leaving nothing stored.
+    policy.set("timeline", true);
+    assert!(policy.allows(&trim));
+    assert!(
+        policy.also.is_empty() && policy.except.is_empty(),
+        "{policy:?}"
+    );
+}

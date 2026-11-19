@@ -114,37 +114,55 @@ impl Policy {
 
     /// Switch one tool, or one whole area, on or off.
     ///
-    /// Written so that the lists stay as short as they can be. A tool's own entry is
-    /// dropped first, and one is added back only if the tool would otherwise not be in
-    /// the state asked for, so a setting that is back where its area and its default
-    /// put it leaves no trace of having been changed. A tool's own switch is always
-    /// honoured over its area's: turning an area on and then one tool in it off leaves
-    /// that tool off.
+    /// An area is switched by switching each tool in it, so what is stored is always a
+    /// list of tools and never a rule about a kind of tool. That keeps the two levels
+    /// from disagreeing: after an area is switched off, one tool in it can be switched
+    /// back on and is simply on, with no rule left over to overrule it.
+    ///
+    /// The lists stay as short as they can be. A tool's own entry is dropped first and
+    /// one is added back only if its default is not what was asked for, so a setting
+    /// that is back at its default leaves no trace of having been changed.
     pub fn set(&mut self, name: &str, enabled: bool) {
-        self.also.retain(|n| n != name);
-        self.except.retain(|n| n != name);
-        let list = if enabled {
-            &mut self.also
-        } else {
-            &mut self.except
-        };
-        match find(name) {
-            // An area, or a name the catalogue does not know: record what was asked.
-            None => list.push(name.to_string()),
-            Some(tool) => {
-                if self.switched_on(&tool) == enabled {
-                    return;
-                }
-                // Off because the area is off: the area's entry wins over `also`, so
-                // a tool cannot be switched on inside an area that is switched off.
-                // That is the safer reading of "this whole kind of thing is off".
-                let list = if enabled {
-                    &mut self.also
-                } else {
-                    &mut self.except
-                };
-                list.push(name.to_string());
+        let in_area: Vec<Tool> = catalogue()
+            .into_iter()
+            .filter(|tool| tool.area.as_str() == name)
+            .collect();
+        if !in_area.is_empty() {
+            // An entry for the area itself, from a policy built by hand, would outlive
+            // this and keep overruling the tools.
+            self.also.retain(|n| n != name);
+            self.except.retain(|n| n != name);
+            for tool in in_area {
+                self.set_tool(&tool, enabled);
             }
+            return;
+        }
+        match find(name) {
+            Some(tool) => self.set_tool(&tool, enabled),
+            // A name the catalogue does not know is kept as asked, so a setting made
+            // for a tool that a later version adds is not lost on the way.
+            None => {
+                self.also.retain(|n| n != name);
+                self.except.retain(|n| n != name);
+                if enabled {
+                    self.also.push(name.to_string());
+                } else {
+                    self.except.push(name.to_string());
+                }
+            }
+        }
+    }
+
+    fn set_tool(&mut self, tool: &Tool, enabled: bool) {
+        self.also.retain(|n| n != &tool.name);
+        self.except.retain(|n| n != &tool.name);
+        if self.switched_on(tool) == enabled {
+            return;
+        }
+        if enabled {
+            self.also.push(tool.name.clone());
+        } else {
+            self.except.push(tool.name.clone());
         }
     }
 }
