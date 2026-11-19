@@ -152,15 +152,16 @@ pub(crate) fn tools() -> Vec<Tool> {
         export(
             "export.copy",
             "Export a cut without re-encoding it",
-            "Starts copying one sequence to a file by joining the stretches of footage \
-             it uses as they are: no loss of quality, and many times quicker than \
-             export.render. Only a plain cut can be copied: one track of picture with \
-             no gaps, every clip untouched (no speed, fade, effect, transform or \
+            "Starts exporting one sequence by joining the stretches of footage it uses \
+             as they are: no loss of quality, and many times quicker than \
+             export.render. Only a plain cut qualifies: one track of picture with no \
+             gaps, every clip untouched (no speed, fade, effect, transform or \
              keyframes), footage all of one kind at the sequence's size and frame \
-             rate, and every clip beginning and ending on a keyframe of its file. \
-             Anything else is refused with what stands in the way, and for a clip off \
-             a keyframe, the frames that would do. Comes straight back; export.status \
-             says how it ended. A small .ffconcat list is left beside the file.",
+             rate. Anything else is refused with what stands in the way. An edit that \
+             falls between keyframes has only the frames from there to the nearest \
+             keyframe encoded, for H.264 footage; for other codecs it is refused with \
+             the frames that would do. The answer says how many frames were encoded \
+             and how many copied. Comes straight back; export.status says how it ended.",
             crate::schema_of::<CopyArgs>(),
             writes,
             false,
@@ -392,12 +393,21 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 .map_err(|e| copy_refusal(e, revision))?;
             let frames = copy.plan.duration_frames;
             let length = timecode(frames, sequence.format.frame_rate);
+            // The few frames between an edit and the nearest keyframe, made first.
+            // Each is a fraction of a second of picture, so they are done by the time
+            // this answers, and the joining is what is left to wait for.
+            for step in &copy.steps {
+                ctx.host.ffmpeg(step)?;
+            }
             ctx.host.write_text(&copy.list_path, &copy.list)?;
+            let encoded = copy.encoded_frames;
             ctx.host.start_render(copy.plan, &output)?;
             Ok(json!({
                 "started": true,
                 "output": output.display().to_string(),
-                "reencoded": false,
+                "reencoded": encoded > 0,
+                "encodedFrames": encoded,
+                "copiedFrames": frames - encoded,
                 "durationFrames": frames,
                 "durationTimecode": length,
                 "next": "export.status says how far along it is and how it ended",

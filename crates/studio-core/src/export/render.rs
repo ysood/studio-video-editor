@@ -203,6 +203,9 @@ pub struct RenderPlan {
     pub duration_frames: Frame,
     /// Total output length, for turning FFmpeg's `out_time_us` into a fraction.
     pub duration_us: Micros,
+    /// Files made only so that this could be run, for whoever runs it to take away
+    /// when it ends, however it ends. Empty for a render, which needs none.
+    pub cleanup: Vec<PathBuf>,
 }
 
 impl RenderPlan {
@@ -1325,6 +1328,7 @@ pub fn proxy_plan(
         args,
         duration_frames: rate.micros_to_frames_floor(duration_us),
         duration_us,
+        cleanup: Vec::new(),
     })
 }
 
@@ -1426,6 +1430,7 @@ pub fn plan(
         args,
         duration_frames: window.len(),
         duration_us: (rate.frames_to_seconds(window.len()) * 1_000_000.0).round() as Micros,
+        cleanup: Vec::new(),
     })
 }
 

@@ -9,9 +9,10 @@
 //! The hard limit is that compressed video can only be cut where a keyframe is: every
 //! other frame is stored as a difference from its neighbours and means nothing without
 //! them. An export has to be the frames the timeline shows, so a clip that starts or
-//! ends between keyframes is refused here rather than moved to the nearest one, and
-//! the refusal says which frame would do. Re-encoding only the few frames either side
-//! of each cut, which is what editors call a smart render, is not attempted.
+//! ends between keyframes cannot simply be copied from there. For H.264 footage the
+//! few frames between such an edit and the nearest keyframe are encoded and everything
+//! else is still copied, which is what editors call a smart render. For other codecs
+//! the cut is refused, and the refusal says which frames would do.
 
 use crate::export::render::{RenderError, RenderPlan};
 use crate::ids::MediaId;
@@ -118,6 +119,13 @@ pub struct Timing {
 /// What a copy needs written and run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CopyPlan {
+    /// FFmpeg runs that have to finish, in order, before the plan is run: one for
+    /// each part of the picture that is made as a file of its own. Empty when every
+    /// edit is on a keyframe and the footage is joined as it stands.
+    pub steps: Vec<Vec<String>>,
+    /// How many frames of the picture are encoded rather than copied. Nought for a
+    /// cut whose every edit is on a keyframe.
+    pub encoded_frames: i64,
     /// The list of stretches, in the form FFmpeg's `concat` reads.
     pub list: String,
     /// Where that list has to be written before the plan is run.
@@ -254,10 +262,24 @@ fn quoted(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-/// The plan for copying a sequence out, or why it cannot be copied.
+/// One stretch of a clip's file, and how it reaches the output.
+enum Part {
+    /// Copied as it is: from a keyframe, to a keyframe or the end of the file.
+    Copy { from: Micros, frames: Option<i64> },
+    /// Decoded and encoded again, because it begins or ends between keyframes.
+    Encode { from: i64, frames: i64 },
+}
+
+/// The plan for exporting a sequence with as little encoding as it allows, or why it
+/// has to be rendered.
 ///
-/// `timing` holds, for each media file, where its keyframes are. A clip may begin only
-/// on one, and may end only on one or at the end of its file.
+/// `timing` holds, for each media file, where its keyframes are and how its frames are
+/// stored. A cut whose every edit falls on a keyframe is copied whole and nothing is
+/// encoded. Where an edit falls between keyframes, only the frames from there to the
+/// nearest keyframe are encoded, and everything between keyframes is still copied:
+/// what editors call a smart render. That needs an encoder for the footage's own
+/// codec, so it is done for H.264 and refused, with the frames that would do, for
+/// anything else.
 pub fn plan(
     project: &Project,
     sequence: &Sequence,
@@ -269,9 +291,15 @@ pub fn plan(
     }
     let (track, with_sound) = track_to_copy(project, sequence)?;
     let rate = sequence.format.frame_rate;
-    let half = rate.frames_to_micros(1) / 2;
-    let mut list = String::from("ffconcat version 1.0\n");
-    for clip in track.clips.iter().filter(|c| c.enabled) {
+    let frame_us = rate.frames_to_micros(1).max(1);
+    let half = frame_us / 2;
+    let us = |frames: i64| rate.frames_to_micros(frames);
+    let seconds = |micros: Micros| format!("{:.6}", micros as f64 / 1e6);
+    let clips: Vec<&Clip> = track.clips.iter().filter(|c| c.enabled).collect();
+
+    // Each clip as the parts it is made of.
+    let mut parts: Vec<(&MediaAsset, Micros, Part)> = Vec::new();
+    for clip in &clips {
         let media = project
             .media(clip.source.media_id())
             .expect("validated project references existing media");
@@ -281,74 +309,253 @@ pub fn plan(
         let known = timing.get(&media.id);
         let keys = known.map(|t| t.keyframes.as_slice()).unwrap_or(&[]);
         let delay = known.map_or(0, |t| t.delay_us);
-        let on_keyframe = |at: Micros| keys.iter().any(|k| (k - at).abs() <= half);
+        // The frame each keyframe is, and when exactly it is shown.
+        let key_frames: Vec<(i64, Micros)> = keys
+            .iter()
+            .map(|k| (rate.micros_to_frames_floor(k + half), *k))
+            .collect();
         let (from, to) = (clip.source.source_start(), clip.source_end());
-        let (from_us, to_us) = (rate.frames_to_micros(from), rate.frames_to_micros(to));
-        if !on_keyframe(from_us) {
-            return refuse(off_keyframe(clip, "begins", from, from_us, keys, rate));
-        }
         let at_end = media.frames_at(rate).is_some_and(|total| to >= total);
-        if !at_end && !on_keyframe(to_us) {
-            return refuse(off_keyframe(clip, "ends", to, to_us, keys, rate));
+        let key_at = |frame: i64| {
+            key_frames
+                .iter()
+                .find(|(f, _)| *f == frame)
+                .map(|(_, k)| *k)
+        };
+        let on_keys = key_at(from).is_some() && (at_end || key_at(to).is_some());
+        let h264 = media.video.as_ref().is_some_and(|v| v.codec == "h264");
+        if !on_keys && !h264 {
+            let (edge, frame) = if key_at(from).is_none() {
+                ("begins", from)
+            } else {
+                ("ends", to)
+            };
+            return refuse(off_keyframe(clip, edge, frame, us(frame), keys, rate));
         }
-        list.push_str(&format!("file {}\n", quoted(&media.path)));
-        list.push_str(&format!("inpoint {:.6}\n", from_us as f64 / 1e6));
-        if !at_end {
-            // Where to stop, on the decoder's clock: the frame after the last one
-            // wanted is decoded `delay` before it is shown. Half a frame short of
-            // that, so the frame before it is kept and it is not, whichever way a
-            // timestamp rounds.
-            let stop = to_us - delay - half;
-            list.push_str(&format!("outpoint {:.6}\n", stop as f64 / 1e6));
+        // The first keyframe at or after the start, and the last at or before the end.
+        let first = key_frames
+            .iter()
+            .copied()
+            .find(|(f, _)| *f >= from && *f < to);
+        let last = key_frames
+            .iter()
+            .copied()
+            .rev()
+            .find(|(f, _)| *f <= to && *f >= from);
+        let Some((first_frame, first_us)) = first else {
+            // No keyframe inside the clip at all: it is one piece of one group of
+            // frames, and all of it is encoded.
+            parts.push((
+                media,
+                delay,
+                Part::Encode {
+                    from,
+                    frames: to - from,
+                },
+            ));
+            continue;
+        };
+        if first_frame > from {
+            parts.push((
+                media,
+                delay,
+                Part::Encode {
+                    from,
+                    frames: first_frame - from,
+                },
+            ));
         }
-        // How long the stretch really is, said outright. Left to be worked out from
-        // where it stops, which is early by the delay, the next stretch would be
-        // placed that much too soon and its first frames would land on this one's
-        // last.
-        list.push_str(&format!(
-            "duration {:.6}\n",
-            rate.frames_to_micros(clip.duration) as f64 / 1e6
-        ));
+        // Where the copied middle stops: the end of the clip when that is a place a
+        // copy can stop, and otherwise the last keyframe before it.
+        let stop = if at_end || key_at(to).is_some() {
+            to
+        } else {
+            last.map_or(first_frame, |(f, _)| f)
+        };
+        if stop > first_frame || at_end {
+            parts.push((
+                media,
+                delay,
+                Part::Copy {
+                    from: first_us,
+                    frames: (!at_end).then_some(stop - first_frame),
+                },
+            ));
+        }
+        if stop < to {
+            parts.push((
+                media,
+                delay,
+                Part::Encode {
+                    from: stop,
+                    frames: to - stop,
+                },
+            ));
+        }
     }
 
+    let encoded: i64 = parts
+        .iter()
+        .map(|(_, _, part)| match part {
+            Part::Encode { frames, .. } => *frames,
+            Part::Copy { .. } => 0,
+        })
+        .sum();
     let list_path = output.with_extension("ffconcat");
     let duration_frames = sequence.duration();
-    let mut args: Vec<String> = [
-        "-hide_banner",
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-progress",
-        "pipe:1",
-        "-nostats",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    args.push(format!("file:{}", list_path.display()));
-    args.extend(["-map", "0:v:0"].iter().map(|s| s.to_string()));
-    if with_sound {
-        args.extend(["-map", "0:a:0?"].iter().map(|s| s.to_string()));
+    let quiet = || -> Vec<String> {
+        ["-hide_banner", "-nostdin", "-v", "error", "-y"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    };
+    let mut list = String::from("ffconcat version 1.0\n");
+    let mut steps: Vec<Vec<String>> = Vec::new();
+    let mut cleanup = vec![list_path.clone()];
+
+    if encoded == 0 {
+        // Every edit on a keyframe: the files themselves are joined, each read from
+        // where its clip starts to where it ends, and nothing is made on the way.
+        for (clip, (media, delay, _)) in clips.iter().zip(&parts) {
+            let (from, to) = (clip.source.source_start(), clip.source_end());
+            let at_end = media.frames_at(rate).is_some_and(|total| to >= total);
+            list.push_str(&format!("file {}\n", quoted(&media.path)));
+            list.push_str(&format!("inpoint {}\n", seconds(us(from))));
+            if !at_end {
+                // Where to stop, on the decoder's clock: the frame after the last
+                // one wanted is decoded `delay` before it is shown. Half a frame
+                // short of that, so the frame before it is kept and it is not,
+                // whichever way a timestamp rounds.
+                list.push_str(&format!("outpoint {}\n", seconds(us(to) - delay - half)));
+            }
+            // How long the stretch really is, said outright. Left to be worked out
+            // from where it stops, which is early by the delay, the next stretch
+            // would be placed that much too soon and its first frames would land on
+            // this one's last.
+            list.push_str(&format!("duration {}\n", seconds(us(clip.duration))));
+        }
+    } else {
+        // Each part is made as a file of its own first, in a form that carries its
+        // own decoding settings with it, so that parts from an encoder and parts
+        // from the footage can follow one another in one stream.
+        for (index, (media, delay, part)) in parts.iter().enumerate() {
+            let file = output.with_extension(format!("part{index:03}.ts"));
+            let mut args = quiet();
+            let frames = match part {
+                Part::Encode { from, frames } => {
+                    args.extend(["-ss".to_string(), seconds(us(*from)), "-i".to_string()]);
+                    args.push(format!("file:{}", media.path));
+                    args.extend(
+                        [
+                            "-frames:v",
+                            &frames.to_string(),
+                            "-an",
+                            "-c:v",
+                            "libx264",
+                            "-preset",
+                            "medium",
+                            "-crf",
+                            "12",
+                        ]
+                        .iter()
+                        .map(|s| s.to_string()),
+                    );
+                    *frames
+                }
+                Part::Copy { from, frames } => {
+                    // A millisecond past the keyframe: a seek lands on the keyframe
+                    // at or before where it is sent, and sent a hair short of this
+                    // one it would land on the one before.
+                    args.extend(["-ss".to_string(), seconds(from + 1000), "-i".to_string()]);
+                    args.push(format!("file:{}", media.path));
+                    if let Some(frames) = frames {
+                        args.extend(["-t".to_string(), seconds(us(*frames) - delay - half)]);
+                    }
+                    args.extend(
+                        ["-an", "-c", "copy", "-bsf:v", "h264_mp4toannexb"]
+                            .iter()
+                            .map(|s| s.to_string()),
+                    );
+                    // To the end of the file when no length was given.
+                    frames.unwrap_or_else(|| {
+                        media.frames_at(rate).unwrap_or(0)
+                            - rate.micros_to_frames_floor(from + half)
+                    })
+                }
+            };
+            args.extend(["-f".to_string(), "mpegts".to_string()]);
+            args.push(format!("file:{}", file.display()));
+            steps.push(args);
+            list.push_str(&format!("file {}\n", quoted(&file.display().to_string())));
+            list.push_str(&format!("duration {}\n", seconds(us(frames))));
+            cleanup.push(file);
+        }
     }
+
+    let mut args = quiet();
     args.extend(
-        ["-c", "copy", "-movflags", "+faststart"]
+        [
+            "-progress",
+            "pipe:1",
+            "-nostats",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    args.push(format!("file:{}", list_path.display()));
+    if encoded > 0 && with_sound {
+        // The picture's parts were made without their sound, which would not join
+        // cleanly where an encoded part meets a copied one. The sound is read from
+        // the files again, clip by clip, and encoded once: sound is small, and no
+        // picture is lost by it.
+        let mut joined = String::new();
+        for (index, clip) in clips.iter().enumerate() {
+            let media = project
+                .media(clip.source.media_id())
+                .expect("validated project references existing media");
+            args.extend([
+                "-ss".to_string(),
+                seconds(us(clip.source.source_start())),
+                "-t".to_string(),
+                seconds(us(clip.duration)),
+                "-i".to_string(),
+                format!("file:{}", media.path),
+            ]);
+            joined.push_str(&format!("[{}:a:0]", index + 1));
+        }
+        args.push("-filter_complex".to_string());
+        args.push(format!("{joined}concat=n={}:v=0:a=1[aout]", clips.len()));
+        args.extend(
+            [
+                "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
+            ]
             .iter()
             .map(|s| s.to_string()),
-    );
+        );
+    } else {
+        args.extend(["-map", "0:v:0"].iter().map(|s| s.to_string()));
+        if with_sound {
+            args.extend(["-map", "0:a:0?"].iter().map(|s| s.to_string()));
+        }
+        args.extend(["-c", "copy"].iter().map(|s| s.to_string()));
+    }
+    args.extend(["-movflags", "+faststart"].iter().map(|s| s.to_string()));
     args.push(format!("file:{}", output.display()));
     Ok(CopyPlan {
+        steps,
+        encoded_frames: encoded,
         list,
         list_path,
         plan: RenderPlan {
             args,
             duration_frames,
             duration_us: rate.frames_to_micros(duration_frames),
+            cleanup,
         },
     })
 }

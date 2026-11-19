@@ -83,6 +83,7 @@ pub fn start_render(
     // a file that was already at the destination: deleting the partial output used to
     // mean deleting whatever was there, including a good render being replaced.
     let partial = render::partial_path(&output);
+    let cleanup = plan.cleanup.clone();
     let plan = plan.retargeted(&partial);
 
     let mut child = Command::new(ffmpeg)
@@ -149,6 +150,10 @@ pub fn start_render(
         });
         if result.is_err() {
             let _ = std::fs::remove_file(&partial);
+        }
+        // What was made only so this could run, gone however it ended.
+        for file in &cleanup {
+            let _ = std::fs::remove_file(file);
         }
         finish(
             &app,

@@ -13,7 +13,7 @@ type Choice = "render" | "copy" | "otio" | "fcp7" | "package";
 
 const CHOICES: RadioOption[] = [
   { value: "render", label: "Video file", detail: "One file to watch, send or deliver." },
-  { value: "copy", label: "Copy without re-encoding", detail: "The footage as it is, joined: no loss and very quick. Only for a plain cut whose edits fall on keyframes; anything else is refused with the reason." },
+  { value: "copy", label: "Copy without re-encoding", detail: "The footage as it is, joined: no loss and very quick. Only for a plain cut with nothing done to its clips; anything else is refused with the reason." },
   { value: "package", label: "Conform package", detail: "A folder with every used file, OTIO, XML and a manifest. Best for handing to a colorist." },
   { value: "fcp7", label: "Timeline for Premiere or Resolve", detail: "FCP7 XML that points at your original files." },
   { value: "otio", label: "OpenTimelineIO", detail: "Interchange for Resolve and pipeline tools." },

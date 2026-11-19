@@ -2677,24 +2677,6 @@ fn a_plain_cut_on_keyframes_is_copied_out_frame_for_frame() {
     // And each is the very frame of the file it stands for: not near it, the same.
     // Every decoded frame is fingerprinted, in order, and the copy's are the file's
     // frames 24 to 47 and then 72 to 95, with nothing missing, added or out of place.
-    let fingerprints = |path: &Path| -> Vec<String> {
-        run(
-            "ffmpeg",
-            &[
-                "-v",
-                "error",
-                "-i",
-                path.to_str().unwrap(),
-                "-f",
-                "framemd5",
-                "-",
-            ],
-        )
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| l.rsplit(',').next().map(|m| m.trim().to_string()))
-        .collect()
-    };
     let (of_copy, of_file) = (fingerprints(&out), fingerprints(&source));
     assert_eq!(of_file.len(), 96);
     let wanted: Vec<String> = of_file[24..48]
@@ -2706,6 +2688,141 @@ fn a_plain_cut_on_keyframes_is_copied_out_frame_for_frame() {
         of_copy == wanted,
         "the copy is exactly the frames the cut chose"
     );
+}
+
+/// The decoded frames of a file, each fingerprinted, in order.
+fn fingerprints(path: &Path) -> Vec<String> {
+    run(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-i",
+            path.to_str().unwrap(),
+            "-f",
+            "framemd5",
+            "-",
+        ],
+    )
+    .lines()
+    .filter(|l| !l.starts_with('#'))
+    .filter_map(|l| l.rsplit(',').next().map(|m| m.trim().to_string()))
+    .collect()
+}
+
+#[test]
+fn a_cut_between_keyframes_has_only_its_edges_encoded_and_the_rest_copied() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = keyed_source(dir.path());
+    let timing = keyframes_of(&source);
+    let mut s = scene();
+    let media = s.import(&source);
+    // Frames 30 to 66 of the file, with a keyframe every twelve: six frames before
+    // the keyframe at 36, twenty-four that can be copied, six after the one at 60.
+    // Then frames 78 to 96, which is six to encode and twelve to copy to the end.
+    for (start, from, length) in [(0, 30, 36), (36, 78, 18)] {
+        s.apply(EditCommand::InsertMedia {
+            sequence_id: s.sequence,
+            media_id: media,
+            start,
+            source_start: from,
+            duration: Some(length),
+            video_track: TrackChoice::Track(s.v1),
+            audio_track: TrackChoice::Skip,
+        });
+    }
+    let out = dir.path().join("smart.mp4");
+    let mut found = std::collections::HashMap::new();
+    found.insert(media, timing);
+    let copy =
+        studio_core::export::copy::plan(s.project(), s.project().first_sequence(), &found, &out)
+            .unwrap();
+    assert_eq!(copy.encoded_frames, 18, "six, six and six");
+    for step in &copy.steps {
+        run_args(step);
+    }
+    std::fs::write(&copy.list_path, &copy.list).unwrap();
+    run_args(&copy.plan.args);
+
+    let (made, file) = (fingerprints(&out), fingerprints(&source));
+    assert_eq!(made.len(), 54, "every frame of the cut and no more");
+    // The copied stretches are the file's own frames, bit for bit.
+    assert!(made[6..30] == file[36..60], "36 to 59 copied");
+    assert!(made[42..54] == file[84..96], "84 to 95 copied");
+    // The encoded ones are not the same bits, and are the same pictures: each is
+    // within a few levels of the frame of the file it stands for, at every pixel.
+    let close = |made_at: u32, file_at: u32| {
+        let a = frame_bytes(&out, f64::from(made_at) / 24.0, "format=gray", "gray");
+        let b = frame_bytes(&source, f64::from(file_at) / 24.0, "format=gray", "gray");
+        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+        assert!(
+            worst < 24,
+            "frame {made_at} against {file_at}: off by {worst}"
+        );
+    };
+    for (made_at, file_at) in [(0, 30), (5, 35), (30, 60), (35, 65), (36, 78), (41, 83)] {
+        assert!(
+            made[made_at as usize] != file[file_at as usize],
+            "encoded, not copied"
+        );
+        close(made_at, file_at);
+    }
+    // And the parts it was made from are named for whoever runs it to take away.
+    assert_eq!(copy.plan.cleanup.len(), 1 + copy.steps.len());
+}
+
+#[test]
+fn footage_that_is_not_h264_is_still_refused_between_keyframes() {
+    require_ffmpeg!();
+    if !has_encoder("libx265") {
+        eprintln!("skipping: no libx265");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = make(
+        dir.path(),
+        "hevc.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:r=24:d=2",
+            "-c:v",
+            "libx265",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-tag:v",
+            "hvc1",
+            "-x265-params",
+            "keyint=12:min-keyint=12:scenecut=0:log-level=error",
+        ],
+    );
+    let timing = keyframes_of(&source);
+    let mut s = scene();
+    let media = s.import(&source);
+    s.apply(EditCommand::InsertMedia {
+        sequence_id: s.sequence,
+        media_id: media,
+        start: 0,
+        source_start: 6,
+        duration: Some(24),
+        video_track: TrackChoice::Track(s.v1),
+        audio_track: TrackChoice::Skip,
+    });
+    let mut found = std::collections::HashMap::new();
+    found.insert(media, timing);
+    let why = studio_core::export::copy::plan(
+        s.project(),
+        s.project().first_sequence(),
+        &found,
+        &dir.path().join("out.mp4"),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(why.contains("between keyframes"), "{why}");
 }
 
 #[test]
@@ -2738,16 +2855,6 @@ fn a_cut_that_cannot_be_copied_is_refused_with_what_stands_in_the_way() {
         .unwrap_err()
         .to_string()
     };
-
-    // Beginning between keyframes: says so, and says which frames would do.
-    let mut s = scene();
-    let media = s.import(&source);
-    place(&mut s, media, 0, 30, 18);
-    let said = why(&s, media);
-    assert!(
-        said.contains("between keyframes") && said.contains("24 and 36"),
-        "{said}"
-    );
 
     // A gap.
     let mut s = scene();

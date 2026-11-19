@@ -203,6 +203,7 @@ impl Host for FileHost {
         // Beside the destination, and moved over it only when whole, so a failed or
         // cancelled render never destroys a file that was already there.
         let partial = render::partial_path(output);
+        let cleanup = plan.cleanup.clone();
         let plan = plan.retargeted(&partial);
         let mut child = Command::new(tool("ffmpeg"))
             .args(&plan.args)
@@ -272,6 +273,10 @@ impl Host for FileHost {
             }
             if !ok {
                 let _ = std::fs::remove_file(&partial);
+            }
+            // What was made only so this could run, gone however it ended.
+            for file in &cleanup {
+                let _ = std::fs::remove_file(file);
             }
             job.set(JobStatus::Finished {
                 kind: "render".into(),
