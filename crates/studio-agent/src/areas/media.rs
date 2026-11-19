@@ -103,6 +103,36 @@ pub(crate) fn tools() -> Vec<Tool> {
             crate::schema_of::<crate::analyse::LoudnessArgs>(),
             false,
         ),
+        Tool {
+            // A file is written, and with overwrite set one is replaced.
+            annotations: Annotations::REMOVES.not_idempotent().reaching_outside(),
+            ..looks(
+                "media.contact_sheet",
+                "Save frames of a clip as one image",
+                "Writes frames taken evenly through one clip to a single image, laid out \
+                 as a grid in reading order: a contact sheet, or with frames set to 1 a \
+                 thumbnail. The answer says where on the timeline each frame is. Shows \
+                 the media as recorded, without the clip's effects; export.still shows \
+                 a frame as the render draws it.",
+                crate::schema_of::<crate::analyse::SheetArgs>(),
+                false,
+            )
+        },
+        Tool {
+            annotations: Annotations::REMOVES.not_idempotent().reaching_outside(),
+            ..looks(
+                "media.copy_range",
+                "Copy a clip's media to a new file without re-encoding",
+                "Writes the stretch of media one clip shows to a new file by copying its \
+                 streams as they are: no loss, and far quicker than a render. For \
+                 pulling a selection out of a long recording. A copy can only begin at \
+                 a keyframe, so the file may start a little before the clip does. The \
+                 clip's speed, effects and fades are not in it; export.render is what \
+                 applies those.",
+                crate::schema_of::<crate::analyse::CopyArgs>(),
+                false,
+            )
+        },
     ]
 }
 
@@ -121,6 +151,8 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
         "media.find_cuts" => crate::analyse::cuts(ctx, arguments),
         "media.find_black" => crate::analyse::black(ctx, arguments),
         "media.measure_loudness" => crate::analyse::loudness(ctx, arguments),
+        "media.contact_sheet" => crate::analyse::contact_sheet(ctx, arguments),
+        "media.copy_range" => crate::analyse::copy_range(ctx, arguments),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
 }

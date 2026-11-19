@@ -1678,3 +1678,98 @@ fn text_stays_on_a_keyed_clip_and_its_plate_darkens_what_is_behind_it() {
         .count();
     assert!(dark > 500, "a solid plate behind the lettering: {dark}");
 }
+
+// ---- bitrate and keyframes ----
+
+#[test]
+fn a_bitrate_sets_the_size_of_the_file_and_an_interval_sets_its_keyframes() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = busy(dir.path());
+    let mut s = scene();
+    let media = s.import(&source);
+    s.picture(media, s.v1, 0, 48);
+    let size = |kbps: u32, name: &str| {
+        let out = dir.path().join(name);
+        let settings = RenderSettings {
+            video_kbps: Some(kbps),
+            keyframe_interval: Some(12),
+            ..RenderSettings::new(VideoCodec::H264)
+        };
+        s.render(&settings, &out);
+        (std::fs::metadata(&out).unwrap().len(), out)
+    };
+    let (small, _) = size(150, "small.mp4");
+    let (large, out) = size(1500, "large.mp4");
+    assert!(
+        large > small * 3,
+        "ten times the rate is a much larger file: {small} then {large}"
+    );
+    // Two seconds at 24 frames with a keyframe at least every twelve: four or more.
+    let kinds = run(
+        "ffprobe",
+        &[
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "frame=pict_type",
+            "-of",
+            "csv=p=0",
+            out.to_str().unwrap(),
+        ],
+    );
+    let keyframes = kinds.lines().filter(|l| l.trim().starts_with('I')).count();
+    assert!(keyframes >= 4, "{keyframes} keyframes in 48 frames");
+}
+
+// ---- contact sheets and copies ----
+
+#[test]
+fn a_contact_sheet_is_a_grid_of_frames_and_a_copy_is_the_same_stream() {
+    require_ffmpeg!();
+    use studio_core::analysis::{contact_sheet_args, copy_args, Window};
+    let dir = tempfile::tempdir().unwrap();
+    let source = busy(dir.path());
+    let window = Window {
+        start_us: Some(500_000),
+        duration_us: Some(1_000_000),
+    };
+    let sheet = dir.path().join("sheet.jpg");
+    let args = contact_sheet_args(
+        source.to_str().unwrap(),
+        window,
+        6,
+        160,
+        sheet.to_str().unwrap(),
+    );
+    run_args(&args);
+    // Six frames, three across and two down, each 160 wide and 90 tall.
+    let video = probe_json(&sheet);
+    let stream = stream_of(&video, "video");
+    assert_eq!(
+        (stream["width"].as_u64(), stream["height"].as_u64()),
+        (Some(480), Some(180))
+    );
+
+    let copy = dir.path().join("copy.mp4");
+    run_args(&copy_args(
+        source.to_str().unwrap(),
+        window,
+        copy.to_str().unwrap(),
+    ));
+    let copied = probe_json(&copy);
+    let original = probe_json(&source);
+    let (a, b) = (stream_of(&copied, "video"), stream_of(&original, "video"));
+    // Not re-encoded: the same codec, profile and size, and about the second asked
+    // for (from the keyframe before, so it may be longer but never much shorter).
+    assert_eq!(a["codec_name"], b["codec_name"]);
+    assert_eq!(a["profile"], b["profile"]);
+    assert_eq!(
+        (a["width"].clone(), a["height"].clone()),
+        (b["width"].clone(), b["height"].clone())
+    );
+    let length = stream_seconds(&copy, "v:0");
+    assert!((0.9..=2.0).contains(&length), "about a second: {length}");
+}

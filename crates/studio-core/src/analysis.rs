@@ -85,6 +85,105 @@ fn base_args(
     args
 }
 
+pub const MAX_SHEET_FRAMES: u32 = 36;
+
+/// How a number of frames is laid out on a contact sheet: as near square as it goes,
+/// wider than tall, since the frames themselves are.
+pub fn sheet_grid(frames: u32) -> (u32, u32) {
+    let frames = frames.clamp(1, MAX_SHEET_FRAMES);
+    let columns = (f64::from(frames)).sqrt().ceil() as u32;
+    (columns, frames.div_ceil(columns))
+}
+
+/// Arguments that write `frames` frames, evenly spaced through the window, to one
+/// image laid out as a grid: a contact sheet, or with one frame a thumbnail.
+///
+/// Each frame is `tile_width` wide. The window has to have a length, since the spacing
+/// is worked out from it.
+pub fn contact_sheet_args(
+    path: &str,
+    window: Window,
+    frames: u32,
+    tile_width: u32,
+    output: &str,
+) -> Vec<String> {
+    let frames = frames.clamp(1, MAX_SHEET_FRAMES);
+    let width = tile_width.clamp(64, 1920);
+    let (columns, rows) = sheet_grid(frames);
+    let length = window.duration_us.unwrap_or(1).max(1) as f64 / 1_000_000.0;
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error", "-y"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    if let Some(start) = window.start_us {
+        args.push("-ss".into());
+        args.push(seconds_arg(start.max(0)));
+    }
+    if let Some(duration) = window.duration_us {
+        args.push("-t".into());
+        args.push(seconds_arg(duration.max(1)));
+    }
+    args.push("-an".into());
+    args.push("-i".into());
+    args.push(format!("file:{path}"));
+    args.push("-vf".into());
+    // One frame every length/frames seconds, the first at the start. Even height,
+    // because JPEG and most players want one.
+    let mut filter = format!("fps={:.6},scale={width}:-2", f64::from(frames) / length);
+    if frames > 1 {
+        filter.push_str(&format!(",tile={columns}x{rows}"));
+    }
+    args.push(filter);
+    args.extend(
+        ["-frames:v", "1", "-update", "1"]
+            .iter()
+            .map(|s| s.to_string()),
+    );
+    args.push(format!("file:{output}"));
+    args
+}
+
+/// Arguments that write the window of a file to a new file without decoding it: the
+/// same pictures and sound, bit for bit, in a fraction of the time a render takes.
+///
+/// A stream can only be cut where a keyframe is, so the copy starts at the keyframe at
+/// or before the window's start and may be a little longer than asked. That is the
+/// price of not re-encoding, and the caller is told so rather than left to find out.
+pub fn copy_args(path: &str, window: Window, output: &str) -> Vec<String> {
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error", "-y"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    if let Some(start) = window.start_us {
+        args.push("-ss".into());
+        args.push(seconds_arg(start.max(0)));
+    }
+    if let Some(duration) = window.duration_us {
+        args.push("-t".into());
+        args.push(seconds_arg(duration.max(1)));
+    }
+    args.push("-i".into());
+    args.push(format!("file:{path}"));
+    // Picture and sound, whichever there are, and nothing else: a data or timecode
+    // track is not something every container will take a copy of.
+    args.extend(
+        [
+            "-map",
+            "0:v?",
+            "-map",
+            "0:a?",
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    args.push(format!("file:{output}"));
+    args
+}
+
 /// Clamp, mapping NaN to the lower bound so a bad input never becomes `NaN` text.
 fn clamp(value: f64, lo: f64, hi: f64) -> f64 {
     if value.is_nan() {

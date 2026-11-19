@@ -2085,3 +2085,125 @@ fn a_dissolve_needs_a_clip_ending_where_this_one_begins() {
         "{read}"
     );
 }
+
+// --------------------------------------------------------------------------- contact sheet and copy
+
+#[test]
+fn a_contact_sheet_covers_the_clips_stretch_and_says_where_each_frame_is() {
+    let mut session = session();
+    let host = Fake::saying("");
+    let out = ok_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        json!({ "clip": "V1#1", "path": "/out/sheet.jpg", "frames": 4 }),
+    );
+    let args = host.last_args();
+    assert_eq!(value_after(&args, "-i"), "file:/footage/shot.mov");
+    assert_eq!(value_after(&args, "-ss"), "0.250000");
+    assert_eq!(value_after(&args, "-t"), "2.000000");
+    // Four frames in two seconds, two by two.
+    assert_eq!(
+        value_after(&args, "-vf"),
+        "fps=2.000000,scale=320:-2,tile=2x2"
+    );
+    assert_eq!(args.last().unwrap(), "file:/out/sheet.jpg");
+    assert_eq!(
+        (out["columns"].clone(), out["rows"].clone()),
+        (json!(2), json!(2))
+    );
+    // The clip runs from frame 12 to 60, so its quarters are at 12, 24, 36 and 48.
+    let frames: Vec<i64> = out["shown"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["frame"].as_i64().unwrap())
+        .collect();
+    assert_eq!(frames, [12, 24, 36, 48]);
+}
+
+#[test]
+fn one_frame_is_a_thumbnail_and_needs_no_grid() {
+    let mut session = session();
+    let host = Fake::saying("");
+    ok_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        json!({ "clip": "V1#1", "path": "/out/thumb.png", "frames": 1, "width": 640 }),
+    );
+    assert_eq!(
+        value_after(&host.last_args(), "-vf"),
+        "fps=0.500000,scale=640:-2"
+    );
+}
+
+#[test]
+fn a_contact_sheet_is_refused_for_the_wrong_kind_of_file_count_or_clip() {
+    let mut session = session();
+    let host = Fake::saying("");
+    let sheet = |path: &str, clip: &str, frames: u32| json!({ "clip": clip, "path": path, "frames": frames });
+    refused_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        sheet("/out/sheet.gif", "V1#1", 4),
+    );
+    refused_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        sheet("/out/sheet.jpg", "V1#1", 0),
+    );
+    refused_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        sheet("/out/sheet.jpg", "V1#1", 99),
+    );
+    refused_on(
+        &mut session,
+        &host,
+        "media.contact_sheet",
+        sheet("sheet.jpg", "V1#1", 4),
+    );
+    assert!(
+        host.ffmpeg_calls.borrow().is_empty(),
+        "nothing was run for a request that was refused"
+    );
+}
+
+#[test]
+fn a_copy_keeps_the_streams_as_they_are_and_the_sources_container() {
+    let mut session = session();
+    let host = Fake::saying("");
+    let out = ok_on(
+        &mut session,
+        &host,
+        "media.copy_range",
+        json!({ "clip": "V1#1", "path": "/out/selection.mov" }),
+    );
+    let args = host.last_args();
+    assert_eq!(value_after(&args, "-c"), "copy");
+    assert_eq!(value_after(&args, "-ss"), "0.250000");
+    assert_eq!(value_after(&args, "-t"), "2.000000");
+    assert!(position(&args, "-ss") < position(&args, "-i"));
+    assert_eq!(args.last().unwrap(), "file:/out/selection.mov");
+    assert_eq!(out["reencoded"], json!(false));
+
+    // Another container might not hold these streams, and the file it is copied
+    // from is never the file it is copied to.
+    refused_on(
+        &mut session,
+        &host,
+        "media.copy_range",
+        json!({ "clip": "V1#1", "path": "/out/selection.mp4" }),
+    );
+    refused_on(
+        &mut session,
+        &host,
+        "media.copy_range",
+        json!({ "clip": "V1#1", "path": "/footage/shot.mov", "overwrite": true }),
+    );
+    assert_eq!(host.ffmpeg_calls.borrow().len(), 1);
+}

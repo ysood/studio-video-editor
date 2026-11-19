@@ -125,7 +125,28 @@ pub struct RenderSettings {
     /// against other material. Left out, the file carries none.
     #[serde(default)]
     pub start_timecode: Option<String>,
+    /// A video bitrate to aim for, in kilobits a second, in place of `quality`: for a
+    /// delivery spec that names a rate, or a file that has to fit a size. H.264 and
+    /// H.265 only, from 100 to 200000. Left out, `quality` decides.
+    #[serde(default)]
+    pub video_kbps: Option<u32>,
+    /// The audio bitrate in kilobits a second, from 32 to 512. H.264 and H.265 only,
+    /// whose sound is AAC. Left out, it follows `quality`.
+    #[serde(default)]
+    pub audio_kbps: Option<u32>,
+    /// The most frames there may be from one keyframe to the next, from 1 to 600. A
+    /// player can only start at a keyframe, so streaming specs ask for one every two
+    /// seconds; 1 makes every frame one. H.264 and H.265 only. Left out, the encoder
+    /// chooses.
+    #[serde(default)]
+    pub keyframe_interval: Option<u32>,
 }
+
+pub const MIN_VIDEO_KBPS: u32 = 100;
+pub const MAX_VIDEO_KBPS: u32 = 200_000;
+pub const MIN_AUDIO_KBPS: u32 = 32;
+pub const MAX_AUDIO_KBPS: u32 = 512;
+pub const MAX_KEYFRAME_INTERVAL: u32 = 600;
 
 impl RenderSettings {
     /// The whole timeline in this format, at the best quality, with nothing extra.
@@ -137,6 +158,9 @@ impl RenderSettings {
             range: None,
             title: None,
             start_timecode: None,
+            video_kbps: None,
+            audio_kbps: None,
+            keyframe_interval: None,
         }
     }
 }
@@ -940,10 +964,59 @@ pub fn still_plan(
 fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
     use Encoder::{Hardware, Software};
     use Quality::{Draft, High, Standard};
-    let audio_rate = match settings.quality {
-        Draft => "160k",
-        Standard => "256k",
-        High => "320k",
+    if settings.codec.is_prores()
+        && (settings.video_kbps.is_some()
+            || settings.audio_kbps.is_some()
+            || settings.keyframe_interval.is_some())
+    {
+        // Said, not ignored: a caller who asked for 8 megabits and got 180 would
+        // find out from the size of the file.
+        return Err(invalid(
+            "ProRes has no bitrate or keyframe interval to set: its profile fixes the rate and every frame is a keyframe",
+        ));
+    }
+    let within = |value: Option<u32>, low: u32, high: u32, what: &str| match value {
+        Some(v) if !(low..=high).contains(&v) => {
+            Err(invalid(format!("{what} is from {low} to {high}")))
+        }
+        other => Ok(other),
+    };
+    let video_kbps = within(
+        settings.video_kbps,
+        MIN_VIDEO_KBPS,
+        MAX_VIDEO_KBPS,
+        "videoKbps",
+    )?;
+    let audio_kbps = within(
+        settings.audio_kbps,
+        MIN_AUDIO_KBPS,
+        MAX_AUDIO_KBPS,
+        "audioKbps",
+    )?;
+    let keyframes = within(
+        settings.keyframe_interval,
+        1,
+        MAX_KEYFRAME_INTERVAL,
+        "keyframeInterval",
+    )?;
+    let audio_rate = match (audio_kbps, settings.quality) {
+        (Some(kbps), _) => format!("{kbps}k"),
+        (None, Draft) => "160k".to_string(),
+        (None, Standard) => "256k".to_string(),
+        (None, High) => "320k".to_string(),
+    };
+    // A rate in place of a quality: the average is the rate asked for, and the peak is
+    // held to half as much again over a two second buffer, which is what a delivery
+    // spec that names a bitrate means by one.
+    let rate_args = |kbps: u32| {
+        vec![
+            "-b:v".to_string(),
+            format!("{kbps}k"),
+            "-maxrate".to_string(),
+            format!("{}k", kbps + kbps / 2),
+            "-bufsize".to_string(),
+            format!("{}k", kbps * 2),
+        ]
     };
     if settings.encoder == Hardware {
         if settings.codec.is_prores() {
@@ -962,7 +1035,12 @@ fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
                 Standard => ("medium", "23"),
                 High => ("medium", "18"),
             };
-            strings(&["-c:v", "libx264", "-preset", preset, "-crf", crf])
+            let mut args = strings(&["-c:v", "libx264", "-preset", preset]);
+            match video_kbps {
+                Some(kbps) => args.extend(rate_args(kbps)),
+                None => args.extend(strings(&["-crf", crf])),
+            }
+            args
         }
         (VideoCodec::Hevc, Software) => {
             let (preset, crf) = match settings.quality {
@@ -972,9 +1050,13 @@ fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
             };
             // hvc1 rather than the encoder's own hev1: it is the tag QuickTime and
             // everything built on it will open.
-            strings(&[
-                "-c:v", "libx265", "-preset", preset, "-crf", crf, "-tag:v", "hvc1",
-            ])
+            let mut args = strings(&["-c:v", "libx265", "-preset", preset]);
+            match video_kbps {
+                Some(kbps) => args.extend(rate_args(kbps)),
+                None => args.extend(strings(&["-crf", crf])),
+            }
+            args.extend(strings(&["-tag:v", "hvc1"]));
+            args
         }
         (codec @ (VideoCodec::H264 | VideoCodec::Hevc), Hardware) => {
             // VideoToolbox takes a quality from 1 to 100 rather than a rate factor.
@@ -988,7 +1070,10 @@ fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
             } else {
                 strings(&["-c:v", "hevc_videotoolbox", "-tag:v", "hvc1"])
             };
-            args.extend(strings(&["-q:v", q]));
+            match video_kbps {
+                Some(kbps) => args.extend(rate_args(kbps)),
+                None => args.extend(strings(&["-q:v", q])),
+            }
             args
         }
         (VideoCodec::ProRes422Hq, _) => {
@@ -999,6 +1084,10 @@ fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
         }
     };
     let mut args = video;
+    if let Some(interval) = keyframes {
+        // Scene-cut keyframes are left on: this is the longest gap, not the only one.
+        args.extend(strings(&["-g", &interval.to_string()]));
+    }
     if settings.codec.is_prores() {
         args.extend(strings(&["-c:a", "pcm_s24le"]));
     } else {
@@ -1006,7 +1095,7 @@ fn encoder_args(settings: &RenderSettings) -> Result<Vec<String>, RenderError> {
             "-c:a",
             "aac",
             "-b:a",
-            audio_rate,
+            &audio_rate,
             "-movflags",
             "+faststart",
         ]));
@@ -2374,6 +2463,66 @@ mod tests {
             let settings = settings_with(|s| s.quality = quality);
             assert_eq!(encoder_of(&planned(&project, &settings)), expected);
         }
+    }
+
+    #[test]
+    fn a_bitrate_takes_the_place_of_the_quality_and_caps_the_peak() {
+        let project = sample_edit();
+        let args_for = |settings: RenderSettings| {
+            plan(
+                &project,
+                project.first_sequence(),
+                &settings,
+                Path::new("/out/cut.mp4"),
+            )
+            .unwrap()
+            .args
+        };
+        for codec in [VideoCodec::H264, VideoCodec::Hevc] {
+            let args = args_for(RenderSettings {
+                video_kbps: Some(8000),
+                audio_kbps: Some(192),
+                keyframe_interval: Some(48),
+                ..RenderSettings::new(codec)
+            });
+            assert!(
+                !args.contains(&"-crf".to_string()),
+                "no rate factor as well"
+            );
+            let after = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+            assert_eq!(after("-b:v"), "8000k");
+            assert_eq!(after("-maxrate"), "12000k");
+            assert_eq!(after("-bufsize"), "16000k");
+            assert_eq!(after("-b:a"), "192k");
+            assert_eq!(after("-g"), "48");
+        }
+        // Left out, nothing about the encode changes.
+        let plain = args_for(h264());
+        assert!(plain.contains(&"-crf".to_string()));
+        assert!(!plain.contains(&"-g".to_string()) && !plain.contains(&"-b:v".to_string()));
+    }
+
+    #[test]
+    fn a_rate_out_of_range_or_asked_of_prores_is_refused_with_a_reason() {
+        let project = sample_edit();
+        let refuse = |settings: RenderSettings| {
+            invalid_settings(plan(
+                &project,
+                project.first_sequence(),
+                &settings,
+                Path::new("/out/cut.mov"),
+            ))
+        };
+        assert!(refuse(settings_with(|s| s.video_kbps = Some(50))).contains("videoKbps"));
+        assert!(refuse(settings_with(|s| s.audio_kbps = Some(4000))).contains("audioKbps"));
+        assert!(
+            refuse(settings_with(|s| s.keyframe_interval = Some(0))).contains("keyframeInterval")
+        );
+        let prores = RenderSettings {
+            video_kbps: Some(8000),
+            ..RenderSettings::new(VideoCodec::ProRes422Hq)
+        };
+        assert!(refuse(prores).contains("ProRes has no bitrate"));
     }
 
     #[test]

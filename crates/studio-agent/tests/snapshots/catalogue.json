@@ -1157,6 +1157,16 @@
           "RenderSettings": {
             "additionalProperties": false,
             "properties": {
+              "audioKbps": {
+                "default": null,
+                "description": "The audio bitrate in kilobits a second, from 32 to 512. H.264 and H.265 only,\nwhose sound is AAC. Left out, it follows `quality`.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "codec": {
                 "$ref": "#/$defs/VideoCodec",
                 "description": "The format of the file."
@@ -1165,6 +1175,16 @@
                 "$ref": "#/$defs/Encoder",
                 "default": "software",
                 "description": "`software` or `hardware`. Left out, `software`."
+              },
+              "keyframeInterval": {
+                "default": null,
+                "description": "The most frames there may be from one keyframe to the next, from 1 to 600. A\nplayer can only start at a keyframe, so streaming specs ask for one every two\nseconds; 1 makes every frame one. H.264 and H.265 only. Left out, the encoder\nchooses.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "quality": {
                 "$ref": "#/$defs/Quality",
@@ -1196,6 +1216,16 @@
                 "description": "A title to write into the file, where players and asset managers show it.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "videoKbps": {
+                "default": null,
+                "description": "A video bitrate to aim for, in kilobits a second, in place of `quality`: for a\ndelivery spec that names a rate, or a file that has to fit a size. H.264 and\nH.265 only, from 100 to 200000. Left out, `quality` decides.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
                   "null"
                 ]
               }
@@ -1418,6 +1448,164 @@
         "inApp"
       ],
       "title": "Undo"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "openWorld": true,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Writes frames taken evenly through one clip to a single image, laid out as a grid in reading order: a contact sheet, or with frames set to 1 a thumbnail. The answer says where on the timeline each frame is. Shows the media as recorded, without the clip's effects; export.still shows a frame as the render draws it.",
+      "inputSchema": {
+        "$defs": {
+          "Selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ],
+            "description": "Something named in text: an id, a name such as `V1`, a timecode, or a frame.\n\nA frame may be written either way. A caller that has just read `start: 100` out of a\ntimeline will send `100`, not `\"100\"`, and refusing that would be a trap of our own\nmaking: the grammar says a frame number is a way of naming a time, so both forms are\nthe same way."
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "clip": {
+            "$ref": "#/$defs/Selector",
+            "description": "The clip to look at, such as V1#2. It has to have a picture."
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames": {
+            "default": null,
+            "description": "How many frames to show, evenly spaced through the clip, from 1 to 36. Left\nout, 12. One frame is a thumbnail of the clip's first frame.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a file already at the path. Left out, an existing file is a refusal.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where to write the image: an absolute path ending in .jpg or .png.",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Selector"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id or name of the sequence the clip is in. Left out, the project's first."
+          },
+          "width": {
+            "default": null,
+            "description": "The width of each frame in pixels, from 64 to 1920. Left out, 320.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clip",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "media.contact_sheet",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Save frames of a clip as one image"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "openWorld": true,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Writes the stretch of media one clip shows to a new file by copying its streams as they are: no loss, and far quicker than a render. For pulling a selection out of a long recording. A copy can only begin at a keyframe, so the file may start a little before the clip does. The clip's speed, effects and fades are not in it; export.render is what applies those.",
+      "inputSchema": {
+        "$defs": {
+          "Selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ],
+            "description": "Something named in text: an id, a name such as `V1`, a timecode, or a frame.\n\nA frame may be written either way. A caller that has just read `start: 100` out of a\ntimeline will send `100`, not `\"100\"`, and refusing that would be a trap of our own\nmaking: the grammar says a frame number is a way of naming a time, so both forms are\nthe same way."
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "clip": {
+            "$ref": "#/$defs/Selector",
+            "description": "The clip whose stretch of media to copy out, such as V1#2."
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a file already at the path. Left out, an existing file is a refusal.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where to write the copy: an absolute path with the same extension as the\nmedia it is copied from.",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Selector"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id or name of the sequence the clip is in. Left out, the project's first."
+          }
+        },
+        "required": [
+          "clip",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "media.copy_range",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Copy a clip's media to a new file without re-encoding"
     },
     {
       "annotations": {
@@ -2846,5 +3034,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.4.0"
+  "version": "2.5.0"
 }

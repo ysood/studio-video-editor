@@ -21,7 +21,7 @@ output resolution override, and other containers, audio-only and image-sequence 
 | Scene-cut detection (`select=gt(scene)`) | Yes | `media.find_cuts` |
 | Black detection (`blackdetect`) | Yes | `media.find_black` |
 | Loudness measurement (`loudnorm` analysis, EBU R128) | Yes | `media.measure_loudness` |
-| Thumbnails / poster frames for the bin | No | |
+| Thumbnails and contact sheets of a clip (`fps`, `scale`, `tile`) | Yes. The bin's own tiles are drawn by the webview from the file and need no FFmpeg | `media.contact_sheet` |
 | Proxy generation on import | Partly: ProRes 422 Proxy is a render codec | `export.render` |
 
 The four analysis tools take a **clip** and answer in **timeline frames**, mapped
@@ -69,8 +69,9 @@ frame exactly as the render draws it (ADR-0007).
 | Single-frame export, PNG or JPEG | Yes | `export.still` |
 | Progress, cancel, partial-output cleanup | Yes | `export.status`, `export.cancel` |
 | Interchange: OpenTimelineIO, FCP7 XML, conform package | Yes | `export.interchange`, `export.package` |
-| Free bitrate / GOP control | No: presets only | |
-| Stream copy / smart render | No | |
+| A video bitrate in place of a quality, with the peak capped (`-b:v`, `-maxrate`, `-bufsize`); audio bitrate; keyframe interval (`-g`) | Yes, H.264 and H.265 | `export.render` (`videoKbps`, `audioKbps`, `keyframeInterval`) |
+| Stream copy of the stretch of a file a clip shows (`-c copy`) | Yes | `media.copy_range` |
+| Smart render (copying the untouched parts of a timeline) | No: a copy can only be cut at a keyframe, and an export is frame accurate, so every export encodes | |
 
 A dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`). Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
 in FCP7 XML as Audio Levels. Fades and effects travel only as `metadata.studio`.

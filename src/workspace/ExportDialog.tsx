@@ -5,7 +5,7 @@ import type { Quality } from "../bindings/Quality";
 import type { VideoCodec } from "../bindings/VideoCodec";
 import { ipc } from "../ipc";
 import { useEditor } from "../store";
-import { Actions, Button, Dialog, Field, RadioGroup, Select, Switch, type RadioOption, type SelectOption } from "../ui";
+import { Actions, Button, Dialog, Field, NumberInput, RadioGroup, Select, Switch, type RadioOption, type SelectOption } from "../ui";
 import "./export-dialog.css";
 import { useActiveSequence } from "../store";
 
@@ -30,7 +30,11 @@ const QUALITIES: SelectOption[] = [
   { value: "high", label: "High, for delivery" },
   { value: "standard", label: "Standard, for sharing" },
   { value: "draft", label: "Draft, small and quick" },
+  { value: "bitrate", label: "A bitrate, for a spec or a size" },
 ];
+
+/** A common delivery rate for 1080p, as somewhere to start from. */
+const DEFAULT_MBPS = 8;
 
 /** Folder and file names cannot contain path separators or most punctuation. */
 function safeName(name: string): string {
@@ -40,7 +44,8 @@ function safeName(name: string): string {
 export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose: () => void }) {
   const [choice, setChoice] = useState<Choice>("render");
   const [codec, setCodec] = useState<VideoCodec>("h264");
-  const [quality, setQuality] = useState<Quality>("high");
+  const [quality, setQuality] = useState<Quality | "bitrate">("high");
+  const [mbps, setMbps] = useState(DEFAULT_MBPS);
   const [encoder, setEncoder] = useState<Encoder>("software");
   const job = useEditor((s) => s.job);
   const sequence = useActiveSequence();
@@ -62,7 +67,12 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
         if (!path) return;
         await ipc.renderStart(sequenceId, path, {
           codec,
-          quality,
+          // A rate takes the place of a quality, so which preset rides along with
+          // it does not matter; high is the default the core would fill in.
+          quality: quality === "bitrate" ? "high" : quality,
+          videoKbps: format.lossy && quality === "bitrate" ? Math.round(mbps * 1000) : null,
+          audioKbps: null,
+          keyframeInterval: null,
           // ProRes has no quality to choose and is always made in software; what the
           // switches were left at for another format does not apply to it.
           encoder: format.lossy ? encoder : "software",
@@ -109,8 +119,13 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
           {format.lossy && (
             <>
               <Field label="Quality">
-                <Select value={quality} options={QUALITIES} ariaLabel="Quality" onChange={(v) => setQuality(v as Quality)} />
+                <Select value={quality} options={QUALITIES} ariaLabel="Quality" onChange={(v) => setQuality(v as Quality | "bitrate")} />
               </Field>
+              {quality === "bitrate" && (
+                <Field label="Megabits a second">
+                  <NumberInput value={mbps} precision={1} min={0.1} max={200} ariaLabel="Video bitrate in megabits a second" onCommit={setMbps} />
+                </Field>
+              )}
               <Field label="Hardware encoder">
                 <Switch
                   checked={encoder === "hardware"}

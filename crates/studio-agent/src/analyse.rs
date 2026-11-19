@@ -80,6 +80,52 @@ pub struct LoudnessArgs {
     pub sequence: Option<Selector>,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SheetArgs {
+    /// The clip to look at, such as V1#2. It has to have a picture.
+    pub clip: Selector,
+    /// Id or name of the sequence the clip is in. Left out, the project's first.
+    #[serde(default)]
+    pub sequence: Option<Selector>,
+    /// Where to write the image: an absolute path ending in .jpg or .png.
+    pub path: String,
+    /// How many frames to show, evenly spaced through the clip, from 1 to 36. Left
+    /// out, 12. One frame is a thumbnail of the clip's first frame.
+    #[serde(default)]
+    pub frames: Option<u32>,
+    /// The width of each frame in pixels, from 64 to 1920. Left out, 320.
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// Replace a file already at the path. Left out, an existing file is a refusal.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyArgs {
+    /// The clip whose stretch of media to copy out, such as V1#2.
+    pub clip: Selector,
+    /// Id or name of the sequence the clip is in. Left out, the project's first.
+    #[serde(default)]
+    pub sequence: Option<Selector>,
+    /// Where to write the copy: an absolute path with the same extension as the
+    /// media it is copied from.
+    pub path: String,
+    /// Replace a file already at the path. Left out, an existing file is a refusal.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+/// What the media under a clip has to have for a tool to be of any use on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Needs {
+    Sound,
+    Picture,
+    Either,
+}
+
 /// A clip, the media under it, and how to get from a time in that media to a frame on
 /// the timeline.
 struct Target<'a> {
@@ -94,7 +140,7 @@ impl<'a> Target<'a> {
         ctx: &'a Context<'_>,
         clip: &Selector,
         sequence: Option<&Selector>,
-        needs_sound: bool,
+        needs: Needs,
     ) -> Result<Self, ToolError> {
         let revision = ctx.session.revision();
         let session: &dyn crate::Session = ctx.session;
@@ -114,13 +160,13 @@ impl<'a> Target<'a> {
                     revision,
                 )
             })?;
-        let has = if needs_sound {
-            media.has_audio()
-        } else {
-            media.has_video()
+        let has = match needs {
+            Needs::Sound => media.has_audio(),
+            Needs::Picture => media.has_video(),
+            Needs::Either => true,
         };
         if !has {
-            let (what, where_) = if needs_sound {
+            let (what, where_) = if needs == Needs::Sound {
                 ("sound", "an audio track")
             } else {
                 ("picture", "a video track")
@@ -210,7 +256,7 @@ fn offline(ctx: &Context<'_>, target: &Target<'_>) -> Result<(), ToolError> {
 
 pub(crate) fn silence(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
     let args: SilenceArgs = crate::parse(arguments, ctx.session.revision())?;
-    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), true)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Sound)?;
     offline(ctx, &target)?;
     let window = target.window();
     let output = ctx.host.ffmpeg(&analysis::silence_args(
@@ -225,7 +271,7 @@ pub(crate) fn silence(ctx: &Context<'_>, arguments: Value) -> Result<Value, Tool
 
 pub(crate) fn cuts(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
     let args: CutsArgs = crate::parse(arguments, ctx.session.revision())?;
-    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), false)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Picture)?;
     offline(ctx, &target)?;
     let output = ctx.host.ffmpeg(&analysis::scene_args(
         &target.media.path,
@@ -249,7 +295,7 @@ pub(crate) fn cuts(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolErr
 
 pub(crate) fn black(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
     let args: BlackArgs = crate::parse(arguments, ctx.session.revision())?;
-    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), false)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Picture)?;
     offline(ctx, &target)?;
     let output = ctx.host.ffmpeg(&analysis::black_args(
         &target.media.path,
@@ -262,7 +308,7 @@ pub(crate) fn black(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolEr
 
 pub(crate) fn loudness(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
     let args: LoudnessArgs = crate::parse(arguments, ctx.session.revision())?;
-    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), true)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Sound)?;
     offline(ctx, &target)?;
     let output = ctx.host.ffmpeg(&analysis::loudness_args(
         &target.media.path,
@@ -292,4 +338,98 @@ pub(crate) fn loudness(ctx: &Context<'_>, arguments: Value) -> Result<Value, Too
 /// To a tenth, which is the precision a loudness meter shows and all that means anything.
 fn round(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
+}
+
+pub(crate) fn contact_sheet(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
+    let revision = ctx.session.revision();
+    let args: SheetArgs = crate::parse(arguments, revision)?;
+    let lower = args.path.trim().to_ascii_lowercase();
+    let extension = ["jpg", "jpeg", "png"]
+        .into_iter()
+        .find(|e| lower.ends_with(&format!(".{e}")))
+        .ok_or_else(|| {
+            ToolError::new(
+                ToolErrorCode::InvalidArgument,
+                format!(
+                    "a contact sheet is a JPEG or a PNG, and {} is neither",
+                    args.path
+                ),
+                revision,
+            )
+            .with_remedy("end the path in .jpg or .png")
+        })?;
+    let frames = args.frames.unwrap_or(12);
+    if !(1..=analysis::MAX_SHEET_FRAMES).contains(&frames) {
+        return Err(ToolError::new(
+            ToolErrorCode::InvalidArgument,
+            format!("frames is from 1 to {}", analysis::MAX_SHEET_FRAMES),
+            revision,
+        ));
+    }
+    let output =
+        crate::areas::export::destination(ctx, &args.path, Some(extension), args.overwrite)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Picture)?;
+    offline(ctx, &target)?;
+    let window = target.window();
+    ctx.host.ffmpeg(&analysis::contact_sheet_args(
+        &target.media.path,
+        window,
+        frames,
+        args.width.unwrap_or(320),
+        &output.display().to_string(),
+    ))?;
+    let (columns, rows) = analysis::sheet_grid(frames);
+    // Where on the timeline each frame of the sheet is, in reading order, so that
+    // "the third one along" can be turned into a place to cut.
+    let length = window.duration_us.unwrap_or(0);
+    let shown: Vec<Value> = (0..frames)
+        .map(|index| target.point(length * Micros::from(index) / Micros::from(frames)))
+        .collect();
+    Ok(json!({
+        "clip": target.address,
+        "written": output.display().to_string(),
+        "columns": columns,
+        "rows": rows,
+        "shown": shown,
+    }))
+}
+
+pub(crate) fn copy_range(ctx: &Context<'_>, arguments: Value) -> Result<Value, ToolError> {
+    let revision = ctx.session.revision();
+    let args: CopyArgs = crate::parse(arguments, revision)?;
+    let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Either)?;
+    offline(ctx, &target)?;
+    // The same container as the source: a copy carries the streams as they are, and
+    // not every container will hold every stream.
+    let extension = std::path::Path::new(&target.media.path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let output = crate::areas::export::destination(
+        ctx,
+        &args.path,
+        (!extension.is_empty()).then_some(extension.as_str()),
+        args.overwrite,
+    )?;
+    if output == std::path::Path::new(&target.media.path) {
+        return Err(ToolError::new(
+            ToolErrorCode::InvalidArgument,
+            "that is the file being copied from",
+            revision,
+        )
+        .with_remedy("choose another name"));
+    }
+    ctx.host.ffmpeg(&analysis::copy_args(
+        &target.media.path,
+        target.window(),
+        &output.display().to_string(),
+    ))?;
+    Ok(json!({
+        "clip": target.address,
+        "written": output.display().to_string(),
+        "reencoded": false,
+        "note": "cut at the keyframe at or before the clip's first frame, so it may begin a little earlier than the clip does",
+        "next": "media.import brings the new file into the bin",
+    }))
 }

@@ -29,4 +29,22 @@ title: string | null,
  * The timecode of the file's first frame, such as 01:00:00:00, for conforming
  * against other material. Left out, the file carries none.
  */
-startTimecode: string | null, };
+startTimecode: string | null, 
+/**
+ * A video bitrate to aim for, in kilobits a second, in place of `quality`: for a
+ * delivery spec that names a rate, or a file that has to fit a size. H.264 and
+ * H.265 only, from 100 to 200000. Left out, `quality` decides.
+ */
+videoKbps: number | null, 
+/**
+ * The audio bitrate in kilobits a second, from 32 to 512. H.264 and H.265 only,
+ * whose sound is AAC. Left out, it follows `quality`.
+ */
+audioKbps: number | null, 
+/**
+ * The most frames there may be from one keyframe to the next, from 1 to 600. A
+ * player can only start at a keyframe, so streaming specs ask for one every two
+ * seconds; 1 makes every frame one. H.264 and H.265 only. Left out, the encoder
+ * chooses.
+ */
+keyframeInterval: number | null, };

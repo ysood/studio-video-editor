@@ -192,7 +192,7 @@ pub(crate) fn tools() -> Vec<Tool> {
 }
 
 /// A destination a caller wrote, checked before anything is asked of the host.
-fn destination(
+pub(crate) fn destination(
     ctx: &Context<'_>,
     written: &str,
     extension: Option<&str>,
