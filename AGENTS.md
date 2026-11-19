@@ -11,6 +11,8 @@ DaVinci Resolve and Premiere Pro through OpenTimelineIO and FCP7 XML. Generated 
 3D clip types are planned as additional `ClipSource` variants. Read
 `docs/architecture.md` before changing structure, `docs/schema.md` before changing the
 project document, and `docs/agent-api.md` before changing anything an agent calls.
+`docs/ffmpeg-matrix.md` records which FFmpeg capabilities are implemented and which are
+reachable as agent tools; a change to either updates its row in the same commit.
 
 ## Git identity and attribution (mandatory)
 
@@ -74,6 +76,14 @@ repository owner only:
    the commit message, and "it is only a small one" is not one; small controls are
    exactly where focus rings and ARIA go missing. `src/ui/` stays the only place a
    component is defined: panels compose it, and never restyle it from their own CSS.
+
+9. **Every capability is a tool, filed by kind.** Something the editor can do that an
+   agent cannot reach is half built. A new command gets its `Spec` in the module for its
+   area under `crates/studio-agent/src/areas/`, and anything that is not a command gets
+   its tool there too. `tests/contract.rs` holds every tool to the naming, schema, hint
+   and size rules without being told about it. The published catalogue is snapshotted:
+   when a tool is added or changes shape, bump `CATALOGUE_VERSION` and regenerate with
+   `STUDIO_UPDATE_SNAPSHOT=1 cargo test -p studio-agent --test contract`.
 
 ## Checks
 
