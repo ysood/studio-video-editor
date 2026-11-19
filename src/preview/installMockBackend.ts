@@ -160,6 +160,7 @@ export function installMockBackend() {
     media_peaks: (args) => samplePeaks(snapshot.project, String(args.mediaId ?? "")),
     tools_status: () => tools,
     undo: () => snapshot,
+    edit_all: () => snapshot,
     redo: () => snapshot,
     native_menu_active: () => false,
     recents_list: () => sampleRecents(),

@@ -295,6 +295,30 @@ pub fn edit(
     })
 }
 
+/// Several commands as one step: all of them, or none.
+///
+/// For a control that does one thing made of several edits, such as putting a whole
+/// section of a panel back to its defaults. Applied to a copy and committed whole, the
+/// way the assistant's batches are, so undo takes all of it back at once and a command
+/// that is refused leaves nothing half done.
+#[tauri::command]
+pub fn edit_all(
+    commands: Vec<EditCommand>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Snapshot> {
+    let mut slot = state.session();
+    let session = slot.as_mut().ok_or_else(no_project)?;
+    let mut scratch = session.editor.detached();
+    for command in &commands {
+        scratch.apply(command)?;
+    }
+    session
+        .editor
+        .commit(scratch.project().clone(), "Several changes")?;
+    reply(&app, slot)
+}
+
 #[tauri::command]
 pub fn undo(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Snapshot> {
     let mut slot = state.session();

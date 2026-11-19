@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use studio_agent::host::ImportFailure;
@@ -23,6 +24,9 @@ use studio_core::probe;
 struct Job {
     status: Mutex<JobStatus>,
     child: Mutex<Option<Child>>,
+    /// Set when the job was asked to stop. How it actually ended is for the thread
+    /// waiting on it to say.
+    cancel_requested: AtomicBool,
 }
 
 impl Default for JobState {
@@ -30,6 +34,7 @@ impl Default for JobState {
         Self(Arc::new(Job {
             status: Mutex::new(JobStatus::Idle),
             child: Mutex::new(None),
+            cancel_requested: AtomicBool::new(false),
         }))
     }
 }
@@ -55,11 +60,24 @@ impl JobState {
     }
 }
 
-#[derive(Default)]
 pub struct FileHost {
     job: JobState,
     /// Media whose file was missing the last time the document was looked at.
     offline: RefCell<Vec<MediaId>>,
+    /// The folders a caller may have files written in.
+    roots: Vec<PathBuf>,
+}
+
+impl FileHost {
+    /// A host that writes only inside `roots`: the project's own folder, and whatever
+    /// else was named when the server was started.
+    pub fn new(roots: Vec<PathBuf>) -> Self {
+        Self {
+            job: JobState::default(),
+            offline: RefCell::new(Vec::new()),
+            roots,
+        }
+    }
 }
 
 /// `STUDIO_FFMPEG` or `STUDIO_FFPROBE` when set, as the desktop app reads them, and
@@ -138,6 +156,17 @@ impl Host for FileHost {
         path.exists()
     }
 
+    fn writable(&self, path: &Path) -> Result<(), String> {
+        if studio_agent::host::inside(path, &self.roots) {
+            return Ok(());
+        }
+        let allowed: Vec<String> = self.roots.iter().map(|r| r.display().to_string()).collect();
+        Err(format!(
+            "this server writes only inside {}; start it with --export-dir to allow another folder",
+            allowed.join(", ")
+        ))
+    }
+
     fn write_text(&self, path: &Path, contents: &str) -> Result<(), ToolError> {
         std::fs::write(path, contents).map_err(|e| {
             ToolError::host(format!("could not write {}: {e}", path.display()), 0)
@@ -146,14 +175,19 @@ impl Host for FileHost {
     }
 
     fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
-        let output = Command::new(tool("ffmpeg"))
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| missing("ffmpeg", e))?;
-        let mut text = String::from_utf8_lossy(&output.stderr).into_owned();
-        text.push_str(&String::from_utf8_lossy(&output.stdout));
-        if !output.status.success() {
+        // Bounded, because this server answers one message at a time: an FFmpeg that
+        // never finished would leave it unable to hear anything else, cancel included.
+        let (ok, text) = studio_agent::host::run_bounded(
+            Command::new(tool("ffmpeg")).args(args),
+            studio_agent::host::SHORT_JOB_LIMIT,
+        )
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut => {
+                ToolError::host(format!("ffmpeg did not finish: {e}"), 0)
+            }
+            _ => missing("ffmpeg", e),
+        })?;
+        if !ok {
             let tail: Vec<&str> = text.lines().rev().take(6).collect();
             let tail: Vec<&str> = tail.into_iter().rev().collect();
             return Err(ToolError::host("ffmpeg could not do this", 0)
@@ -188,6 +222,7 @@ impl Host for FileHost {
                 .filter(|line| !line.trim().is_empty())
                 .last()
         });
+        self.job.0.cancel_requested.store(false, Ordering::SeqCst);
         *self.job.0.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
         let running = |fraction: f64| JobStatus::Running {
             kind: "render".into(),
@@ -213,8 +248,12 @@ impl Host for FileHost {
                 .take()
                 .map(|mut child| child.wait());
             let why = said.join().ok().flatten();
+            // Decided by how it ended, not by whether a stop was asked for: one that
+            // arrives as the render finishes kills nothing and the render is whole.
+            let asked = job.0.cancel_requested.load(Ordering::SeqCst);
             let (mut ok, cancelled, mut message) = match finished {
                 Some(Ok(status)) if status.success() => (true, false, None),
+                Some(Ok(_)) if asked => (false, true, Some("cancelled".to_string())),
                 Some(Ok(_)) => (
                     false,
                     false,
@@ -276,17 +315,13 @@ impl Host for FileHost {
     }
 
     fn cancel_job(&self) -> bool {
-        let taken = self
-            .job
-            .0
-            .child
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        match taken {
-            Some(mut child) => {
+        // Killed where it is rather than taken, so the thread waiting on it stays the
+        // one that reaps it and says how it ended.
+        let mut child = self.job.0.child.lock().unwrap_or_else(|e| e.into_inner());
+        match child.as_mut() {
+            Some(child) => {
+                self.job.0.cancel_requested.store(true, Ordering::SeqCst);
                 let _ = child.kill();
-                let _ = child.wait();
                 true
             }
             None => false,

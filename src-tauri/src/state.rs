@@ -4,6 +4,7 @@ use crate::tools;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use studio_core::{Editor, HistoryState, MediaId, Project};
 use ts_rs::TS;
@@ -47,6 +48,10 @@ pub struct Snapshot {
 /// A running render; the child is shared so a cancel command can kill it.
 pub struct Job {
     pub child: Arc<Mutex<Option<Child>>>,
+    /// Set when somebody asked for the job to stop. Asked for is not the same as
+    /// stopped: a render that had already finished when the request arrived is a
+    /// finished render, and the thread that waits on it is the one that knows.
+    pub cancel_requested: Arc<AtomicBool>,
 }
 
 pub struct AppState {

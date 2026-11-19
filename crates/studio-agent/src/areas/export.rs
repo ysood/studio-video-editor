@@ -217,6 +217,12 @@ fn destination(
             "write the path without .. in it",
         );
     }
+    if let Err(why) = ctx.host.writable(path) {
+        return refuse(
+            format!("{written} is not somewhere this may write: {why}"),
+            "choose a path inside a folder that is allowed",
+        );
+    }
     if let Some(expected) = extension {
         let found = path
             .extension()

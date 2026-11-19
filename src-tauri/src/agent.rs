@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use studio_agent::host::ImportFailure as AgentFailure;
 use studio_agent::{Host, JobStatus, Policy, Surface, Tool, ToolError, ToolErrorCode};
 use studio_core::export::package::PackagePlan;
@@ -174,6 +174,24 @@ impl Host for Shell<'_> {
         path.exists()
     }
 
+    /// The person's own folders, mounted volumes and the temporary folder: where a
+    /// video is ever saved. Not the rest of the disk, which a path written by a model
+    /// has no business reaching.
+    fn writable(&self, path: &Path) -> Result<(), String> {
+        let mut roots = vec![PathBuf::from("/Volumes"), std::env::temp_dir()];
+        if let Ok(home) = self.app.path().home_dir() {
+            roots.push(home);
+        }
+        if studio_agent::host::inside(path, &roots) {
+            Ok(())
+        } else {
+            Err(
+                "exports go in your home folder, on a mounted volume, or in a folder that exists"
+                    .into(),
+            )
+        }
+    }
+
     fn start_render(&self, plan: RenderPlan, output: &Path) -> Result<(), ToolError> {
         jobs::start_render(self.app, self.state, plan, output.to_path_buf()).map_err(refused)
     }
@@ -205,16 +223,14 @@ impl Host for Shell<'_> {
             )
             .with_remedy("install FFmpeg, then try again")
         })?;
-        let output = Command::new(ffmpeg)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| ToolError::host(format!("ffmpeg could not be run: {e}"), 0))?;
         // The analysis filters report on stderr, and the null muxer writes nothing to
         // stdout, so the two together are everything there is to read.
-        let mut text = String::from_utf8_lossy(&output.stderr).into_owned();
-        text.push_str(&String::from_utf8_lossy(&output.stdout));
-        if !output.status.success() {
+        let (ok, text) = studio_agent::host::run_bounded(
+            Command::new(ffmpeg).args(args),
+            studio_agent::host::SHORT_JOB_LIMIT,
+        )
+        .map_err(|e| ToolError::host(format!("ffmpeg did not finish: {e}"), 0))?;
+        if !ok {
             return Err(ToolError::host("ffmpeg could not read this file", 0)
                 .with_details(serde_json::json!({ "output": tail(&text) })));
         }

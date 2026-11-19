@@ -14,6 +14,7 @@ use crate::state::{AppState, Job};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use studio_agent::JobStatus;
@@ -93,8 +94,10 @@ pub fn start_render(
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
     let shared = Arc::new(Mutex::new(Some(child)));
+    let cancel_requested = Arc::new(AtomicBool::new(false));
     *job = Some(Job {
         child: shared.clone(),
+        cancel_requested: cancel_requested.clone(),
     });
     drop(job);
     let app = app.clone();
@@ -128,8 +131,14 @@ pub fn start_render(
             .take()
             .map(|mut c| c.wait());
         let errors = stderr_reader.join().unwrap_or_default();
+        // Whether it was cancelled is decided here, by how it ended. A request to stop
+        // that arrives as the render finishes kills nothing, the process has already
+        // exited cleanly, and the result is a finished render: taking the request's
+        // word for it used to throw a completed file away.
+        let asked = cancel_requested.load(Ordering::SeqCst);
         let (result, cancelled) = match status {
             Some(Ok(s)) if s.success() => (Ok(()), false),
+            Some(Ok(_)) if asked => (Err("cancelled".to_string()), true),
             Some(Ok(_)) => (Err(last_line(&errors)), false),
             Some(Err(e)) => (Err(e.to_string()), false),
             None => (Err("cancelled".to_string()), true),
@@ -166,6 +175,7 @@ pub fn start_package(
     let total = plan.total_bytes().max(1);
     *job = Some(Job {
         child: Arc::new(Mutex::new(None)),
+        cancel_requested: Arc::new(AtomicBool::new(false)),
     });
     drop(job);
     let app = app.clone();
@@ -193,11 +203,14 @@ pub fn cancel(state: &AppState) -> bool {
     let Some(job) = job.as_ref() else {
         return false;
     };
-    let Some(mut child) = job.child.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+    // Killed where it is rather than taken: the thread waiting on it stays the one
+    // that reaps it and says how it ended.
+    let mut child = job.child.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(child) = child.as_mut() else {
         return false;
     };
+    job.cancel_requested.store(true, Ordering::SeqCst);
     let _ = child.kill();
-    let _ = child.wait();
     true
 }
 

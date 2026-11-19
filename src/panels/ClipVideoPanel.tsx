@@ -271,6 +271,7 @@ function ColorSection({ clip, ids, locked }: Selected) {
 
 function DetailSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const editAll = useEditor((s) => s.editAll);
   const blur = effectOf(clip, "blur")?.radius ?? 0;
   const sharpen = effectOf(clip, "sharpen")?.amount ?? 0;
   const denoise = effectOf(clip, "denoise")?.strength ?? 0;
@@ -282,7 +283,8 @@ function DetailSection({ clip, ids, locked }: Selected) {
         <SectionReset
           label="Reset detail"
           show={!locked && (blur !== 0 || sharpen !== 0 || denoise !== 0)}
-          onClick={() => kinds.forEach((kind) => void edit(removeEffect(ids, kind)))}
+          // One step to undo: putting a section back is one thing to have done.
+          onClick={() => void editAll(kinds.map((kind) => removeEffect(ids, kind)))}
         />
       }
     >

@@ -71,6 +71,8 @@ export const ipc = {
   openProject: (path: string) => invoke<Snapshot>("project_open", { path }),
   saveProject: (path: string | null) => invoke<Snapshot>("project_save", { path }),
   edit: (command: EditCommand) => invoke<EditResponse>("edit", { command }),
+  /** Several commands as one step to undo: all of them are made, or none is. */
+  editAll: (commands: EditCommand[]) => invoke<Snapshot>("edit_all", { commands }),
   undo: () => invoke<Snapshot>("undo"),
   redo: () => invoke<Snapshot>("redo"),
   importMedia: (paths: string[]) => invoke<ImportResponse>("media_import", { paths }),

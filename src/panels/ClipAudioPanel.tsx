@@ -52,6 +52,7 @@ export function ClipAudioBody() {
 
 function LevelSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const editAll = useEditor((s) => s.editAll);
   const pan = effectOf(clip, "pan");
   return (
     <Section
@@ -60,10 +61,8 @@ function LevelSection({ clip, ids, locked }: Selected) {
         <SectionReset
           label="Reset level and balance"
           show={!locked && (clip.gain !== 0 || pan !== undefined)}
-          onClick={() => {
-            void edit(setGain(ids, 0));
-            if (pan) void edit(removeEffect(ids, "pan"));
-          }}
+          // One step to undo: putting a section back is one thing to have done.
+          onClick={() => void editAll([setGain(ids, 0), removeEffect(ids, "pan")])}
         />
       }
     >

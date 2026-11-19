@@ -17,7 +17,10 @@
 
 use crate::error::{ToolError, ToolErrorCode};
 use serde::Serialize;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use studio_core::export::package::PackagePlan;
 use studio_core::export::render::RenderPlan;
 use studio_core::model::{MediaAsset, Project};
@@ -76,6 +79,16 @@ pub trait Host {
         Vec::new()
     }
 
+    /// Whether a caller may have a file written here, and why not when it may not.
+    ///
+    /// A host decides where its callers can write. A path from a model is plausible
+    /// rather than considered, and "anywhere this process can reach" is a wider grant
+    /// than rendering a cut needs. A host that says nothing allows nothing to be
+    /// refused on these grounds.
+    fn writable(&self, _path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Whether something is already at this path. A host that cannot look says yes,
     /// which is the answer that stops a file being overwritten.
     fn exists(&self, _path: &Path) -> bool {
@@ -119,6 +132,86 @@ pub trait Host {
             "running FFmpeg, which analysis and stills need,",
         ))
     }
+}
+
+/// How long a short FFmpeg job may run before it is stopped: an analysis pass over one
+/// clip, or one still. Generous, because listening to an hour of audio does take a
+/// while, and finite, because a job that never ends holds up everything behind it.
+pub const SHORT_JOB_LIMIT: Duration = Duration::from_secs(600);
+
+/// Run a command to completion and hand back what it printed, or stop it at `limit`.
+///
+/// Both pipes are drained on their own threads while the process is waited on, so a
+/// process that fills one cannot block on it, and a process that never finishes is
+/// killed rather than waited on for ever. Standard error comes first in what is
+/// returned, because that is where FFmpeg reports.
+pub fn run_bounded(command: &mut Command, limit: Duration) -> std::io::Result<(bool, String)> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut text);
+            }
+            String::from_utf8_lossy(&text).into_owned()
+        })
+    };
+    let errors = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let output = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+
+    let started = Instant::now();
+    let finished = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut text = errors.join().unwrap_or_default();
+    text.push_str(&output.join().unwrap_or_default());
+    match finished {
+        Some(status) => Ok((status.success(), text)),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!(
+                "stopped after {} seconds without finishing",
+                limit.as_secs()
+            ),
+        )),
+    }
+}
+
+/// Whether `path` is inside one of `roots`, judged by where it really is.
+///
+/// The folder the file would be written in is resolved first, so a link that points
+/// out of an allowed folder does not count as being in it. A folder that does not
+/// exist cannot be resolved and is not allowed: there is nowhere to write to.
+pub fn inside(path: &Path, roots: &[PathBuf]) -> bool {
+    let Some(parent) = path.parent().and_then(|p| p.canonicalize().ok()) else {
+        return false;
+    };
+    roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| parent.starts_with(root))
 }
 
 /// A host that can do none of it, for a caller that only reads and edits.

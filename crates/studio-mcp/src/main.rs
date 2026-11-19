@@ -5,7 +5,8 @@
 //! which is the case `studio-agent` was written so as to cost nothing.
 //!
 //! ```text
-//! studio-mcp --project /path/to/cut.studio [--new "Name"] [--enable NAME]... [--disable NAME]...
+//! studio-mcp --project /path/to/cut.studio [--new "Name"] [--export-dir DIR]...
+//!            [--enable NAME]... [--disable NAME]...
 //! ```
 //!
 //! Everything about the protocol is in `studio_agent::mcp`. This file is the three
@@ -31,15 +32,19 @@ struct Options {
     project: PathBuf,
     /// Make the project if the file is not there, with this name.
     new: Option<String>,
+    /// Folders exports may be written in, beside the project's own.
+    export_dirs: Vec<PathBuf>,
     policy: Policy,
 }
 
 const USAGE: &str = "usage: studio-mcp --project <file.studio> [--new <name>] \
+                     [--export-dir <folder>]... \
                      [--enable <tool-or-area>]... [--disable <tool-or-area>]...";
 
 fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut project = None;
     let mut new = None;
+    let mut export_dirs = Vec::new();
     // A caller in another process: never offered undo, whatever is enabled.
     let mut policy = Policy::new(Surface::External);
     let mut args = args;
@@ -48,6 +53,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
         match flag.as_str() {
             "--project" => project = Some(PathBuf::from(value()?)),
             "--new" => new = Some(value()?),
+            "--export-dir" => export_dirs.push(PathBuf::from(value()?)),
             "--enable" => policy.set(&value()?, true),
             "--disable" => policy.set(&value()?, false),
             other => return Err(format!("unknown option {other}")),
@@ -60,6 +66,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     Ok(Options {
         project,
         new,
+        export_dirs,
         policy,
     })
 }
@@ -80,8 +87,12 @@ fn open(options: &Options) -> Result<Editor, String> {
 }
 
 /// Answer messages until standard input closes.
-fn serve(mut editor: Editor, path: &Path, policy: &Policy) -> std::io::Result<()> {
-    let host = FileHost::default();
+fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
+    let (path, policy) = (options.project.as_path(), &options.policy);
+    // Beside the project is always allowed: it is where the person put their work.
+    let mut roots = options.export_dirs.clone();
+    roots.extend(path.parent().map(Path::to_path_buf));
+    let host = FileHost::new(roots);
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     let mut input = stdin.lock();
@@ -137,7 +148,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match serve(editor, &options.project, &options.policy) {
+    match serve(editor, &options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("studio-mcp: {error}");

@@ -36,6 +36,7 @@ pub fn run() {
             commands::recents_list,
             commands::recents_forget,
             commands::edit,
+            commands::edit_all,
             commands::undo,
             commands::redo,
             commands::media_import,

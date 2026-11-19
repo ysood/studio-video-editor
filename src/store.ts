@@ -101,6 +101,8 @@ interface EditorState {
   setSnapshot: (snapshot: Snapshot) => void;
   closeProject: () => Promise<void>;
   edit: (command: EditCommand) => Promise<EditReport | null>;
+  /** Several commands as one step to undo. None is made if any is refused. */
+  editAll: (commands: EditCommand[]) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   select: (ids: ClipId[], mode?: "replace" | "toggle") => void;
@@ -205,6 +207,15 @@ export const useEditor = create<EditorState>((set, get) => ({
     } catch (error) {
       get().fail(error);
       return null;
+    }
+  },
+
+  editAll: async (commands) => {
+    if (commands.length === 0) return;
+    try {
+      get().setSnapshot(await ipc.editAll(commands));
+    } catch (error) {
+      get().fail(error);
     }
   },
 

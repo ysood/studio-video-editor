@@ -145,3 +145,52 @@ fn a_project_that_is_not_there_is_not_invented_without_being_asked() {
     assert!(!status.success());
     assert!(!dir.path().join("missing.studio").exists());
 }
+
+#[test]
+fn an_export_outside_the_allowed_folders_is_refused_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut server = Server::start(&dir.path().join("cut.studio"), &["--enable", "export"]);
+    let target = elsewhere.path().join("cut.otio");
+    let refused = server.call(
+        "export.interchange",
+        json!({ "sequence": "Sequence 1", "format": "otio", "path": target }),
+    );
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(refused["structuredContent"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("not somewhere this may write"));
+    assert!(!target.exists());
+
+    // Beside the project is always allowed.
+    let beside = dir.path().join("cut.otio");
+    let written = server.call(
+        "export.interchange",
+        json!({ "sequence": "Sequence 1", "format": "otio", "path": beside }),
+    );
+    assert_eq!(written["isError"], false, "{written}");
+    assert!(beside.exists());
+}
+
+#[test]
+fn a_folder_named_when_the_server_starts_may_be_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut server = Server::start(
+        &dir.path().join("cut.studio"),
+        &[
+            "--enable",
+            "export",
+            "--export-dir",
+            elsewhere.path().to_str().unwrap(),
+        ],
+    );
+    let target = elsewhere.path().join("cut.otio");
+    let written = server.call(
+        "export.interchange",
+        json!({ "sequence": "Sequence 1", "format": "otio", "path": target }),
+    );
+    assert_eq!(written["isError"], false, "{written}");
+    assert!(target.exists());
+}
