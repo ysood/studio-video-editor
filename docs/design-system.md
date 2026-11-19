@@ -237,6 +237,30 @@ handle ten across, and the number, not the slider, carrying the reading.
 - **A section that is either on or off leads with a `Switch`** (`Section lead`), as an
   effect does. A `Checkbox` says a thing is true; a `Switch` says a thing is running.
 
+### Measured against DaVinci Resolve
+
+Resolve 21's Edit page and Studio's Edit workspace, each captured at the same window
+width and measured in points. Resolve is the reference for where things go and how
+large they are relative to each other; none of Studio's colours, type or token values
+were changed to match it. "Kept" means the difference is Studio's own design and was
+left alone on purpose.
+
+| What | Resolve | Studio | Decision |
+|---|---|---|---|
+| Parameter row pitch | 19 | 24.5 (`size.control`) | Kept: Studio's one control height |
+| Field height in a row | 15, so 4 of air | was 24.5, none | **Changed**: 21 (`size.controlSmall`) in the same row (`rows-compact`) |
+| Slider share of the panel | 32% (104 of 321) | 36% (125 of 350) | Kept: within a few points |
+| Slider rail and handle | 1.5 and 7 | 1.75 and 8.75 | Kept: already brought down from a 4 and 14 that read as a volume control |
+| Number field share | 13% (41) | 15% (52) | Kept: holds 1600.0 without clipping |
+| Label | right aligned against the control | left aligned in a fixed column | Kept: every `Field` in the product is left aligned, and one panel differing would be the inconsistency |
+| Reset | every row, far right, dim until needed | every row, far right, hidden until needed | Kept: the column is held either way, so nothing reflows |
+| Keyframe control | a diamond at the end of the row and of the section heading | none | **Added**: a diamond at the end of the Transform heading, beside the reset, empty or solid as Resolve's is |
+| Effect on/off | a switch leading the section heading | the same (`Section lead`) | Already matched |
+| Transport | five buttons centred under the picture, 24 apart | five, centred, 30 apart, play filled | Kept: the filled play is the one primary control on the page |
+| Timeline zoom | minus, a 55 rail, plus, right of the tools | minus, a 76 rail, plus, far right | Kept |
+| Workspace switch | a bar along the bottom, 24 tall, the current page underlined | a bar along the bottom, 38 tall, a segmented control | Kept: it is `size.statusbar`, the height of Studio's other bars, and carries the project path as well |
+| Tools dialog | an area's switch and its tools in one column read as one list | the same fault | **Changed**: tools sit a step in under their area |
+
 ### Workspaces
 
 The bar along the bottom of the window is `size.statusbar`, the same height as every
