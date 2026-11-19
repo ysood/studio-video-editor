@@ -2,6 +2,7 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import * as SliderPrimitive from "@radix-ui/react-slider";
+import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { controlBase, IconButton } from "./Button";
@@ -168,22 +169,36 @@ export function SearchInput({ value, onChange, ariaLabel, placeholder, className
   );
 }
 
-/** Integer input built on TextInput; non-numbers are ignored. */
-export function NumberInput({ value, onCommit, disabled, ariaLabel }: {
+/**
+ * Number input built on TextInput; text that is not a number is ignored.
+ *
+ * Whole numbers unless `precision` says how many decimal places the value has. What is
+ * typed is rounded to that and brought inside `min` and `max` before it is committed,
+ * so a field can never hand back a value its slider could not have.
+ */
+export function NumberInput({ value, onCommit, disabled, ariaLabel, precision = 0, min, max, className }: {
   value: number;
   onCommit: (value: number) => void;
   disabled?: boolean;
   ariaLabel?: string;
+  precision?: number;
+  min?: number;
+  max?: number;
+  className?: string;
 }) {
+  const scale = 10 ** precision;
   return (
     <TextInput
       numeric
-      value={String(value)}
+      className={className}
+      value={value.toFixed(precision)}
       disabled={disabled}
       ariaLabel={ariaLabel}
       onCommit={(text) => {
-        const n = Math.round(Number(text));
-        if (Number.isFinite(n)) onCommit(n);
+        const typed = Number(text);
+        if (!Number.isFinite(typed)) return;
+        const rounded = Math.round(typed * scale) / scale;
+        onCommit(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, rounded)));
       }}
     />
   );
@@ -336,25 +351,66 @@ export function RadioGroup({ value, options, onChange, name, ariaLabel }: {
   );
 }
 
-export function Slider({ value, min, max, step, onChange, ariaLabel, className }: {
+/**
+ * A slider.
+ *
+ * `onChange` hears every position while it is dragged, for something that should
+ * follow the hand, such as a zoom. `onCommit` hears once, when it is let go, for
+ * something that should be one step to undo, which is anything in the document: a drag
+ * across a hundred positions is one change, not a hundred. With only `onCommit` the
+ * handle still moves under the pointer, from a draft kept here.
+ *
+ * Double clicking puts it back to `resetTo`, the way every editor's sliders do.
+ */
+export function Slider({ value, min, max, step, onChange, onCommit, resetTo, disabled, ariaLabel, className }: {
   value: number;
   min: number;
   max: number;
   step: number;
-  onChange: (value: number) => void;
+  onChange?: (value: number) => void;
+  onCommit?: (value: number) => void;
+  resetTo?: number;
+  disabled?: boolean;
   ariaLabel: string;
   className?: string;
 }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  // A value that arrives from outside while nothing is being dragged replaces the
+  // draft: an undo, or another control setting the same thing.
+  useEffect(() => setDraft(null), [value]);
+  const shown = Math.min(max, Math.max(min, draft ?? value));
   return (
     <SliderPrimitive.Root
-      className={cn("relative flex h-control w-full touch-none items-center select-none", className)}
+      // The row is the target, not the rail: two pixels cannot be aimed at, a control's
+      // height can.
+      className={cn(
+        "relative flex h-control w-full touch-none items-center select-none",
+        "data-[disabled]:opacity-disabled",
+        className,
+      )}
       min={min}
       max={max}
       step={step}
-      value={[value]}
-      onValueChange={(values) => values[0] !== undefined && onChange(values[0])}
+      value={[shown]}
+      disabled={disabled}
+      onValueChange={(values) => {
+        const next = values[0];
+        if (next === undefined) return;
+        setDraft(next);
+        onChange?.(next);
+      }}
+      onValueCommit={(values) => {
+        const next = values[0];
+        if (next !== undefined && next !== value) onCommit?.(next);
+        else setDraft(null);
+      }}
+      onDoubleClick={() => {
+        if (resetTo === undefined || disabled || resetTo === value) return;
+        onChange?.(resetTo);
+        onCommit?.(resetTo);
+      }}
     >
-      <SliderPrimitive.Track className="relative h-slider-track w-full grow overflow-hidden rounded-round bg-raised">
+      <SliderPrimitive.Track className="relative h-slider-track w-full grow overflow-hidden rounded-round bg-edge-strong">
         {/* The travelled part is the accent, because a slider is a value being set and
             the accent is the colour of committing one. */}
         <SliderPrimitive.Range className="absolute h-full bg-accent" />
@@ -369,5 +425,109 @@ export function Slider({ value, min, max, step, onChange, ariaLabel, className }
         aria-label={ariaLabel}
       />
     </SliderPrimitive.Root>
+  );
+}
+
+/**
+ * On or off, for a thing that is either there or not: an effect, a whole section. A
+ * checkbox says "this is true"; a switch says "this is running", which is the
+ * difference between Uniform Scale and Stabilise.
+ */
+export function Switch({ checked, onChange, disabled, ariaLabel }: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+}) {
+  return (
+    <SwitchPrimitive.Root
+      className={cn(
+        controlBase,
+        "h-switch-height w-switch-width justify-start rounded-round border border-edge-strong bg-field p-hairline",
+        "data-[state=checked]:border-accent data-[state=checked]:bg-accent",
+      )}
+      checked={checked}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onCheckedChange={onChange}
+    >
+      <SwitchPrimitive.Thumb
+        className={cn(
+          "block aspect-square h-full rounded-round bg-fg-muted",
+          "transition-transform duration-quick ease-standard",
+          // The knob travels the rail less its own width and the two hairlines.
+          "data-[state=checked]:translate-x-[calc(var(--size-switch-width)-var(--size-switch-height))]", // design-allow: derived from two tokens
+          "data-[state=checked]:bg-fg-on-accent",
+        )}
+      />
+    </SwitchPrimitive.Root>
+  );
+}
+
+/**
+ * One parameter: its label, a slider to set it, the number it is at, and a button that
+ * puts it back.
+ *
+ * The four always sit on the same four columns (`grid-param`), so a panel of these has
+ * one left edge for its sliders, one right edge, and a column of numbers, which is what
+ * makes a dozen controls read as a table of values rather than a dozen controls. The
+ * reset keeps its column even when there is nothing to reset, for the same reason.
+ *
+ * `value` and everything else here is in the unit the person reads, a percentage or
+ * decibels or pixels. The document's thousandths are the caller's to convert.
+ */
+export function Param({ label, value, min, max, step, precision = 0, resetTo, onCommit, disabled, sliderMin, sliderMax }: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  precision?: number;
+  /** The value the reset button puts back, and a double click on the slider. */
+  resetTo: number;
+  onCommit: (value: number) => void;
+  disabled?: boolean;
+  /**
+   * A narrower range for the slider than for the number, when the useful part of a
+   * range is a small part of the allowed one. A speed may be typed up to 1600%, but a
+   * slider that long has every ordinary value crowded into its first tenth.
+   */
+  sliderMin?: number;
+  sliderMax?: number;
+}) {
+  const changed = value !== resetTo;
+  return (
+    <div className="grid-param grid min-h-control items-center gap-4 text-label">
+      <span className="truncate text-fg-muted">{label}</span>
+      <Slider
+        value={value}
+        min={sliderMin ?? min}
+        max={sliderMax ?? max}
+        step={step}
+        resetTo={resetTo}
+        disabled={disabled}
+        ariaLabel={label}
+        onCommit={onCommit}
+      />
+      <NumberInput
+        className="px-2 text-end"
+        value={value}
+        min={min}
+        max={max}
+        precision={precision}
+        disabled={disabled}
+        ariaLabel={`${label} value`}
+        onCommit={onCommit}
+      />
+      <IconButton
+        size="small"
+        icon="reset"
+        label={`Reset ${label.toLowerCase()}`}
+        // Hidden rather than removed, so the row does not reflow as a value leaves and
+        // returns to its default.
+        className={changed && !disabled ? undefined : "invisible"}
+        onClick={() => onCommit(resetTo)}
+      />
+    </div>
   );
 }

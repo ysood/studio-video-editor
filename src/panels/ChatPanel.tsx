@@ -10,6 +10,7 @@ import { events } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { Button, EmptyState, Icon, IconButton, Panel, PanelBody, PanelToolbar } from "../ui";
 import { ChatSettingsDialog } from "./ChatSettingsDialog";
+import { ToolSettingsDialog } from "./ToolSettingsDialog";
 import { useChat, type Entry } from "./chat-store";
 import "./chat.css";
 
@@ -38,7 +39,14 @@ export function ChatPanel() {
 export function ChatDialogs() {
   const open = useChat((s) => s.settingsOpen);
   const setOpen = useChat((s) => s.setSettingsOpen);
-  return <ChatSettingsDialog open={open} onClose={() => setOpen(false)} />;
+  const toolsOpen = useChat((s) => s.toolsOpen);
+  const setToolsOpen = useChat((s) => s.setToolsOpen);
+  return (
+    <>
+      <ChatSettingsDialog open={open} onClose={() => setOpen(false)} />
+      <ToolSettingsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
+    </>
+  );
 }
 
 function SignedOut() {
@@ -260,6 +268,10 @@ export function chatMenu() {
     {
       label: "Model and thinking…",
       onSelect: () => useChat.getState().setSettingsOpen(true),
+    },
+    {
+      label: "Tools…",
+      onSelect: () => useChat.getState().setToolsOpen(true),
     },
     {
       label: "Sign out of ChatGPT",

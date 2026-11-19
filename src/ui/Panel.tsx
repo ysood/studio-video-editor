@@ -124,11 +124,15 @@ export function EmptyState({ children, action }: { children?: ReactNode; action?
 }
 
 /** A titled group inside a panel, such as an inspector section. */
-export function Section({ title, children, surface }: {
+export function Section({ title, children, surface, lead, action }: {
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
   /** Set to "well" to inset the section as its own block. */
   surface?: SurfaceName;
+  /** Before the title: the switch that turns the whole section on or off. */
+  lead?: ReactNode;
+  /** At the far end of the heading: the one thing done to the section as a whole. */
+  action?: ReactNode;
 }) {
   return (
     <section
@@ -139,7 +143,14 @@ export function Section({ title, children, surface }: {
       )}
       data-surface={surface}
     >
-      <h2 className="mb-5 text-heading text-fg-heading">{title}</h2>
+      {/* The heading is as tall as a small control whether or not it carries one, so a
+          section with a reset button and one without start their first row at the same
+          distance from their title. */}
+      <div className={cn("flex min-h-control-small items-center gap-4", children ? "mb-4" : undefined)}>
+        {lead}
+        <h2 className="min-w-0 flex-1 truncate text-heading text-fg-heading">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );

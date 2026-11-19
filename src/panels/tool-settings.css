@@ -1,0 +1,50 @@
+/* A long list in a dialog: it scrolls inside the dialog rather than growing it past the
+   window, and the areas are told apart by the same hairline the panels use. */
+.tool-settings {
+  max-height: 56vh; /* design-allow: a share of the window, not a size */
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  /* A rule under the list, so that where it is cut off by its own height reads as a
+     list that scrolls rather than as one that ends. */
+  border-bottom: var(--border-width) solid var(--color-border-subtle);
+}
+
+.tool-area {
+  padding: var(--space-4) 0;
+  border-bottom: var(--border-width) solid var(--color-border-subtle);
+}
+
+.tool-area:last-child {
+  border-bottom: 0;
+}
+
+/* The switch, the name, and whatever is left for the end: one template for an area's
+   heading and for every tool under it, so the switches are a column. */
+.tool-area-head,
+.tool-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-control);
+}
+
+.tool-area-head h3 {
+  font: var(--type-heading);
+  color: var(--color-text-heading);
+}
+
+.tool-area-head span,
+.tool-flags {
+  font: var(--type-caption);
+  color: var(--color-text-tertiary);
+}
+
+.tool-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--type-label);
+  color: var(--color-text-secondary);
+}

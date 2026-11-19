@@ -54,6 +54,7 @@ export const SPACING_TOKENS = [
   "control", "control-small", "control-large", "icon",
   "toolbar", "topbar", "statusbar", "tabbar", "panel-footer",
   "play-button", "swatch", "dot", "slider-track", "slider-thumb",
+  "switch-width", "switch-height",
   "field-label", "field-number", "menu-min-width", "dialog-width",
   "progress-width", "progress-height",
 ] as const;

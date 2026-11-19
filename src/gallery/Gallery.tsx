@@ -27,7 +27,9 @@ import {
   RadioGroup,
   Section,
   Select,
+  Param,
   Slider,
+  Switch,
   TextInput,
   Timecode,
   Value,
@@ -65,6 +67,9 @@ export function Gallery() {
   const theme = useTheme();
   const [checked, setChecked] = useState(true);
   const [slider, setSlider] = useState(0.4);
+  const [switched, setSwitched] = useState(true);
+  const [opacity, setOpacity] = useState(100);
+  const [gain, setGain] = useState(-6);
   const [segment, setSegment] = useState("grid");
   const [radio, setRadio] = useState("h264");
   const [tab, setTab] = useState("inspector");
@@ -193,6 +198,10 @@ export function Gallery() {
           <Field label="Source in">
             <Value numeric>00:00:01:00</Value>
           </Field>
+          <Field label="Stabilise">
+            <Switch checked={switched} onChange={setSwitched} ariaLabel="Stabilise" />
+          </Field>
+
           <RadioGroup
             name="gallery-radio"
             ariaLabel="Delivery"
@@ -203,6 +212,19 @@ export function Gallery() {
               { value: "prores", label: "Video file, ProRes 422 HQ", detail: "MOV intermediate for finishing." },
             ]}
           />
+        </Section>
+
+        {/* A parameter row, three of them, so the columns they share can be seen: the
+            sliders start and end on the same two lines and the numbers form a column.
+            The middle one is off its default and so shows its reset. */}
+        <Section
+          title="Parameters"
+          lead={<Switch checked={switched} onChange={setSwitched} ariaLabel="Section on" />}
+          action={<IconButton size="small" icon="reset" label="Reset section" />}
+        >
+          <Param label="Opacity %" value={opacity} min={0} max={100} step={1} resetTo={100} onCommit={setOpacity} />
+          <Param label="Gain dB" value={gain} min={-60} max={24} sliderMin={-24} sliderMax={12} step={0.5} precision={1} resetTo={0} onCommit={setGain} />
+          <Param label="Speed %" value={100} min={10} max={1600} sliderMin={25} sliderMax={400} step={1} resetTo={100} onCommit={() => {}} disabled />
         </Section>
 
         <Section title="Menus and overlays">

@@ -9,7 +9,7 @@ import type { Project } from "../bindings/Project";
 import type { TrackId } from "../bindings/TrackId";
 import { timecode } from "../format";
 import { canvasFont, type ColorRoles, type Theme } from "../theme";
-import { IDENTITY, units } from "../transform";
+import { IDENTITY, MILLI, units } from "../transform";
 import { clipEnd, frameToX, pendingRows, tickStep, type Row, type View } from "./geometry";
 import { columnLevel, type Waveform } from "./peaks";
 import type { Sequence } from "../bindings/Sequence";
@@ -176,6 +176,7 @@ function drawClip(
   ctx.fill();
 
   if (isAudioTrack && !opts.ghost) drawWaveform(ctx, scene, clip, x0, w, y, h);
+  if (!opts.ghost) drawFades(ctx, scene, clip, band, x0, w, y, h, baseAlpha);
 
   // A darker band along the top carries the name. Darker and not lighter: white type at
   // this size needs a ground it can hold against, and a vivid fill does not give it one.
@@ -199,7 +200,10 @@ function drawClip(
     ctx.fillStyle = c.text.onMedia;
     ctx.font = canvasFont(theme, "canvas");
     ctx.textBaseline = "middle";
-    ctx.fillText(clip.name, x0 + inset, y + m.clipBand / 2);
+    // A retimed clip says so beside its name, as a percentage, because nothing else
+    // about how it is drawn tells a clip at half speed from one twice as long.
+    const speed = clip.speed === MILLI ? "" : `  ${Math.round(units(clip.speed) * 100)}%`;
+    ctx.fillText(clip.name + speed, x0 + inset, y + m.clipBand / 2);
     ctx.restore();
   }
 
@@ -211,6 +215,55 @@ function drawClip(
     if (opts.ghost) ctx.setLineDash(m.ghostDash);
     roundRect(ctx, x0 + stroke / 2, y + stroke / 2, w - stroke, h - stroke, theme.radius.clip);
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * A clip's fades, as the corner each takes out of it: a wedge from full height at the
+ * clip's edge down to nothing where the fade ends, which is the shape of the level over
+ * that stretch turned upside down. Drawn in the band's tone, under the name band, so a
+ * faded clip reads as the same clip with its corners eased rather than as something
+ * laid on top of it.
+ */
+function drawFades(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  clip: Clip,
+  tone: string,
+  x0: number,
+  w: number,
+  y: number,
+  h: number,
+  baseAlpha: number,
+) {
+  if (clip.fadeIn === 0 && clip.fadeOut === 0) return;
+  const m = scene.theme.timeline;
+  const top = y + m.clipBand;
+  const bottom = y + h;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, top, w, bottom - top);
+  ctx.clip();
+  ctx.globalAlpha = baseAlpha * m.alpha.fade;
+  ctx.fillStyle = tone;
+  if (clip.fadeIn > 0) {
+    const reach = Math.min(w, clip.fadeIn * scene.view.zoom);
+    ctx.beginPath();
+    ctx.moveTo(x0, top);
+    ctx.lineTo(x0 + reach, top);
+    ctx.lineTo(x0, bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (clip.fadeOut > 0) {
+    const reach = Math.min(w, clip.fadeOut * scene.view.zoom);
+    ctx.beginPath();
+    ctx.moveTo(x0 + w, top);
+    ctx.lineTo(x0 + w - reach, top);
+    ctx.lineTo(x0 + w, bottom);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }

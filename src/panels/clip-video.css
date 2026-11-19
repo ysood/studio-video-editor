@@ -1,0 +1,41 @@
+/* Two numbers that make up one value (x and y) sit closer together than fields do to
+   their neighbours, so the pair reads as one thing rather than two. */
+.clip-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  /* Ends where a parameter row's number ends, leaving the reset column clear, so the
+     right edge of every field in the panel is one line. */
+  margin-right: calc(var(--size-control-small) + var(--space-4));
+}
+
+/* A path and the button that changes it: the path takes what room there is and gives
+   way from its start, where the folders are, so the file's own name stays readable. */
+.clip-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+/* The system colour well, cut down to a swatch the size of the product's others. */
+.clip-swatch {
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: default;
+}
+.clip-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.clip-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: inherit;
+}
+.clip-swatch:disabled {
+  opacity: var(--opacity-disabled);
+}

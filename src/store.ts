@@ -1,6 +1,7 @@
 // UI state. The project itself is only ever replaced by a Snapshot from Rust; this store
 // adds view state (selection, playhead, zoom) and wraps IPC calls with error reporting.
 
+import { currentWorkspace, showWorkspace, type WorkspaceName } from "./workspace/layout";
 import { create } from "zustand";
 import type { ClipId } from "./bindings/ClipId";
 import type { EditCommand } from "./bindings/EditCommand";
@@ -93,6 +94,8 @@ interface EditorState {
   activeSequenceId: string | null;
   /// The playhead, zoom and scroll of every sequence visited this session.
   views: Record<string, SequenceView>;
+  /// Which arrangement of panels is on screen. UI state, like the sequence shown.
+  workspace: WorkspaceName;
 
   init: () => Promise<void>;
   setSnapshot: (snapshot: Snapshot) => void;
@@ -112,6 +115,11 @@ interface EditorState {
   setNewProjectOpen: (open: boolean) => void;
   setPendingInsert: (pending: PendingInsert | null) => void;
   setActiveSequence: (id: string) => void;
+  /**
+   * Show a workspace. `arrange: false` only records which one is showing, for the
+   * moment the dock has just filled itself and is telling the store what it chose.
+   */
+  setWorkspace: (workspace: WorkspaceName, options?: { arrange: boolean }) => void;
 }
 
 /**
@@ -148,6 +156,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   status: null,
   job: null,
   nativeMenu: false,
+  workspace: currentWorkspace(),
   exportOpen: false,
   newProjectOpen: false,
   pendingInsert: null,
@@ -233,6 +242,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   notify: (kind, text) => set({ status: { kind, text } }),
   fail: (error) => set({ status: { kind: "error", text: errorMessage(error) } }),
   setJob: (job) => set({ job }),
+  setWorkspace: (workspace, options) => {
+    if (options?.arrange !== false) showWorkspace(workspace);
+    set({ workspace });
+  },
   setExportOpen: (exportOpen) => set({ exportOpen }),
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setPendingInsert: (pendingInsert) => set({ pendingInsert }),

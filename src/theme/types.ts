@@ -233,6 +233,8 @@ export interface Theme {
     wordmarkCap: number; // the wordmark stops growing here, however wide the window
     sliderTrack: number; // slider rail thickness
     sliderThumb: number; // slider handle diameter
+    switchWidth: number; // an on/off switch's rail
+    switchHeight: number;
   };
 
   /** Disabled controls fade instead of recoloring, so they stay legible on any surface. */
@@ -285,6 +287,8 @@ export interface Theme {
       disabled: number;
       lifted: number;
       band: number;
+      /** The corner a fade takes out of a clip. */
+      fade: number;
     };
   };
 }

@@ -27,6 +27,7 @@ import type { RenderSettings } from "../bindings/RenderSettings";
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import type { Snapshot } from "../bindings/Snapshot";
 import type { Tool } from "../bindings/Tool";
+import type { ToolSetting } from "../bindings/ToolSetting";
 import type { ToolsStatus } from "../bindings/ToolsStatus";
 import type { ViewerOverlay } from "../bindings/ViewerOverlay";
 import type { ViewerPointer } from "../bindings/ViewerPointer";
@@ -108,6 +109,14 @@ export const ipc = {
 
   /** What can be done from inside the app, as the catalogue describes it. */
   agentListTools: () => invoke<Tool[]>("agent_list_tools"),
+  /** Every tool there is, and whether each is switched on for the assistant. */
+  agentToolSettings: () => invoke<ToolSetting[]>("agent_tool_settings"),
+  /**
+   * Switch one tool, or a whole area by its name, on or off, and remember it. Answers
+   * with the whole list again, because an area moves every tool in it.
+   */
+  agentSetToolEnabled: (name: string, enabled: boolean) =>
+    invoke<ToolSetting[]>("agent_set_tool_enabled", { name, enabled }),
   /**
    * Do one of them. `expectedRevision` says which state the caller was looking at, so
    * an edit aimed at a document that has since moved is refused rather than applied to

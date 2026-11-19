@@ -2,6 +2,8 @@
 // linking) live in Rust; these only pick sensible targets.
 
 import type { EditCommand } from "./bindings/EditCommand";
+import type { Effect } from "./bindings/Effect";
+import type { EffectKind } from "./bindings/EffectKind";
 import type { MediaAsset } from "./bindings/MediaAsset";
 import type { MediaId } from "./bindings/MediaId";
 import type { SequenceFormat } from "./bindings/SequenceFormat";
@@ -136,4 +138,28 @@ export function setTransform(clipIds: string[], patch: TransformPatch): EditComm
     opacity: null,
     ...patch,
   };
+}
+
+// Speed, fades, level and effects. Each is one command that takes a list of clips, so a
+// panel changes every selected clip at once and that is one step to undo.
+
+export function setSpeed(clipIds: string[], speed: number): EditCommand {
+  return { type: "SetClipsSpeed", clipIds, speed };
+}
+
+/** Either fade, with the other left as it was. */
+export function setFade(clipIds: string[], patch: { fadeIn?: number; fadeOut?: number }): EditCommand {
+  return { type: "SetClipsFade", clipIds, fadeIn: patch.fadeIn ?? null, fadeOut: patch.fadeOut ?? null };
+}
+
+export function setGain(clipIds: string[], gain: number): EditCommand {
+  return { type: "SetClipsGain", clipIds, gain };
+}
+
+export function setEffect(clipIds: string[], effect: Effect): EditCommand {
+  return { type: "SetClipsEffect", clipIds, effect };
+}
+
+export function removeEffect(clipIds: string[], kind: EffectKind): EditCommand {
+  return { type: "RemoveClipsEffect", clipIds, kind };
 }

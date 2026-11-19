@@ -33,6 +33,9 @@ import { ContextMenu, Gap, IconButton, Menu, type MenuEntry, Panel, PanelBody, P
 import "./timeline.css";
 import type { Sequence } from "../bindings/Sequence";
 
+/** How far one press of a zoom button goes: a quarter again, or back. */
+const ZOOM_STEP = 1.25;
+
 /** Pointer travel before a press on a clip becomes a drag, so clicks stay clicks. */
 const DRAG_THRESHOLD_PX = 3;
 
@@ -492,6 +495,17 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
         <Spacer />
         <IconButton icon="magnet" label={snap ? "Snapping on" : "Snapping off"} shortcut="N" pressed={snap} onClick={() => setSnap(!snap)} />
         <IconButton icon="fit" label="Fit timeline" shortcut="\" onClick={zoomToFit} />
+        {/* A short slider between a minus and a plus, as in Resolve and Premiere: the
+            buttons say which way is which and take a step at a time, and the slider is
+            for getting somewhere far quickly. Double clicking it fits the timeline. */}
+        <IconButton
+          size="small"
+          icon="minus"
+          label="Zoom out"
+          shortcut="-"
+          disabled={zoom <= ZOOM_MIN}
+          onClick={() => setZoom(zoom / ZOOM_STEP)}
+        />
         <Slider
           className="timeline-zoom"
           min={Math.log(ZOOM_MIN)}
@@ -500,6 +514,14 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
           value={Math.log(zoom)}
           onChange={(v) => setZoom(Math.exp(v))}
           ariaLabel="Zoom"
+        />
+        <IconButton
+          size="small"
+          icon="plus"
+          label="Zoom in"
+          shortcut="="
+          disabled={zoom >= ZOOM_MAX}
+          onClick={() => setZoom(zoom * ZOOM_STEP)}
         />
       </PanelToolbar>
       <PanelBody className="timeline-body">

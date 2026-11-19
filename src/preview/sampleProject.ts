@@ -116,7 +116,8 @@ export function sampleSnapshot(): Snapshot {
       clip(crowdMedia, 96, 120, 24, links[1]),
       clip(stageMedia, 216, 144, 120, links[2]),
     ]),
-    track("video", "V2", [clip(titleMedia, 12, 72, 0)]),
+    // The title comes up and goes away, so the preview shows what a fade looks like.
+    track("video", "V2", [{ ...clip(titleMedia, 12, 72, 0), fadeIn: 12, fadeOut: 18 }]),
     track("audio", "A1", [
       clip(stageMedia, 0, 96, 24, links[0]),
       clip(crowdMedia, 96, 120, 24, links[1]),

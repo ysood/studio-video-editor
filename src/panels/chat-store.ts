@@ -49,6 +49,7 @@ interface ChatState {
   settings: ChatSettings | null;
   /** Whether the settings dialog is open. */
   settingsOpen: boolean;
+  toolsOpen: boolean;
   entries: Entry[];
   /** The answer so far, while it is being written. Null when nothing is in flight. */
   streaming: string | null;
@@ -59,6 +60,7 @@ interface ChatState {
   load: () => Promise<void>;
   choose: (model: string | null, effort: string | null) => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
+  setToolsOpen: (open: boolean) => void;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   send: (text: string) => Promise<void>;
@@ -74,6 +76,7 @@ export const useChat = create<ChatState>((set, get) => ({
   status: null,
   settings: null,
   settingsOpen: false,
+  toolsOpen: false,
   entries: [],
   streaming: null,
   busy: false,
@@ -111,6 +114,7 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setToolsOpen: (toolsOpen) => set({ toolsOpen }),
 
   signIn: async () => {
     set({ busy: true, trouble: null });

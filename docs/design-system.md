@@ -205,6 +205,36 @@ Three spacing rules hold inside a panel, taken from how real product UI is built
   with fixed tracks. It keeps a minimum width and scrolls sideways under it rather than
   dropping a column or crushing one.
 
+### Parameter rows
+
+A value that is set by dragging is a `Param`: label, slider, number, reset, on the four
+columns of `grid-param`. Every such row in a panel shares those columns, so the sliders
+start and end on the same two lines and the numbers form a column, which is what makes a
+dozen controls read as a table of values. This is the row Resolve's and Premiere's
+inspectors are built from, and the proportions are theirs: a rail two pixels thick, a
+handle ten across, and the number, not the slider, carrying the reading.
+
+- **The slider's range is the useful range, the number's is the allowed one**
+  (`sliderMin`, `sliderMax`). A speed may be typed up to 1600%, but a slider that long
+  has every ordinary value in its first tenth.
+- **A drag is one edit.** `Slider.onCommit` fires when the handle is let go, so a drag
+  across a hundred positions is one step to undo. `onChange` is for view state that
+  should follow the hand, such as zoom.
+- **Reset is always in the same place**: at the end of the row for one value, at the end
+  of the section heading (`Section action`) for the section. It keeps its column when
+  there is nothing to reset, so the row does not reflow. Double clicking a slider resets
+  it too.
+- **A section that is either on or off leads with a `Switch`** (`Section lead`), as an
+  effect does. A `Checkbox` says a thing is true; a `Switch` says a thing is running.
+
+### Workspaces
+
+The bar along the bottom of the window is `size.statusbar`, the same height as every
+other bar, and carries the workspace switch in its centre: Edit (every panel) and
+Assistant (the conversation down the left at a quarter of the window, the viewer and the
+timeline beside it). Each workspace keeps its own saved arrangement
+(`src/workspace/layout.ts`).
+
 Stacking is `src/theme/layers.ts`, not a theme: `--z-raised`, `--z-sticky`, `--z-overlay`,
 reached as `z-raised`, `z-sticky`, `z-overlay`. How things stack is a fact about the
 interface rather than a look, and a theme that could reorder it would only be a way to

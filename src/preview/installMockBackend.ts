@@ -125,6 +125,36 @@ export function installMockBackend() {
   const tools: ToolsStatus = { ffmpeg: "preview", ffprobe: "preview" };
   let callbackId = 0;
 
+  // A handful of tools in the shape the catalogue lists them, so the settings dialog
+  // can be looked at in a browser. The real list comes from the app.
+  const sampleTool = (name: string, title: string, enabled: boolean, destructive = false, openWorld = false) => ({
+    enabled,
+    tool: {
+      name,
+      area: name.split(".")[0],
+      title,
+      description: "",
+      inputSchema: {},
+      annotations: { readOnly: !destructive, destructive, idempotent: true, openWorld },
+      surfaces: ["inApp"],
+      inDefaultSurface: enabled,
+    },
+  });
+  let sampleTools = [
+    sampleTool("query.overview", "Project overview", true),
+    sampleTool("query.timeline", "Read the timeline", true),
+    sampleTool("query.clips", "Find clips", false),
+    sampleTool("timeline.insert_media", "Put media on the timeline", true, true),
+    sampleTool("timeline.trim_clip", "Trim a clip", true),
+    sampleTool("clip.set_effect", "Put an effect on a clip", true),
+    sampleTool("clip.set_speed", "Speed a clip up or slow it down", true),
+    sampleTool("media.find_silence", "Find the silences in a clip", true, false, true),
+    sampleTool("edit.batch", "Make several edits as one", true, true),
+    sampleTool("history.undo", "Undo", false, true),
+    sampleTool("export.render", "Render a sequence to a video file", true, true, true),
+    sampleTool("export.still", "Save one frame as an image", true, true, true),
+  ];
+
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     session_snapshot: () => (previewingHome() ? null : snapshot),
     media_peaks: (args) => samplePeaks(snapshot.project, String(args.mediaId ?? "")),
@@ -140,6 +170,17 @@ export function installMockBackend() {
     chat_reset: () => null,
     chat_send: (args) => sampleTurn(String(args.message ?? "")),
     chat_approve: (args) => sampleDecision(Boolean(args.approved)),
+    agent_tool_settings: () => sampleTools,
+    agent_set_tool_enabled: (args) => {
+      // An area's name switches every tool in it, as the real catalogue does.
+      const named = String(args.name ?? "");
+      sampleTools = sampleTools.map((setting) =>
+        setting.tool.name === named || setting.tool.area === named
+          ? { ...setting, enabled: Boolean(args.enabled) }
+          : setting,
+      );
+      return sampleTools;
+    },
     chat_models: () => sampleModels,
     chat_settings: () => sampleSettings,
     chat_set_settings: (args) => {

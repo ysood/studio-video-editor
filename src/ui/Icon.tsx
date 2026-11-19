@@ -52,6 +52,9 @@ const paths = {
       <path d="M5.5 7.5V5a2.5 2.5 0 0 1 4.9-.7" />
     </>
   ),
+  // An arrow turning back on itself: put this value back to what it was.
+  reset: <path d="M3.5 8a4.5 4.5 0 1 0 1.5-3.4M3 3v2.8h2.8" />,
+  minus: <path d="M3 8h10" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   video: (
     <>

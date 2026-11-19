@@ -202,7 +202,10 @@ export const studioTheme: Theme = {
     // control is 28, so a bar leaves 8 above and below it: enough that nothing in a bar
     // sits a hair off the rule beside it, which reads as an accident.
     topbar: 44,
-    statusbar: 26,
+    // The same height as every other bar, now that it carries a control: the
+    // workspace switch is 28 tall and sits 8 clear of both edges, as a control does
+    // in the top bar and in a panel's header.
+    statusbar: 44,
     toolbar: 44,
     tabbar: 44,
     panelFooter: 44,
@@ -215,7 +218,8 @@ export const studioTheme: Theme = {
     dialogWidth: 520,
     fieldLabel: 124,
     fieldNumber: 60,
-    zoomSlider: 120,
+    // Short: it sits between a minus and a plus, which carry the meaning of its ends.
+    zoomSlider: 88,
     timecodeMin: 96,
     viewerPadding: 16,
     viewerHandle: 9,
@@ -226,8 +230,14 @@ export const studioTheme: Theme = {
     menuMinWidth: 200,
     homeColumn: 640,
     wordmarkCap: 220,
-    sliderTrack: 4,
-    sliderThumb: 14,
+    // A rail two pixels thick and a handle ten across. At four and fourteen the
+    // slider was the heaviest thing in any panel it sat in, heavier than the number
+    // beside it that actually says the value; the handle only has to be findable and
+    // grabbable, and its hit area is the full height of the row, not its own disc.
+    sliderTrack: 2,
+    sliderThumb: 10,
+    switchWidth: 26,
+    switchHeight: 14,
   },
 
   opacity: { disabled: 0.4 },
@@ -266,6 +276,8 @@ export const studioTheme: Theme = {
     tickLabelInset: 5,
     // The band is opaque now: it is a darker shade of the clip's own hue rather than a
     // wash over it, because that is what makes the name legible on a vivid fill.
-    alpha: { disabled: 0.4, lifted: 0.25, band: 1 },
+    // The fade's corner is the band's dark tone at a little over half strength:
+    // plainly a shape on the clip, without hiding the waveform it sits over.
+    alpha: { disabled: 0.4, lifted: 0.25, band: 1, fade: 0.6 },
   },
 };

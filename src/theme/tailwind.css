@@ -140,6 +140,8 @@
   --spacing-dot: var(--size-dot);
   --spacing-slider-track: var(--size-slider-track);
   --spacing-slider-thumb: var(--size-slider-thumb);
+  --spacing-switch-width: var(--size-switch-width);
+  --spacing-switch-height: var(--size-switch-height);
   --spacing-field-label: var(--size-field-label);
   --spacing-field-number: var(--size-field-number);
   --spacing-menu-min-width: var(--size-menu-min-width);
@@ -258,6 +260,16 @@
 */
 @utility grid-field {
   grid-template-columns: var(--size-field-label) minmax(0, 1fr);
+}
+
+/*
+  A parameter row: its label, the slider that sets it, the number that says it, and the
+  button that puts it back. One template for every such row, so the sliders of a panel
+  all start and end on the same two lines and the numbers form a column.
+*/
+@utility grid-param {
+  grid-template-columns:
+    var(--size-field-label) minmax(0, 1fr) var(--size-field-number) var(--size-control-small);
 }
 
 @utility grid-lead {

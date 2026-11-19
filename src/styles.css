@@ -86,8 +86,12 @@
 }
 
 /* Status bar */
+/* Three columns, the outer two equal, so the workspace switch is in the middle of the
+   window whatever is written either side of it. The same arrangement as the top bar,
+   for the same reason. */
 .statusbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-7);
   padding: 0 var(--space-6);
@@ -97,12 +101,30 @@
   font: var(--type-caption);
 }
 
-.statusbar .error {
-  color: var(--color-status-danger);
+.statusbar-side {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-7);
+  white-space: nowrap;
 }
 
-.statusbar .push {
-  margin-left: auto;
+.statusbar-side[data-end] {
+  justify-content: flex-end;
+}
+
+.statusbar-side > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A path gives way from its start, where the folders are, so the file's name stays. */
+.statusbar-path {
+  direction: rtl;
+}
+
+.statusbar .error {
+  color: var(--color-status-danger);
 }
 
 .statusbar-link {

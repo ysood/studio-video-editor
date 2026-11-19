@@ -1,0 +1,476 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { useState } from "react";
+import type { Clip } from "../bindings/Clip";
+import type { Effect } from "../bindings/Effect";
+import type { EffectKind } from "../bindings/EffectKind";
+import type { Rgb } from "../bindings/Rgb";
+import type { Track } from "../bindings/Track";
+import { effectOf } from "../clip";
+import { removeEffect, setEffect, setTransform, type TransformPatch } from "../edits";
+import { isBrowserPreview } from "../preview/mode";
+import { useActiveSequence, useEditor } from "../store";
+import { findClip } from "../timeline/geometry";
+import { IDENTITY, MILLI, isIdentity, milli, units } from "../transform";
+import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Switch, Value } from "../ui";
+import { FadeSection, SectionReset, SpeedSection, type Selected } from "./ClipSections";
+import "./clip-video.css";
+
+/** Percentages are what the UI shows; the document keeps plain factors in thousandths. */
+const asPercent = (value: number) => Math.round(units(value) * 100);
+const fromPercent = (value: number) => milli(value / 100);
+
+/** A grade that changes nothing, which is what the sliders start from. */
+const NEUTRAL_COLOR = { type: "color", brightness: 0, contrast: MILLI, saturation: MILLI, gamma: MILLI } as const;
+/** Studio green, the usual backdrop, with a middling reach. */
+const DEFAULT_KEY = { type: "chromaKey", color: { r: 0, g: 177, b: 64 }, similarity: 150, blend: 50 } as const;
+
+/**
+ * A clip's picture: where it sits, how opaque it is, how it comes and goes, how fast it
+ * plays, and what is done to it.
+ *
+ * The order is the order of the questions an editor asks of a shot, and near enough
+ * the order the render applies them in. Only clips on video tracks have any of this;
+ * the sound half of a linked pair is on the Audio tab.
+ */
+export function ClipVideoBody() {
+  const snapshot = useEditor((s) => s.snapshot);
+  const selection = useEditor((s) => s.selection);
+  const sequence = useActiveSequence();
+  if (!snapshot?.project || !sequence) return null;
+
+  const selected = selection
+    .map((id) => findClip(sequence, id))
+    .filter((f): f is { clip: Clip; track: Track } => f !== null);
+  const video = selected.filter((e) => e.track.kind === "video");
+
+  if (selected.length === 0) return <EmptyState>Select a clip to move, grade or retime its picture.</EmptyState>;
+  if (video.length === 0) {
+    return (
+      <Section title="Video">
+        <Note>Sound has no picture to change.</Note>
+      </Section>
+    );
+  }
+  const chosen: Selected = {
+    clip: video[0]!.clip,
+    ids: video.map((e) => e.clip.id),
+    locked: video.some((e) => e.track.locked),
+  };
+  return (
+    <>
+      <TransformSection {...chosen} />
+      <CompositeSection {...chosen} />
+      <FadeSection {...chosen} rate={sequence.format.frameRate} />
+      <SpeedSection {...chosen} />
+      <ColorSection {...chosen} />
+      <DetailSection {...chosen} />
+      <KeySection {...chosen} />
+      <LutSection {...chosen} />
+      <CorrectionSection {...chosen} />
+      <PreviewNote clip={chosen.clip} count={video.length} />
+    </>
+  );
+}
+
+function TransformSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const t = clip.transform;
+  // A tool setting rather than part of the document: Premiere keeps a Uniform Scale box
+  // per clip, but nothing downstream cares, and one checkbox is one less thing to migrate.
+  const [uniform, setUniform] = useState(t.scale.x === t.scale.y);
+  const change = (patch: TransformPatch) => void edit(setTransform(ids, patch));
+  const scaleTo = (x: number, y: number) => change({ scale: { x, y } });
+  // Everything but opacity, which is the next section's.
+  const moved = !isIdentity({ ...t, opacity: MILLI });
+
+  return (
+    <Section
+      title="Transform"
+      action={
+        <SectionReset
+          label="Reset transform"
+          show={!locked && moved}
+          onClick={() => change({ ...IDENTITY, opacity: t.opacity })}
+        />
+      }
+    >
+      <Param
+        label={uniform ? "Zoom %" : "Zoom X %"}
+        value={asPercent(t.scale.x)}
+        min={1}
+        max={10000}
+        // Up to a four times punch in. Further than that is typed.
+        sliderMin={10}
+        sliderMax={400}
+        step={1}
+        resetTo={100}
+        disabled={locked}
+        onCommit={(x) => scaleTo(fromPercent(x), uniform ? fromPercent(x) : t.scale.y)}
+      />
+      {!uniform && (
+        <Param
+          label="Zoom Y %"
+          value={asPercent(t.scale.y)}
+          min={1}
+          max={10000}
+          sliderMin={10}
+          sliderMax={400}
+          step={1}
+          resetTo={100}
+          disabled={locked}
+          onCommit={(y) => scaleTo(t.scale.x, fromPercent(y))}
+        />
+      )}
+      <Field label="Link zoom">
+        <Checkbox
+          checked={uniform}
+          disabled={locked}
+          ariaLabel="Scale width and height together"
+          onChange={(on) => {
+            setUniform(on);
+            if (on && t.scale.y !== t.scale.x) scaleTo(t.scale.x, t.scale.x);
+          }}
+        />
+      </Field>
+      <Field label="Position">
+        <div className="clip-pair">
+          <NumberInput
+            value={units(t.position.x)}
+            precision={1}
+            disabled={locked}
+            ariaLabel="Position X"
+            onCommit={(x) => change({ position: { x: milli(x), y: t.position.y } })}
+          />
+          <NumberInput
+            value={units(t.position.y)}
+            precision={1}
+            disabled={locked}
+            ariaLabel="Position Y"
+            onCommit={(y) => change({ position: { x: t.position.x, y: milli(y) } })}
+          />
+        </div>
+      </Field>
+      <Param
+        label="Rotation °"
+        value={units(t.rotation)}
+        min={-360}
+        max={360}
+        sliderMin={-180}
+        sliderMax={180}
+        step={1}
+        precision={1}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(degrees) => change({ rotation: milli(degrees) })}
+      />
+      <Field label="Anchor">
+        <div className="clip-pair">
+          <NumberInput
+            value={units(t.anchor.x)}
+            precision={1}
+            disabled={locked}
+            ariaLabel="Anchor X"
+            onCommit={(x) => change({ anchor: { x: milli(x), y: t.anchor.y } })}
+          />
+          <NumberInput
+            value={units(t.anchor.y)}
+            precision={1}
+            disabled={locked}
+            ariaLabel="Anchor Y"
+            onCommit={(y) => change({ anchor: { x: t.anchor.x, y: milli(y) } })}
+          />
+        </div>
+      </Field>
+    </Section>
+  );
+}
+
+function CompositeSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  return (
+    <Section title="Composite">
+      <Param
+        label="Opacity %"
+        value={asPercent(clip.transform.opacity)}
+        min={0}
+        max={100}
+        step={1}
+        resetTo={100}
+        disabled={locked}
+        onCommit={(percent) => void edit(setTransform(ids, { opacity: fromPercent(percent) }))}
+      />
+    </Section>
+  );
+}
+
+function ColorSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const color = effectOf(clip, "color") ?? NEUTRAL_COLOR;
+  const change = (patch: Partial<typeof color>) => void edit(setEffect(ids, { ...color, ...patch }));
+  return (
+    <Section
+      title="Color"
+      action={
+        <SectionReset
+          label="Reset color"
+          show={!locked && effectOf(clip, "color") !== undefined}
+          onClick={() => void edit(removeEffect(ids, "color"))}
+        />
+      }
+    >
+      <Param
+        label="Brightness"
+        value={asPercent(color.brightness)}
+        min={-100}
+        max={100}
+        step={1}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(v) => change({ brightness: fromPercent(v) })}
+      />
+      <Param
+        label="Contrast %"
+        value={asPercent(color.contrast)}
+        min={0}
+        max={300}
+        sliderMax={200}
+        step={1}
+        resetTo={100}
+        disabled={locked}
+        onCommit={(v) => change({ contrast: fromPercent(v) })}
+      />
+      <Param
+        label="Saturation %"
+        value={asPercent(color.saturation)}
+        min={0}
+        max={300}
+        sliderMax={200}
+        step={1}
+        resetTo={100}
+        disabled={locked}
+        onCommit={(v) => change({ saturation: fromPercent(v) })}
+      />
+      <Param
+        label="Gamma"
+        value={units(color.gamma)}
+        min={0.1}
+        max={10}
+        sliderMin={0.2}
+        sliderMax={3}
+        step={0.01}
+        precision={2}
+        resetTo={1}
+        disabled={locked}
+        onCommit={(v) => change({ gamma: milli(v) })}
+      />
+    </Section>
+  );
+}
+
+function DetailSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const blur = effectOf(clip, "blur")?.radius ?? 0;
+  const sharpen = effectOf(clip, "sharpen")?.amount ?? 0;
+  const denoise = effectOf(clip, "denoise")?.strength ?? 0;
+  const kinds: EffectKind[] = ["blur", "sharpen", "denoise"];
+  return (
+    <Section
+      title="Detail"
+      action={
+        <SectionReset
+          label="Reset detail"
+          show={!locked && (blur !== 0 || sharpen !== 0 || denoise !== 0)}
+          onClick={() => kinds.forEach((kind) => void edit(removeEffect(ids, kind)))}
+        />
+      }
+    >
+      <Param
+        label="Blur px"
+        value={units(blur)}
+        min={0}
+        max={100}
+        sliderMax={25}
+        step={0.5}
+        precision={1}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(v) => void edit(setEffect(ids, { type: "blur", radius: milli(v) }))}
+      />
+      <Param
+        label="Sharpen"
+        value={units(sharpen)}
+        min={0}
+        max={5}
+        sliderMax={2}
+        step={0.05}
+        precision={2}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(v) => void edit(setEffect(ids, { type: "sharpen", amount: milli(v) }))}
+      />
+      <Param
+        label="Denoise %"
+        value={asPercent(denoise)}
+        min={0}
+        max={100}
+        step={1}
+        resetTo={0}
+        disabled={locked}
+        onCommit={(v) => void edit(setEffect(ids, { type: "denoise", strength: fromPercent(v) }))}
+      />
+    </Section>
+  );
+}
+
+const toHex = (c: Rgb) => `#${[c.r, c.g, c.b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+const fromHex = (text: string): Rgb => ({
+  r: Number.parseInt(text.slice(1, 3), 16),
+  g: Number.parseInt(text.slice(3, 5), 16),
+  b: Number.parseInt(text.slice(5, 7), 16),
+});
+
+function KeySection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const key = effectOf(clip, "chromaKey");
+  const change = (patch: Partial<Extract<Effect, { type: "chromaKey" }>>) =>
+    key && void edit(setEffect(ids, { ...key, ...patch }));
+  return (
+    <Section
+      title="Chroma key"
+      lead={
+        <Switch
+          checked={key !== undefined}
+          disabled={locked}
+          ariaLabel="Key out a color"
+          onChange={(on) => void edit(on ? setEffect(ids, DEFAULT_KEY) : removeEffect(ids, "chromaKey"))}
+        />
+      }
+    >
+      {key && (
+        <>
+          <Field label="Color">
+            {/* The system's colour well. Nothing in the component library picks a
+                colour, and the platform's own picker has an eyedropper, which is the
+                way a key colour is actually chosen. */}
+            <input
+              className="clip-swatch"
+              type="color"
+              value={toHex(key.color)}
+              disabled={locked}
+              aria-label="Color to remove"
+              onChange={(e) => change({ color: fromHex(e.target.value) })}
+            />
+          </Field>
+          <Param
+            label="Reach %"
+            value={asPercent(key.similarity)}
+            min={1}
+            max={100}
+            sliderMax={60}
+            step={1}
+            resetTo={asPercent(DEFAULT_KEY.similarity)}
+            disabled={locked}
+            onCommit={(v) => change({ similarity: fromPercent(v) })}
+          />
+          <Param
+            label="Edge %"
+            value={asPercent(key.blend)}
+            min={0}
+            max={100}
+            sliderMax={50}
+            step={1}
+            resetTo={asPercent(DEFAULT_KEY.blend)}
+            disabled={locked}
+            onCommit={(v) => change({ blend: fromPercent(v) })}
+          />
+        </>
+      )}
+    </Section>
+  );
+}
+
+function LutSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const fail = useEditor((s) => s.fail);
+  const lut = effectOf(clip, "lut");
+  const choose = async () => {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      title: "Choose a lookup table",
+      filters: [{ name: "Lookup table", extensions: ["cube", "3dl"] }],
+    });
+    if (typeof path !== "string") return;
+    // The core refuses a path it could not hand to the renderer safely, and says why.
+    await edit(setEffect(ids, { type: "lut", path })).catch(fail);
+  };
+  return (
+    <Section
+      title="Lookup table"
+      action={
+        <SectionReset
+          label="Remove lookup table"
+          show={!locked && lut !== undefined}
+          onClick={() => void edit(removeEffect(ids, "lut"))}
+        />
+      }
+    >
+      <Field label="File">
+        <div className="clip-file">
+          <Value truncate="start" title={lut?.path}>
+            {lut ? lut.path : "None"}
+          </Value>
+          <Button size="small" disabled={locked || isBrowserPreview} onClick={() => void choose()}>
+            Choose
+          </Button>
+        </div>
+      </Field>
+    </Section>
+  );
+}
+
+function CorrectionSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const toggle = (kind: "deinterlace" | "stabilize") => (on: boolean) =>
+    void edit(on ? setEffect(ids, { type: kind }) : removeEffect(ids, kind));
+  return (
+    <Section title="Corrections">
+      <Field label="Deinterlace">
+        <Switch
+          checked={effectOf(clip, "deinterlace") !== undefined}
+          disabled={locked}
+          ariaLabel="Deinterlace"
+          onChange={toggle("deinterlace")}
+        />
+      </Field>
+      <Field label="Stabilise">
+        <Switch
+          checked={effectOf(clip, "stabilize") !== undefined}
+          disabled={locked}
+          ariaLabel="Stabilise"
+          onChange={toggle("stabilize")}
+        />
+      </Field>
+    </Section>
+  );
+}
+
+/**
+ * Says what the viewer is not showing. Silence here would be read as the effect not
+ * working, and the truth is that the render is where an effect is defined (ADR-0007).
+ */
+function PreviewNote({ clip, count }: { clip: Clip; count: number }) {
+  const picture = clip.effects.filter((e) => e.type !== "pan" && e.type !== "loudness");
+  return (
+    <>
+      {picture.length > 0 && (
+        <Note>
+          {isBrowserPreview
+            ? "The viewer approximates color and blur and leaves the other effects out. The export applies all of them."
+            : "The viewer shows this clip without its effects. The export applies them."}
+        </Note>
+      )}
+      {count > 1 && <Note>{count} clips selected. Changes apply to all of them.</Note>}
+    </>
+  );
+}
