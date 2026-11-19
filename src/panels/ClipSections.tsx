@@ -16,6 +16,8 @@ export interface Selected {
   clip: Clip;
   /** Every clip the change is made to. */
   ids: string[];
+  /** Those clips themselves, for a change that depends on what each one is. */
+  clips: Clip[];
   locked: boolean;
 }
 

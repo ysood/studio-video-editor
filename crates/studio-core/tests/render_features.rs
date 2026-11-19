@@ -2337,3 +2337,56 @@ fn a_cut_a_range_and_a_still_all_find_a_move_where_the_whole_render_had_it() {
     );
     assert_eq!(sample(&cut, 0.5), sample(&whole, 0.5));
 }
+
+#[test]
+fn overlay_turns_on_the_layer_underneath_as_it_does_in_every_other_editor() {
+    require_ffmpeg!();
+    // Overlay multiplies where what is underneath is dark and screens where it is
+    // light. White over dark grey is therefore a brighter grey (twice the grey), not
+    // white, which is what turning on the clip instead would give.
+    let dir = tempfile::tempdir().unwrap();
+    let grey = colour(dir.path(), "grey.mp4", "0x202020", 1);
+    let white = colour(dir.path(), "white.mp4", "white", 1);
+    let mut s = scene();
+    let (under, over) = (s.import(&grey), s.import(&white));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 12);
+    let clip = s.picture(over, v2, 0, 12);
+    s.apply(EditCommand::SetClipsBlend {
+        clip_ids: vec![clip],
+        mode: BlendMode::Overlay,
+    });
+    let [r, g, b] = rgb_at(&s.render_h264(dir.path(), "out.mp4"), 0.2, 160, 90);
+    assert!(
+        (45..=90).contains(&r) && (45..=90).contains(&g) && (45..=90).contains(&b),
+        "twice the dark grey, nowhere near white: {r} {g} {b}"
+    );
+}
+
+#[test]
+fn a_clip_with_as_many_keyframes_as_it_may_have_still_renders() {
+    require_ffmpeg!();
+    // Every keyframe is a level of nesting in the expressions the render writes, and
+    // FFmpeg has to be able to read them at the most a clip can hold.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, top) = green_over_red(dir.path());
+    for index in 0..32 {
+        s.apply(EditCommand::SetClipKeyframe {
+            clip_id: top,
+            frame: index,
+            position: Some(Offset {
+                x: if index % 2 == 0 { -40_000 } else { 40_000 },
+                y: 0,
+            }),
+            scale: Some(Scale { x: 250, y: 250 }),
+            rotation: Some(index as Milli * 1000),
+            anchor: None,
+            opacity: Some(MILLI - index as Milli * 10),
+        });
+    }
+    let out = s.render_h264(dir.path(), "many.mp4");
+    assert!(
+        is_green(rgb_at(&out, 1.5, 160, 90)),
+        "still drawn at the end"
+    );
+}

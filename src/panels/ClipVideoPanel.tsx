@@ -9,7 +9,7 @@ import { effectOf, frameInClip, transformAt } from "../clip";
 import type { BlendMode } from "../bindings/BlendMode";
 import type { MaskShape } from "../bindings/MaskShape";
 import type { SourceSpace } from "../bindings/SourceSpace";
-import { moveClip, removeEffect, removeKeyframes, setBlend, setEffect, setKeyframe, type TransformPatch } from "../edits";
+import { moveClips, removeEffect, removeKeyframes, setBlend, setEffect, setKeyframe, type TransformPatch } from "../edits";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
@@ -92,6 +92,7 @@ export function ClipVideoBody() {
   const chosen: Selected = {
     clip: video[0]!.clip,
     ids: video.map((e) => e.clip.id),
+    clips: video.map((e) => e.clip),
     locked: video.some((e) => e.track.locked),
   };
   return (
@@ -119,8 +120,9 @@ export function ClipVideoBody() {
   );
 }
 
-function TransformSection({ clip, ids, locked }: Selected) {
+function TransformSection({ clip, clips, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const editAll = useEditor((s) => s.editAll);
   const fail = useEditor((s) => s.fail);
   const playhead = useEditor((s) => s.playhead);
   // What the clip is doing where the playhead is. For a clip that sits still that is
@@ -133,7 +135,7 @@ function TransformSection({ clip, ids, locked }: Selected) {
   // A tool setting rather than part of the document: Premiere keeps a Uniform Scale box
   // per clip, but nothing downstream cares, and one checkbox is one less thing to migrate.
   const [uniform, setUniform] = useState(t.scale.x === t.scale.y);
-  const change = (patch: TransformPatch) => void edit(moveClip(clip, ids, playhead, patch)).catch(fail);
+  const change = (patch: TransformPatch) => void editAll(moveClips(clips, playhead, patch)).catch(fail);
   const scaleTo = (x: number, y: number) => change({ scale: { x, y } });
   // Everything but opacity, which is the next section's.
   const moved = !isIdentity({ ...t, opacity: MILLI });
@@ -254,8 +256,9 @@ function TransformSection({ clip, ids, locked }: Selected) {
   );
 }
 
-function CompositeSection({ clip, ids, locked }: Selected) {
+function CompositeSection({ clip, ids, clips, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
+  const editAll = useEditor((s) => s.editAll);
   const playhead = useEditor((s) => s.playhead);
   const opacity = transformAt(clip, frameInClip(clip, playhead) - clip.start).opacity;
   return (
@@ -268,7 +271,7 @@ function CompositeSection({ clip, ids, locked }: Selected) {
         step={1}
         resetTo={100}
         disabled={locked}
-        onCommit={(percent) => void edit(moveClip(clip, ids, playhead, { opacity: fromPercent(percent) }))}
+        onCommit={(percent) => void editAll(moveClips(clips, playhead, { opacity: fromPercent(percent) }))}
       />
       <Field label="Blend">
         <Select

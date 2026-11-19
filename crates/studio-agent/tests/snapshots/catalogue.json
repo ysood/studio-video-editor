@@ -947,7 +947,7 @@
         "readOnly": false
       },
       "default": false,
-      "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nThe first keyframe on a clip starts from its present transform. Once a clip\nhas keyframes, clip.set_transform no longer applies to it; this does.",
+      "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
       "inputSchema": {
         "$defs": {
           "Offset": {
@@ -992,7 +992,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nThe first keyframe on a clip starts from its present transform. Once a clip\nhas keyframes, clip.set_transform no longer applies to it; this does.",
+        "description": "Sets what a clip's picture is doing at one frame, so that it moves, grows,\nturns or fades over time: between two such frames the picture goes from one\nto the other in a straight line at a steady rate, and before the first and\nafter the last it holds. A field left out keeps the value the clip already has\nat that frame, so setting one thing at a frame does not disturb the others.\nOne keyframe alone is not a move: the clip holds it from start to end. A move\ntakes two, so to go from where a clip is to somewhere new, set a keyframe with\nnothing changed at the frame the move starts, then one at the frame it ends.\nOnce a clip has keyframes, clip.set_transform no longer applies to it; this\ndoes.",
         "properties": {
           "anchor": {
             "anyOf": [

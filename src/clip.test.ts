@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "./bindings/Clip";
 import { PLAIN, fadeLevel, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
+import { moveClips } from "./edits";
 import { IDENTITY, MILLI } from "./transform";
 
 const clip = (over: Partial<Clip> = {}): Clip => ({
@@ -126,5 +127,22 @@ describe("frameInClip", () => {
     expect(frameInClip(placed, 30)).toBe(30);
     expect(frameInClip(placed, 0)).toBe(12);
     expect(frameInClip(placed, 500)).toBe(59);
+  });
+});
+
+describe("moveClips", () => {
+  const still = clip({ id: "still" });
+  const keyed = clip({ id: "keyed", start: 100, duration: 50, keyframes: [{ at: 0, transform: IDENTITY }] });
+
+  it("sets one transform on the clips that sit still and a keyframe on each that does not", () => {
+    const commands = moveClips([still, keyed], 120, { opacity: 500 });
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toMatchObject({ type: "SetClipsTransform", clipIds: ["still"], opacity: 500 });
+    expect(commands[1]).toMatchObject({ type: "SetClipKeyframe", clipId: "keyed", frame: 120, opacity: 500 });
+  });
+
+  it("is the one command it always was when nothing selected has keyframes", () => {
+    const commands = moveClips([still, clip({ id: "other" })], 0, { opacity: 500 });
+    expect(commands).toEqual([expect.objectContaining({ type: "SetClipsTransform", clipIds: ["still", "other"] })]);
   });
 });

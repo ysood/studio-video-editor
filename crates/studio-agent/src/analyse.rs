@@ -419,6 +419,17 @@ pub(crate) fn copy_range(ctx: &Context<'_>, arguments: Value) -> Result<Value, T
         (!extension.is_empty()).then_some(extension.as_str()),
         args.overwrite,
     )?;
+    // `destination` asks whether a file is already there only when it has an extension
+    // to hold the path to, and media need not have one. Asked here as well, so that
+    // a copy never replaces a file it was not told it could.
+    if !args.overwrite && ctx.host.exists(&output) {
+        return Err(ToolError::new(
+            ToolErrorCode::InvalidArgument,
+            format!("there is already a file at {}", args.path),
+            revision,
+        )
+        .with_remedy("choose another name, or set overwrite to true to replace it"));
+    }
     if output == std::path::Path::new(&target.media.path) {
         return Err(ToolError::new(
             ToolErrorCode::InvalidArgument,

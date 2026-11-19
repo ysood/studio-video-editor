@@ -2356,3 +2356,31 @@ fn keyframes_are_set_by_timeline_time_read_back_and_removed() {
         json!({ "clipIds": ["V1#1"], "opacity": 500 }),
     );
 }
+
+#[test]
+fn a_copy_never_replaces_a_file_it_was_not_told_it_could() {
+    let mut session = session();
+    let host = Fake {
+        existing: vec![PathBuf::from("/out/selection.mov")],
+        ..Fake::default()
+    };
+    let copy = |overwrite: bool| json!({ "clip": "V1#1", "path": "/out/selection.mov", "overwrite": overwrite });
+    refused_on(&mut session, &host, "media.copy_range", copy(false));
+    assert!(host.ffmpeg_calls.borrow().is_empty());
+    ok_on(&mut session, &host, "media.copy_range", copy(true));
+}
+
+#[test]
+fn removing_a_keyframe_at_a_frame_no_clip_could_have_is_a_refusal_and_not_a_crash() {
+    let mut session = session();
+    refused(
+        &mut session,
+        "clip.remove_keyframes",
+        json!({ "clipId": "V1#1", "frame": 5 }),
+    );
+    let far = studio_core::EditCommand::RemoveClipKeyframes {
+        clip_id: clip_of(&session, 0, 0).id,
+        frame: Some(i64::MIN),
+    };
+    assert!(studio_core::apply(session.project(), &far).is_err());
+}

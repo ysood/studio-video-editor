@@ -37,6 +37,7 @@ export function ClipAudioBody() {
   const chosen: Selected = {
     clip: audio[0]!.clip,
     ids: audio.map((e) => e.clip.id),
+    clips: audio.map((e) => e.clip),
     locked: audio.some((e) => e.track.locked),
   };
   return (

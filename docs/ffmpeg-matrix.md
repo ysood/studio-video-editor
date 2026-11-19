@@ -75,5 +75,7 @@ frame exactly as the render draws it (ADR-0007).
 | Stream copy of the stretch of a file a clip shows (`-c copy`) | Yes | `media.copy_range` |
 | Smart render (copying the untouched parts of a timeline) | No: a copy can only be cut at a keyframe, and an export is frame accurate, so every export encodes | |
 
-A dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`). Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
+Keyframes, blend modes, masks and text do not travel to another editor: FCP7 XML
+carries a keyframed clip where its first keyframe has it, and OTIO carries all four only
+as `metadata.studio`, which another program will not act on. A dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`). Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
 in FCP7 XML as Audio Levels. Fades and effects travel only as `metadata.studio`.

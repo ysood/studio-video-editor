@@ -192,6 +192,22 @@ export function moveClip(clip: Clip, clipIds: string[], playhead: number, patch:
     : setTransform(clipIds, patch);
 }
 
+/**
+ * The same change made to several clips from one control, as one step to undo.
+ *
+ * Decided clip by clip and not from the first of them: a selection can hold a clip
+ * that sits still beside one with keyframes, and the command that suits the one is
+ * refused by the other. Clips that sit still share one command, as they always did.
+ */
+export function moveClips(clips: Clip[], playhead: number, patch: TransformPatch): EditCommand[] {
+  const still = clips.filter((c) => c.keyframes.length === 0).map((c) => c.id);
+  const keyed = clips.filter((c) => c.keyframes.length > 0);
+  return [
+    ...(still.length > 0 ? [setTransform(still, patch)] : []),
+    ...keyed.map((c) => setKeyframe(c.id, frameInClip(c, playhead), patch)),
+  ];
+}
+
 export function setBlend(clipIds: string[], mode: BlendMode): EditCommand {
   return { type: "SetClipsBlend", clipIds, mode };
 }

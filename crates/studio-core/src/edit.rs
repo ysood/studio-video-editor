@@ -285,8 +285,11 @@ pub enum EditCommand {
     /// to the other in a straight line at a steady rate, and before the first and
     /// after the last it holds. A field left out keeps the value the clip already has
     /// at that frame, so setting one thing at a frame does not disturb the others.
-    /// The first keyframe on a clip starts from its present transform. Once a clip
-    /// has keyframes, clip.set_transform no longer applies to it; this does.
+    /// One keyframe alone is not a move: the clip holds it from start to end. A move
+    /// takes two, so to go from where a clip is to somewhere new, set a keyframe with
+    /// nothing changed at the frame the move starts, then one at the frame it ends.
+    /// Once a clip has keyframes, clip.set_transform no longer applies to it; this
+    /// does.
     SetClipKeyframe {
         /// The clip. It has to be on a video track.
         clip_id: ClipId,
@@ -737,12 +740,17 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             ensure_kind(p, &ids, TrackKind::Video)?;
             ensure_clips_unlocked(p, &ids)?;
             let (_, clip) = p.find_clip(*clip_id).expect("checked above");
-            let at = frame.map(|f| f - clip.start);
-            if let Some(at) = at {
-                if !clip.keyframes.iter().any(|k| k.at == at) {
-                    return Err(invalid("the clip has no keyframe at that frame"));
-                }
-            }
+            // Checked, because a caller can name any frame at all, and one far enough
+            // off would otherwise overflow before it was found to match nothing.
+            let at = match frame {
+                None => None,
+                Some(frame) => Some(
+                    frame
+                        .checked_sub(clip.start)
+                        .filter(|at| clip.keyframes.iter().any(|k| k.at == *at))
+                        .ok_or_else(|| invalid("the clip has no keyframe at that frame"))?,
+                ),
+            };
             for_each_clip_mut(p, &ids, |c| {
                 // Where it starts is where it stays, when the last one goes.
                 c.transform = c.transform_at(0);
