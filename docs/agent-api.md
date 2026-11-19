@@ -259,6 +259,17 @@ spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dro
 a number where thousandths are wanted is refused rather than rounded, with a remedy
 that says what the unit is ("1.5 is written 1500").
 
+## Evaluating the tools
+
+`crates/studio-agent/tests/workflows.rs` is the task set: requests the way a person
+types them ("Cut the dead air out of the interview"), each with a verifier that judges
+the document rather than the calls. The model's part is played by a scripted reference
+solution, which costs nothing to run and proves what a model run cannot prove cheaply:
+every task is solvable, with only the tools offered by default, inside the assistant's
+step budget, and every verifier fails on an untouched document. To evaluate a model, give
+it each `prompt` and the default surface, let it drive `studio_agent::call` (or connect it
+to `studio-mcp`), and apply `verify`. Add a task whenever a tool is added.
+
 ## Looking inside the media
 
 `media.find_silence`, `media.find_cuts`, `media.find_black` and `media.measure_loudness`
