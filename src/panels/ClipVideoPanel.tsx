@@ -11,7 +11,7 @@ import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
 import { IDENTITY, MILLI, isIdentity, milli, units } from "../transform";
-import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Switch, Value } from "../ui";
+import { Button, Checkbox, EmptyState, Field, Note, NumberInput, Param, Section, Switch, TextArea, Value } from "../ui";
 import { FadeSection, SectionReset, SpeedSection, type Selected } from "./ClipSections";
 import "./clip-video.css";
 
@@ -23,6 +23,8 @@ const fromPercent = (value: number) => milli(value / 100);
 const NEUTRAL_COLOR = { type: "color", brightness: 0, contrast: MILLI, saturation: MILLI, gamma: MILLI } as const;
 /** Studio green, the usual backdrop, with a middling reach. */
 const DEFAULT_KEY = { type: "chromaKey", color: { r: 0, g: 177, b: 64 }, similarity: 150, blend: 50 } as const;
+/** White, centred, a comfortable title size, with no plate behind it. */
+const DEFAULT_TEXT = { type: "text", text: "Title", size: 80, color: { r: 255, g: 255, b: 255 }, x: 500, y: 500, plate: 0 } as const;
 
 /**
  * A clip's picture: where it sits, how opaque it is, how it comes and goes, how fast it
@@ -71,6 +73,7 @@ export function ClipVideoBody() {
       <ColorSection {...chosen} />
       <DetailSection {...chosen} />
       <KeySection {...chosen} />
+      <TextSection {...chosen} />
       <LutSection {...chosen} />
       <CorrectionSection {...chosen} />
       <PreviewNote clip={chosen.clip} count={video.length} />
@@ -390,6 +393,93 @@ function KeySection({ clip, ids, locked }: Selected) {
             resetTo={asPercent(DEFAULT_KEY.blend)}
             disabled={locked}
             onCommit={(v) => change({ blend: fromPercent(v) })}
+          />
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** A tenth of a percent is the document's own unit here, so the rows show percent. */
+const asTenths = (value: number) => value / 10;
+const fromTenths = (value: number) => Math.round(value * 10);
+
+function TextSection({ clip, ids, locked }: Selected) {
+  const edit = useEditor((s) => s.edit);
+  const fail = useEditor((s) => s.fail);
+  const text = effectOf(clip, "text");
+  const change = (patch: Partial<Extract<Effect, { type: "text" }>>) =>
+    text && void edit(setEffect(ids, { ...text, ...patch })).catch(fail);
+  return (
+    <Section
+      title="Text"
+      lead={
+        <Switch
+          checked={text !== undefined}
+          disabled={locked}
+          ariaLabel="Draw text on the picture"
+          onChange={(on) => void edit(on ? setEffect(ids, DEFAULT_TEXT) : removeEffect(ids, "text"))}
+        />
+      }
+    >
+      {text && (
+        <>
+          <Field label="Words">
+            {/* Emptied, the text changes nothing, and the core drops an effect that
+                changes nothing: clearing the field is the same as the switch. */}
+            <TextArea value={text.text} disabled={locked} ariaLabel="Words" onCommit={(words) => change({ text: words })} />
+          </Field>
+          <Param
+            label="Size %"
+            value={asTenths(text.size)}
+            min={1}
+            max={50}
+            sliderMax={25}
+            step={0.5}
+            precision={1}
+            resetTo={asTenths(DEFAULT_TEXT.size)}
+            disabled={locked}
+            onCommit={(v) => change({ size: fromTenths(v) })}
+          />
+          <Param
+            label="Across %"
+            value={asTenths(text.x)}
+            min={0}
+            max={100}
+            step={1}
+            resetTo={50}
+            disabled={locked}
+            onCommit={(v) => change({ x: fromTenths(v) })}
+          />
+          <Param
+            label="Down %"
+            value={asTenths(text.y)}
+            min={0}
+            max={100}
+            step={1}
+            resetTo={50}
+            disabled={locked}
+            onCommit={(v) => change({ y: fromTenths(v) })}
+          />
+          <Field label="Color">
+            <input
+              className="clip-swatch"
+              type="color"
+              value={toHex(text.color)}
+              disabled={locked}
+              aria-label="Color of the text"
+              onChange={(e) => change({ color: fromHex(e.target.value) })}
+            />
+          </Field>
+          <Param
+            label="Plate %"
+            value={asTenths(text.plate)}
+            min={0}
+            max={100}
+            step={1}
+            resetTo={0}
+            disabled={locked}
+            onCommit={(v) => change({ plate: fromTenths(v) })}
           />
         </>
       )}

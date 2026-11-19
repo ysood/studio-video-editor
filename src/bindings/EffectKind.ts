@@ -3,4 +3,4 @@
 /**
  * Which effect, without its numbers. Also the order effects are applied in.
  */
-export type EffectKind = "deinterlace" | "denoise" | "stabilize" | "color" | "lut" | "blur" | "sharpen" | "chromaKey" | "pan" | "loudness";
+export type EffectKind = "deinterlace" | "denoise" | "stabilize" | "color" | "lut" | "blur" | "sharpen" | "chromaKey" | "text" | "pan" | "loudness";

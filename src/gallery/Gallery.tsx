@@ -30,6 +30,7 @@ import {
   Param,
   Slider,
   Switch,
+  TextArea,
   TextInput,
   Timecode,
   Value,
@@ -175,6 +176,9 @@ export function Gallery() {
         <Section title="Fields">
           <Field label="Name">
             <TextInput value="A002_C011_crowd_handheld.mov" onCommit={() => {}} />
+          </Field>
+          <Field label="Title">
+            <TextArea value={"Crowd, handheld\nDay two"} onCommit={() => {}} ariaLabel="Title" />
           </Field>
           <Field label="Start (frames)">
             <NumberInput value={180} onCommit={() => {}} />

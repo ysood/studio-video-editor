@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **5**
+Current `SCHEMA_VERSION`: **6**
 
 ## Shape
 
@@ -101,12 +101,26 @@ opaque it is. It is the document's half of compositing; the other half is track 
 
 `effects` holds at most one `Effect` of each `EffectKind`, **sorted by kind**, which is
 also the order they apply in: `deinterlace`, `denoise`, `stabilize`, `color`, `lut`,
-`blur`, `sharpen`, `chromaKey` on a picture; `pan`, `loudness` on a sound. The order is
-fixed rather than editable: clean up before grading, grade before softening, key last.
+`blur`, `sharpen`, `chromaKey`, `text` on a picture; `pan`, `loudness` on a sound. The
+order is fixed rather than editable: clean up before grading, grade before softening,
+key after that, and draw lettering last so it is not graded, softened or keyed.
 An effect whose numbers change nothing is not stored, so a clip with a blur of zero and
 a clip with no blur are the same document. Every number is thousandths of its unit and
 is clamped, not refused, when set. A `lut` names an absolute `.cube` or `.3dl` path and
 may not contain the characters that would end a filter option.
+
+`text` (added in version 6, which changed nothing already written) is lettering drawn
+on the clip's picture: a title, a caption, a lower third. `size` is thousandths of the
+frame's height, and `x` and `y` place it from 0 (against the left or top edge) through
+500 (centred) to 1000 (against the right or bottom), so it cannot be placed outside the
+picture. `plate` is how solid the dark plate behind it is. The words are the one thing
+here that is refused rather than clamped: up to 500 characters, no control character
+but a line break. Nothing else is refused, and nothing is escaped in the document; the
+renderer escapes them for FFmpeg, and a test holds that to a render from a text file.
+Text with nothing to read changes nothing and so is not stored. There is one font, the
+system's plain sans serif or the file named by `STUDIO_FONT`: a font named in the
+document would have to exist on every machine that opens it, which packaging does not
+yet arrange.
 
 ## Invariants
 

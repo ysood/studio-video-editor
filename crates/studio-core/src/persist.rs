@@ -75,6 +75,9 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("dissolveIn").or_insert(Value::Bool(false));
             });
         }
+        // v6 added the text effect and changed nothing that was already written. It
+        // is a version of its own so that a build from before it says a project with
+        // a title in it is too new, rather than that it is damaged.
         version += 1;
     }
     value["schemaVersion"] = Value::from(SCHEMA_VERSION);

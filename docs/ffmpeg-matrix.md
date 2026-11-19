@@ -45,7 +45,8 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
 | Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
 | Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
-| Titles and subtitles (`drawtext`, `subtitles`) | No | |
+| Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour and a plate behind; one font | `clip.set_effect` (`text`) |
+| Subtitle files burned in or muxed (`subtitles`, `mov_text`) | No | |
 | Blend modes (`blend`), masks | No | |
 | Keyframed parameters | No: one value per clip | |
 | Curves, colour-space conversion | No | |

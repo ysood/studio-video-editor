@@ -51,7 +51,34 @@ similarity: number,
 /**
  * How soft the edge of what is removed is, 0 to 1000.
  */
-blend: number, } | { "type": "pan", 
+blend: number, } | { "type": "text", 
+/**
+ * What it says, up to 500 characters. A line break starts a new line.
+ */
+text: string, 
+/**
+ * Height of the lettering in thousandths of the frame's height, 10 to 500.
+ * 80 is a comfortable title, 45 a caption.
+ */
+size: number, 
+/**
+ * The colour of the lettering.
+ */
+color: Rgb, 
+/**
+ * Where it sits across the picture: 0 against the left edge, 500 centred,
+ * 1000 against the right edge. It never leaves the picture.
+ */
+x: number, 
+/**
+ * Where it sits down the picture: 0 against the top, 500 centred, 1000
+ * against the bottom. 880 is where a lower third goes.
+ */
+y: number, 
+/**
+ * How solid the dark plate behind the lettering is, 0 for none to 1000.
+ */
+plate: number, } | { "type": "pan", 
 /**
  * -1000 is all the way left, 0 centred, 1000 all the way right.
  */

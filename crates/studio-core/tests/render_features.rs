@@ -1502,3 +1502,179 @@ fn moving_the_clips_apart_turns_a_dissolve_back_into_a_fade() {
     assert!(!clip.dissolve_in, "nothing ends where it begins any more");
     assert_eq!(clip.fade_in, 24, "the fade itself is kept");
 }
+
+// ---- text ----
+
+/// Whether this FFmpeg can draw text at all: `drawtext` needs a build with FreeType,
+/// and a font to draw in.
+fn can_draw_text() -> bool {
+    have("ffmpeg")
+        && have("ffprobe")
+        && run("ffmpeg", &["-hide_banner", "-filters"]).contains(" drawtext ")
+        && studio_core::export::render::title_font().is_some()
+}
+
+fn title(text: &str, plate: Milli) -> Effect {
+    Effect::Text {
+        text: text.into(),
+        size: 200,
+        color: Rgb {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+        x: 500,
+        y: 500,
+        plate,
+    }
+}
+
+/// How many pixels of the frame at `seconds` are close to white.
+fn white_pixels(path: &Path, seconds: f64) -> usize {
+    frame_bytes(path, seconds, "format=rgb24", "rgb24")
+        .chunks(3)
+        .filter(|p| p.iter().all(|&c| c > 200))
+        .count()
+}
+
+#[test]
+fn text_is_drawn_on_the_picture() {
+    if !can_draw_text() {
+        eprintln!("skipping: this ffmpeg cannot draw text");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let black = colour(dir.path(), "black.mp4", "black", 2);
+    let mut s = scene();
+    let media = s.import(&black);
+    let clip = s.picture(media, s.v1, 0, 24);
+    let plain = s.render_h264(dir.path(), "plain.mp4");
+    s.effect(clip, title("TITLE", 0));
+    let titled = s.render_h264(dir.path(), "titled.mp4");
+
+    assert_eq!(white_pixels(&plain, 0.5), 0);
+    let lit = white_pixels(&titled, 0.5);
+    assert!(lit > 200, "white lettering on black: {lit} pixels");
+    // Centred, so the corners are still what they were.
+    assert!(gray_at(&titled, 0.5, 4, 4) < 30);
+}
+
+#[test]
+fn text_is_handed_to_ffmpeg_exactly_as_written_whatever_it_contains() {
+    if !can_draw_text() {
+        eprintln!("skipping: this ffmpeg cannot draw text");
+        return;
+    }
+    // Each of these means something to the filter graph, to the filter, or to
+    // drawtext's own expansion. A file of the same words is read with no escaping at
+    // all, so a render from the file is what the words really look like, and the
+    // render from the escaped option has to be the same picture.
+    let awkward = [
+        "It's 5:30, [ok]; a,b",
+        "100% %{pts} \\n C:\\dir",
+        "two\nlines",
+        " 'quoted' \"double\" ",
+        "a\\'b\\\\c ]]';;,,::",
+        "日本語 émoji-free ünïcode",
+    ];
+    for (index, words) in awkward.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let black = colour(dir.path(), "black.mp4", "black", 1);
+        let mut s = scene();
+        let media = s.import(&black);
+        let clip = s.picture(media, s.v1, 0, 12);
+        s.effect(
+            clip,
+            Effect::Text {
+                text: (*words).into(),
+                size: 120,
+                color: Rgb {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                },
+                x: 500,
+                y: 500,
+                plate: 0,
+            },
+        );
+        let escaped = dir.path().join("escaped.mp4");
+        let plan = s.render(&RenderSettings::new(VideoCodec::H264), &escaped);
+
+        let file = dir.path().join("words.txt");
+        std::fs::write(&file, words).unwrap();
+        let from_file = dir.path().join("from_file.mp4");
+        let args: Vec<String> = plan
+            .retargeted(&from_file)
+            .args
+            .iter()
+            .map(
+                |arg| match (arg.find(":text="), arg.find(":expansion=none")) {
+                    (Some(from), Some(to)) if arg.contains("drawtext=") => {
+                        format!("{}:textfile={}{}", &arg[..from], file.display(), &arg[to..])
+                    }
+                    _ => arg.clone(),
+                },
+            )
+            .collect();
+        assert!(
+            args.iter().any(|a| a.contains("textfile=")),
+            "the comparison render reads the file"
+        );
+        run_args(&args);
+
+        let ours = frame_bytes(&escaped, 0.2, "format=gray", "gray");
+        let truth = frame_bytes(&from_file, 0.2, "format=gray", "gray");
+        assert!(
+            truth.iter().any(|&p| p > 200),
+            "case {index} draws something"
+        );
+        assert!(
+            ours == truth,
+            "case {index} is not what was written: {words:?}"
+        );
+    }
+}
+
+#[test]
+fn text_stays_on_a_keyed_clip_and_its_plate_darkens_what_is_behind_it() {
+    if !can_draw_text() {
+        eprintln!("skipping: this ffmpeg cannot draw text");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let green = colour(dir.path(), "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 24);
+    let top = s.picture(over, v2, 0, 24);
+    s.effect(
+        top,
+        Effect::ChromaKey {
+            color: Rgb { r: 0, g: 255, b: 0 },
+            similarity: 300,
+            blend: 100,
+        },
+    );
+    s.effect(top, title("KEYED", 0));
+    let keyed = s.render_h264(dir.path(), "keyed.mp4");
+    // The green is gone and the red under it shows, but the lettering, drawn after
+    // the key, is still there over the red.
+    let [r, g, _] = rgb_at(&keyed, 0.5, 6, 6);
+    assert!(r > 180 && g < 90, "red in the corner: {r} {g}");
+    assert!(
+        white_pixels(&keyed, 0.5) > 200,
+        "lettering survives the key"
+    );
+
+    s.effect(top, title("KEYED", 1000));
+    let plated = s.render_h264(dir.path(), "plated.mp4");
+    // Just left of the lettering's middle row there is plate where there was red.
+    let dark = frame_bytes(&plated, 0.5, "format=rgb24", "rgb24")
+        .chunks(3)
+        .filter(|p| p.iter().all(|&c| c < 40))
+        .count();
+    assert!(dark > 500, "a solid plate behind the lettering: {dark}");
+}

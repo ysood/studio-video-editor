@@ -369,6 +369,39 @@ fn a_colour_effect_is_set_on_a_picture_and_reads_back() {
 }
 
 #[test]
+fn a_title_is_set_as_written_and_a_bad_one_is_refused_with_nothing_changed() {
+    let mut session = session();
+    let title = |text: &str| {
+        json!({ "clipIds": ["V1#1"], "effect": {
+            "type": "text", "text": text, "size": 80,
+            "color": { "r": 255, "g": 255, "b": 255 }, "x": 500, "y": 880, "plate": 400
+        } })
+    };
+    // Every character that means something to a filter graph: a caller is never
+    // asked to escape, so the document has to hold exactly what was sent.
+    let words = "It's 5:30, [ok]; 100% \\ \"quoted\"\nline two";
+    ok(&mut session, "clip.set_effect", title(words));
+    assert!(matches!(
+        &clip_of(&session, 0, 0).effects[..],
+        [Effect::Text { text, y: 880, .. }] if text == words
+    ));
+    let read = clip_in(&timeline(&mut session, "full"), "V1#1");
+    assert_eq!(read["effects"][0]["text"], json!(words));
+
+    // A tab is a control character, which no renderer draws.
+    let before = session.project().clone();
+    refused(&mut session, "clip.set_effect", title("a\tb"));
+    refused(&mut session, "clip.set_effect", title(&"a".repeat(501)));
+    assert_eq!(session.project(), &before);
+    // Lettering belongs on a picture.
+    refused(
+        &mut session,
+        "clip.set_effect",
+        json!({ "clipIds": ["A1#1"], "effect": title("x")["effect"] }),
+    );
+}
+
+#[test]
 fn setting_an_effect_of_the_same_kind_again_replaces_it() {
     let mut session = session();
     ok(

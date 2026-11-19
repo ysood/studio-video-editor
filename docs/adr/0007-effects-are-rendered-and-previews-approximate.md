@@ -38,6 +38,11 @@ exact.
   clip on underneath. The native preview shows it as a fade in: a composition track
   cannot hold two clips at once, and giving every dissolve a lane of its own is a
   change to how the preview is built rather than an addition to it.
+- **Text is in the render only.** Neither preview draws it. A web font laid over the
+  picture would be near FFmpeg's FreeType rendering of a different font file without
+  matching it in width, and a title that wraps differently in the viewer than in the
+  export is worse than one the panel says is not shown. `export.still` shows a titled
+  frame exactly.
 - **Picture effects are in the render, approximated in the browser preview, and absent
   from the native preview.** `previewFilter` in `src/clip.ts` maps colour and blur to
   CSS and is named as an approximation. The native preview draws the clip without them.

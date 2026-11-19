@@ -110,6 +110,42 @@ export function TextInput({ value, onCommit, disabled, ariaLabel, numeric, focus
 }
 
 /**
+ * Several lines of text, committed on blur or with Cmd/Ctrl+Enter and reverted on
+ * Escape. Enter alone starts a new line, which is the point of it.
+ *
+ * shadcn's textarea is a styled `<textarea>` and nothing more, so this is the same
+ * thing wearing `inputBase`, with the commit behaviour every other field here has.
+ */
+export function TextArea({ value, onCommit, disabled, ariaLabel, rows = 2, placeholder }: CommitProps & {
+  rows?: number;
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <textarea
+      className={cn(inputBase, "h-auto cursor-text select-text resize-none py-2")}
+      rows={rows}
+      value={draft}
+      disabled={disabled}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.blur();
+        if (e.key === "Escape") {
+          setDraft(value);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+/**
  * A filter field: unlike TextInput it reports every keystroke, because a filter that
  * waits for Enter is not filtering as you type. Escape empties it, and a clear button
  * shows while there is text so the mouse has the same way out.

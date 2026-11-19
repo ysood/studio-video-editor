@@ -12,6 +12,7 @@ export {
   Select,
   Slider,
   Switch,
+  TextArea,
   TextInput,
   Value,
   type RadioOption,

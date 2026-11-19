@@ -22,6 +22,7 @@
               "blur",
               "sharpen",
               "chromaKey",
+              "text",
               "pan",
               "loudness"
             ],
@@ -340,6 +341,54 @@
                   "color",
                   "similarity",
                   "blend"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Lettering drawn on the clip's picture: a title, a caption, a lower third. It is\npart of the picture from then on, so it moves, turns and fades with the clip.",
+                "properties": {
+                  "color": {
+                    "$ref": "#/$defs/Rgb",
+                    "description": "The colour of the lettering."
+                  },
+                  "plate": {
+                    "description": "How solid the dark plate behind the lettering is, 0 for none to 1000.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "size": {
+                    "description": "Height of the lettering in thousandths of the frame's height, 10 to 500.\n80 is a comfortable title, 45 a caption.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "text": {
+                    "description": "What it says, up to 500 characters. A line break starts a new line.",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "text",
+                    "type": "string"
+                  },
+                  "x": {
+                    "description": "Where it sits across the picture: 0 against the left edge, 500 centred,\n1000 against the right edge. It never leaves the picture.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "y": {
+                    "description": "Where it sits down the picture: 0 against the top, 500 centred, 1000\nagainst the bottom. 880 is where a lower third goes.",
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "text",
+                  "size",
+                  "color",
+                  "x",
+                  "y",
+                  "plate"
                 ],
                 "type": "object"
               },
@@ -2797,5 +2846,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.3.0"
+  "version": "2.4.0"
 }

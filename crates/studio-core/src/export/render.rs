@@ -25,7 +25,7 @@ use crate::model::{
 use crate::time::{parse_timecode, Frame, Micros, Rational};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -514,6 +514,7 @@ fn video_chain(
             | Effect::Blur { .. }
             | Effect::Sharpen { .. }
             | Effect::ChromaKey { .. }
+            | Effect::Text { .. }
             | Effect::Pan { .. }
             | Effect::Loudness { .. } => {}
         }
@@ -557,6 +558,7 @@ fn video_chain(
             | Effect::Denoise { .. }
             | Effect::Stabilize
             | Effect::ChromaKey { .. }
+            | Effect::Text { .. }
             | Effect::Pan { .. }
             | Effect::Loudness { .. } => {}
         }
@@ -575,6 +577,15 @@ fn video_chain(
             color.b,
             units(*similarity),
             units(*blend)
+        ));
+    }
+    if let Some(effect) = clip.effect(crate::effect::EffectKind::Text) {
+        // After the key, so lettering is not keyed, and before the turn and the
+        // fades, so it turns and fades as part of the picture it is on.
+        chain.push(draw_text(
+            effect,
+            f64::from(h) * sy,
+            title_font().as_deref(),
         ));
     }
     if t.rotation != 0 {
@@ -612,6 +623,104 @@ fn video_chain(
         seconds(rate, piece.at)
     ));
     graph.push_str(&chain.join(","));
+}
+
+/// The `drawtext` that puts a text effect on a picture.
+///
+/// Placed by expressions over the picture it is drawn on, whose size is not known
+/// here: it is whatever the fit made of the source. Sized by a number and not an
+/// expression, against `height`, the frame's height times the clip's own zoom, so a
+/// title is the same size on every clip of a sequence whatever shape its media is and
+/// grows when its clip does. `drawtext` does take an expression for a size, but with
+/// some fonts (the system's Helvetica among them) it then fails to start at all.
+fn draw_text(effect: &Effect, height: f64, font: Option<&Path>) -> String {
+    let Effect::Text {
+        text,
+        size,
+        color,
+        x,
+        y,
+        plate,
+    } = effect
+    else {
+        unreachable!("asked to draw an effect that is not text");
+    };
+    let mut options = Vec::new();
+    if let Some(font) = font {
+        options.push(format!(
+            "fontfile={}",
+            filter_value(&font.to_string_lossy())
+        ));
+    }
+    options.push(format!("text={}", filter_value(text)));
+    // Taken as written: without this `%{...}` in a title would be run as a function.
+    options.push("expansion=none".into());
+    let size = (height * units(*size)).round().max(1.0);
+    options.push(format!("fontsize={size}"));
+    options.push(format!(
+        "fontcolor=0x{:02X}{:02X}{:02X}",
+        color.r, color.g, color.b
+    ));
+    options.push(format!("x=(w-text_w)*{:.3}", units(*x)));
+    options.push(format!("y=(h-text_h)*{:.3}", units(*y)));
+    options.push(format!("line_spacing={}", (size * 0.2).round()));
+    if *plate > 0 {
+        let margin = (size * 0.3).round().max(1.0);
+        options.push(format!(
+            "box=1:boxcolor=0x000000@{:.3}:boxborderw={margin}",
+            units(*plate)
+        ));
+    }
+    format!("drawtext={}", options.join(":"))
+}
+
+/// A string as the value of a filter's option, so that the filter is handed exactly
+/// these characters whatever they are.
+///
+/// A filter graph is read twice. The graph reads it first, taking `,` `;` `[` `]` as
+/// its own and stripping one level of quotes and backslashes; the filter then reads
+/// what is left, taking `:` as the end of an option and stripping another. So the
+/// value is escaped for the filter, then that is escaped again for the graph. Every
+/// character either reader gives a meaning to gets a backslash, rather than the whole
+/// being quoted: inside quotes a quote cannot be written at all, and titles have
+/// apostrophes in them.
+fn filter_value(raw: &str) -> String {
+    let once = backslashed(raw, &['\\', '\'', ':']);
+    backslashed(&once, &['\\', '\'', ',', ';', '[', ']', ' ', '\n'])
+}
+
+fn backslashed(raw: &str, special: &[char]) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    for c in raw.chars() {
+        if special.contains(&c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A font to draw text in: the one named by `STUDIO_FONT`, or the first of the
+/// system's own plain sans serifs that is there. None leaves FFmpeg to find one,
+/// which works only where it was built with a font configuration.
+///
+/// One font and not a choice of them, for now: a font named in the document has to be
+/// on every machine that opens it, and that is a thing to solve on purpose (packaging
+/// already collects media and could collect fonts) rather than by storing a path.
+pub fn title_font() -> Option<PathBuf> {
+    const KNOWN: &[&str] = &[
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+    ];
+    std::env::var_os("STUDIO_FONT")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(KNOWN.iter().map(PathBuf::from))
+        .find(|font| font.is_file())
 }
 
 /// Everything done to one stretch of sound, up to but not including the mix.
@@ -656,7 +765,8 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
             | Effect::Lut { .. }
             | Effect::Blur { .. }
             | Effect::Sharpen { .. }
-            | Effect::ChromaKey { .. } => {}
+            | Effect::ChromaKey { .. }
+            | Effect::Text { .. } => {}
         }
     }
     let fades = piece.fades(true);

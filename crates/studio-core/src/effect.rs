@@ -12,7 +12,8 @@
 //! The order they apply in is fixed, and is the order of [`EffectKind`]: clean the
 //! picture up before grading it, grade before softening, key last. An order somebody
 //! could rearrange is a second thing to get wrong, and the cases where the other order
-//! is wanted are the cases for a proper node graph, which this is not.
+//! is wanted are the cases for a proper node graph, which this is not. Text is drawn
+//! after the key, so that lettering in the backdrop's colour is not keyed out with it.
 //!
 //! Every number is thousandths of its unit, for the reason the transform's are: the
 //! document holds no floats, so two documents that look the same are equal.
@@ -46,6 +47,7 @@ pub enum EffectKind {
     Blur,
     Sharpen,
     ChromaKey,
+    Text,
     Pan,
     Loudness,
 }
@@ -68,6 +70,7 @@ impl EffectKind {
             EffectKind::Blur => "blur",
             EffectKind::Sharpen => "sharpen",
             EffectKind::ChromaKey => "chromaKey",
+            EffectKind::Text => "text",
             EffectKind::Pan => "pan",
             EffectKind::Loudness => "loudness",
         }
@@ -132,6 +135,25 @@ pub enum Effect {
         /// How soft the edge of what is removed is, 0 to 1000.
         blend: Milli,
     },
+    /// Lettering drawn on the clip's picture: a title, a caption, a lower third. It is
+    /// part of the picture from then on, so it moves, turns and fades with the clip.
+    Text {
+        /// What it says, up to 500 characters. A line break starts a new line.
+        text: String,
+        /// Height of the lettering in thousandths of the frame's height, 10 to 500.
+        /// 80 is a comfortable title, 45 a caption.
+        size: Milli,
+        /// The colour of the lettering.
+        color: Rgb,
+        /// Where it sits across the picture: 0 against the left edge, 500 centred,
+        /// 1000 against the right edge. It never leaves the picture.
+        x: Milli,
+        /// Where it sits down the picture: 0 against the top, 500 centred, 1000
+        /// against the bottom. 880 is where a lower third goes.
+        y: Milli,
+        /// How solid the dark plate behind the lettering is, 0 for none to 1000.
+        plate: Milli,
+    },
     /// Moves a sound between the left and right speakers.
     Pan {
         /// -1000 is all the way left, 0 centred, 1000 all the way right.
@@ -153,6 +175,10 @@ pub const MAX_GAMMA: Milli = 10 * MILLI;
 pub const MIN_LUFS: Milli = -70 * MILLI;
 pub const MAX_LUFS: Milli = -5 * MILLI;
 pub const MAX_PATH_LEN: usize = 4096;
+pub const MIN_TEXT_SIZE: Milli = 10;
+pub const MAX_TEXT_SIZE: Milli = 500;
+/// In characters, not bytes: a title in Japanese is as long as it reads.
+pub const MAX_TEXT_CHARS: usize = 500;
 
 impl Effect {
     pub fn kind(&self) -> EffectKind {
@@ -165,6 +191,7 @@ impl Effect {
             Effect::Blur { .. } => EffectKind::Blur,
             Effect::Sharpen { .. } => EffectKind::Sharpen,
             Effect::ChromaKey { .. } => EffectKind::ChromaKey,
+            Effect::Text { .. } => EffectKind::Text,
             Effect::Pan { .. } => EffectKind::Pan,
             Effect::Loudness { .. } => EffectKind::Loudness,
         }
@@ -205,6 +232,23 @@ impl Effect {
                 similarity: similarity.clamp(10, MILLI),
                 blend: blend.clamp(0, MILLI),
             },
+            // The numbers are brought in range. The words are not touched: a title
+            // cut short to fit is a different title, so one too long is refused.
+            Effect::Text {
+                text,
+                size,
+                color,
+                x,
+                y,
+                plate,
+            } => Effect::Text {
+                text,
+                size: size.clamp(MIN_TEXT_SIZE, MAX_TEXT_SIZE),
+                color,
+                x: x.clamp(0, MILLI),
+                y: y.clamp(0, MILLI),
+                plate: plate.clamp(0, MILLI),
+            },
             Effect::Pan { balance } => Effect::Pan {
                 balance: balance.clamp(-MILLI, MILLI),
             },
@@ -220,6 +264,7 @@ impl Effect {
     pub fn is_valid(&self) -> bool {
         match self {
             Effect::Lut { path } => lut_path_ok(path),
+            Effect::Text { text, .. } => text_ok(text) && &self.clone().clamped() == self,
             other => &other.clone().clamped() == other,
         }
     }
@@ -237,6 +282,8 @@ impl Effect {
             Effect::Blur { radius } => *radius == 0,
             Effect::Sharpen { amount } => *amount == 0,
             Effect::Pan { balance } => *balance == 0,
+            // Nothing to read is nothing drawn, plate included.
+            Effect::Text { text, .. } => text.trim().is_empty(),
             _ => false,
         }
     }
@@ -253,9 +300,71 @@ pub fn lut_path_ok(path: &str) -> bool {
         && !path.contains(['\'', ':', ',', ';', '[', ']', '\\', '\n', '\r'])
 }
 
+/// Words a renderer can draw: not too many, and no control characters but the line
+/// break. Everything else, quotes, colons, percent signs and backslashes included, is
+/// the renderer's to escape; what somebody wants to say is not refused for being
+/// awkward to pass along.
+pub fn text_ok(text: &str) -> bool {
+    text.chars().count() <= MAX_TEXT_CHARS && !text.chars().any(|c| c.is_control() && c != '\n')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn title(text: &str) -> Effect {
+        Effect::Text {
+            text: text.into(),
+            size: 80,
+            color: Rgb {
+                r: 255,
+                g: 255,
+                b: 255,
+            },
+            x: 500,
+            y: 500,
+            plate: 0,
+        }
+    }
+
+    #[test]
+    fn text_takes_any_words_but_not_control_characters_or_too_many() {
+        assert!(title("It's 100%: \"done\", [really]; C:\\ok\nline two").is_valid());
+        assert!(title("日本語のタイトル").is_valid());
+        assert!(!title("tab\there").is_valid());
+        assert!(!title("bell\u{7}").is_valid());
+        assert!(title(&"字".repeat(MAX_TEXT_CHARS)).is_valid());
+        assert!(!title(&"a".repeat(MAX_TEXT_CHARS + 1)).is_valid());
+    }
+
+    #[test]
+    fn text_with_nothing_to_read_changes_nothing() {
+        assert!(title("  \n ").is_neutral());
+        assert!(!title("A").is_neutral());
+    }
+
+    #[test]
+    fn text_is_clamped_in_its_numbers_and_never_in_its_words() {
+        let wild = Effect::Text {
+            text: "Title".into(),
+            size: 9000,
+            color: Rgb { r: 1, g: 2, b: 3 },
+            x: -40,
+            y: 4000,
+            plate: 2000,
+        };
+        assert_eq!(
+            wild.clamped(),
+            Effect::Text {
+                text: "Title".into(),
+                size: MAX_TEXT_SIZE,
+                color: Rgb { r: 1, g: 2, b: 3 },
+                x: 0,
+                y: MILLI,
+                plate: MILLI,
+            }
+        );
+    }
 
     #[test]
     fn kinds_are_ordered_the_way_effects_apply() {
