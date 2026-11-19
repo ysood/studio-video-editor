@@ -271,6 +271,26 @@ export function overlayBox(
 }
 
 /** Whether a transform differs enough from another to be worth an edit. */
+/**
+ * Where in the clip's own picture a place on the stage is, as a share of the
+ * picture's width and height: 0, 0 is its top left corner and 1, 1 its bottom right.
+ *
+ * The other way through `overlayBox`: the box's affine is taken off, and what is left
+ * is measured against the box. So a click lands on the same spot of the picture
+ * however the clip has been moved, sized or turned.
+ */
+export function pictureShare(box: OverlayBox, at: Point): Point {
+  const [a, b, c, d, tx, ty] = box.affine;
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const [px, py] = [at.x - tx - middle.x, at.y - ty - middle.y];
+  const det = a * d - b * c;
+  // A picture scaled to nothing has no inside to click on.
+  if (Math.abs(det) < 1e-9 || box.width <= 0 || box.height <= 0) return { x: 0.5, y: 0.5 };
+  const qx = middle.x + (d * px - c * py) / det;
+  const qy = middle.y + (-b * px + a * py) / det;
+  return { x: (qx - box.x) / box.width, y: (qy - box.y) / box.height };
+}
+
 export function changed(a: Transform, b: Transform): boolean {
   return (
     a.position.x !== b.position.x ||

@@ -14,13 +14,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { Track } from "../bindings/Track";
-import { frameInClip, transformAt } from "../clip";
-import { moveClip } from "../edits";
+import { effectOf, frameInClip, transformAt } from "../clip";
+import { moveClip, setEffect } from "../edits";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
 import {
+  pictureShare,
   changed,
   clipQuad,
   dragged,
@@ -52,7 +53,19 @@ export interface Framing {
   /** True while a drag is running, so the stage can suppress its click. */
   dragging: boolean;
   onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
+  /** The corners of the selected clip's drawn mask, as shares of the box. */
+  points: Point[];
+  /**
+   * True while a click on the picture places a mask point, so the stage does not also
+   * take the click as play or pause.
+   */
+  placing: boolean;
 }
+
+/** How far a press may travel and still be a click that places a point. */
+const CLICK_SLACK = 4;
+/** As `MAX_MASK_POINTS` in the core. */
+const MAX_MASK_POINTS = 16;
 
 export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
   const selection = useEditor((s) => s.selection);
@@ -85,6 +98,16 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
   const box =
     transform && media && format && size ? overlayBox(transform, sourceSize(media, format), format, size) : null;
 
+  // The selected clip's drawn mask, when it has one, whose points are shown on the
+  // picture and, while the tool is on, placed by clicking it.
+  const maskDrawing = useEditor((s) => s.maskDrawing);
+  const mask = entry ? effectOf(entry.clip, "mask") : undefined;
+  const polygon = mask?.shape === "polygon" ? mask : null;
+  const drawing = useRef(false);
+  drawing.current = maskDrawing;
+  const press = useRef<Point | null>(null);
+  const points = polygon ? polygon.points.map((p) => ({ x: p.x / 1000, y: p.y / 1000 })) : [];
+
   // Act on a pointer, wherever it came from. Kept in a ref so the native listener does
   // not have to be torn down and rebuilt every time the selection changes.
   const act = useRef<(phase: string, at: Point, shift: boolean) => void>(() => {});
@@ -93,6 +116,26 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
     const stageNow = stageSize();
     if (!stageNow) return;
     const source = sourceSize(media, format);
+
+    // Placing points of a drawn mask: a click that does not travel puts one where
+    // it landed on the picture. The clip is not grabbed while this is on, or every
+    // click meant for a point would also nudge the clip.
+    if (drawing.current && polygon) {
+      if (phase === "down") {
+        press.current = at;
+        return;
+      }
+      if (phase !== "up" || !press.current) return;
+      const travelled = Math.hypot(at.x - press.current.x, at.y - press.current.y);
+      press.current = null;
+      if (locked || travelled > CLICK_SLACK || polygon.points.length >= MAX_MASK_POINTS || !box) return;
+      const share = pictureShare(box, at);
+      const within = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000);
+      void useEditor.getState().edit(
+        setEffect([entry.clip.id], { ...polygon, points: [...polygon.points, { x: within(share.x), y: within(share.y) }] }),
+      );
+      return;
+    }
 
     if (phase === "down") {
       if (locked) return;
@@ -160,6 +203,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
             y: size.height - (box.y + box.height),
             width: box.width,
             height: box.height,
+            points: points.map((p) => [p.x, p.y] as [number, number]),
             // The affine was worked out with y downwards, so flipping the space flips
             // the two terms that cross the axes, and the vertical shift.
             transform: [
@@ -213,5 +257,5 @@ export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
     [stage],
   );
 
-  return { box, dragging: preview !== null, onPointerDown };
+  return { box, points, placing: maskDrawing && polygon !== null, dragging: preview !== null, onPointerDown };
 }

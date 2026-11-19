@@ -88,6 +88,11 @@ interface EditorState {
   /** The OS menu bar carries the File and Edit menus (macOS), so the top bar omits its own. */
   nativeMenu: boolean;
   exportOpen: boolean;
+  /**
+   * Whether a click on the picture places a point of the selected clip's drawn mask,
+   * instead of grabbing the clip. View state: which tool is in the hand.
+   */
+  maskDrawing: boolean;
   newProjectOpen: boolean;
   pendingInsert: PendingInsert | null;
   /// Which sequence the window is showing. UI state: switching is not an edit.
@@ -114,6 +119,7 @@ interface EditorState {
   fail: (error: unknown) => void;
   setJob: (job: JobState | null) => void;
   setExportOpen: (open: boolean) => void;
+  setMaskDrawing: (on: boolean) => void;
   setNewProjectOpen: (open: boolean) => void;
   setPendingInsert: (pending: PendingInsert | null) => void;
   setActiveSequence: (id: string) => void;
@@ -160,6 +166,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   nativeMenu: false,
   workspace: currentWorkspace(),
   exportOpen: false,
+  maskDrawing: false,
   newProjectOpen: false,
   pendingInsert: null,
   activeSequenceId: null,
@@ -258,6 +265,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ workspace });
   },
   setExportOpen: (exportOpen) => set({ exportOpen }),
+  setMaskDrawing: (maskDrawing) => set({ maskDrawing }),
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setPendingInsert: (pendingInsert) => set({ pendingInsert }),
   // Switching timelines keeps each one's playhead, zoom and scroll where it was. A

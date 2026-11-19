@@ -42,7 +42,7 @@ function corners(box: OverlayBox): [number, number][] {
  * One box and one transform, the same pair the native surface is given, so what is drawn
  * here and what is drawn there come from the same arithmetic.
  */
-function Handles({ box }: { box: OverlayBox }) {
+function Handles({ box, points }: { box: OverlayBox; points: { x: number; y: number }[] }) {
   const [a, b, c, d, tx, ty] = box.affine;
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   return (
@@ -54,6 +54,23 @@ function Handles({ box }: { box: OverlayBox }) {
         <rect className="viewer-handle-box" x={box.x} y={box.y} width={box.width} height={box.height} />
         {corners(box).map(([x, y]) => (
           <rect key={`${x},${y}`} className="viewer-handle" x={x} y={y} />
+        ))}
+        {/* A drawn mask's outline and its corners, in the picture's own space so they
+            move and turn with it. The native surface draws the corners and not the
+            lines between them. */}
+        {points.length > 1 && (
+          <polygon
+            className="viewer-handle-box"
+            points={points.map((p) => `${box.x + p.x * box.width},${box.y + p.y * box.height}`).join(" ")}
+          />
+        )}
+        {points.map((p, index) => (
+          <rect
+            key={index}
+            className="viewer-handle"
+            x={box.x + p.x * box.width - HANDLE_SIZE / 2}
+            y={box.y + p.y * box.height - HANDLE_SIZE / 2}
+          />
         ))}
       </g>
     </svg>
@@ -292,7 +309,7 @@ export function ViewerPanel() {
           // A drag is not a click, so releasing after moving a clip must not also start
           // playback.
           onClick={() => {
-            if (!framing.dragging) togglePlay();
+            if (!framing.dragging && !framing.placing) togglePlay();
           }}
         >
           {missing && (
@@ -301,7 +318,7 @@ export function ViewerPanel() {
               <span>{missing.media.path}</span>
             </div>
           )}
-          {isBrowserPreview && framing.box && <Handles box={framing.box} />}
+          {isBrowserPreview && framing.box && <Handles box={framing.box} points={framing.points} />}
         </div>
       </div>
       <div className="viewer-transport">

@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { EditCommand } from "../bindings/EditCommand";
 import type { Effect } from "../bindings/Effect";
@@ -457,6 +457,14 @@ function CurvesSection({ clip, ids, locked }: Selected) {
 function MaskSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
   const mask = effectOf(clip, "mask");
+  const drawing = useEditor((s) => s.maskDrawing);
+  const setDrawing = useEditor((s) => s.setMaskDrawing);
+  // The tool is put down when there is no drawn mask left to add points to, so it is
+  // never on with nothing to act on, swallowing clicks meant for the clip.
+  const drawn = mask?.shape === "polygon";
+  useEffect(() => {
+    if (!drawn && drawing) setDrawing(false);
+  }, [drawn, drawing, setDrawing]);
   const change = (patch: Partial<Extract<Effect, { type: "mask" }>>) =>
     mask && void edit(setEffect(ids, { ...mask, ...patch }));
   const row = (label: string, key: "x" | "y" | "width" | "height" | "feather", max: number, resetTo: number) =>
@@ -502,6 +510,16 @@ function MaskSection({ clip, ids, locked }: Selected) {
           </Field>
           {mask.shape === "polygon" ? (
             <>
+              <Field label="Place on picture">
+                {/* While this is on, a click on the picture puts a point there, and
+                    the clip is not grabbed. The points are marked on the picture. */}
+                <Switch
+                  checked={drawing}
+                  disabled={locked || mask.points.length >= POINT_LIMITS.max}
+                  ariaLabel="Click on the picture to add points to the mask"
+                  onChange={setDrawing}
+                />
+              </Field>
               {mask.points.map((point, index) => (
                 <Field key={index} label={`Point ${index + 1} %`}>
                   <div className="clip-point">

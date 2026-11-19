@@ -9,4 +9,9 @@ export type ViewerOverlay = { x: number, y: number, width: number, height: numbe
 /**
  * `a`, `b`, `c`, `d`, `tx`, `ty` of the clip's transform.
  */
-transform: [number, number, number, number, number, number], };
+transform: [number, number, number, number, number, number], 
+/**
+ * The corners of the clip's drawn mask, each as a share of the box's width and
+ * height from its top left. Empty when it has none.
+ */
+points: Array<[number, number]>, };

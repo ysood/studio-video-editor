@@ -586,7 +586,7 @@ pub fn viewer_sync(
 /// Where the viewer should draw the handles, in the surface's own coordinates with y
 /// measured from the bottom. The web layer converts, because it is the side that knows
 /// the stage's size (ADR-0006).
-#[derive(Debug, Clone, Copy, serde::Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ViewerOverlay {
@@ -596,6 +596,10 @@ pub struct ViewerOverlay {
     pub height: f64,
     /// `a`, `b`, `c`, `d`, `tx`, `ty` of the clip's transform.
     pub transform: [f64; 6],
+    /// The corners of the clip's drawn mask, each as a share of the box's width and
+    /// height from its top left. Empty when it has none.
+    #[serde(default)]
+    pub points: Vec<[f64; 2]>,
 }
 
 /// The handles' box, or `None` to take them away. Called whenever the selection or the
@@ -612,6 +616,7 @@ pub fn viewer_set_overlay(window: tauri::WebviewWindow, overlay: Option<ViewerOv
                 width: o.width,
                 height: o.height,
                 transform: o.transform,
+                points: o.points,
             }),
         );
     });

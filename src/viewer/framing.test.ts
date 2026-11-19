@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import type { Transform } from "../bindings/Transform";
 import { IDENTITY, MILLI } from "../transform";
-import { clipQuad, dragged, fittedRect, grabAt, overlayBox, placePoint, toFrame } from "./framing";
+import { clipQuad, dragged, fittedRect, grabAt, overlayBox, pictureShare, placePoint, toFrame, toStage } from "./framing";
 
 const HD: SequenceFormat = { width: 1920, height: 1080, frameRate: { num: 24, den: 1 }, sampleRate: 48000 };
 const FRAME = { width: HD.width, height: HD.height };
@@ -219,5 +219,42 @@ describe("overlayBox", () => {
     const box = overlayBox(IDENTITY, FULL, HD, stage);
     expect(box).toMatchObject({ x: 0, y: 0, width: 960, height: 540 });
     expect(box.affine).toEqual([1, 0, -0, 1, 0, 0]);
+  });
+});
+
+describe("pictureShare", () => {
+  const format = { width: 1920, height: 1080, frameRate: { num: 24, den: 1 }, sampleRate: 48000 };
+  const stage = { width: 960, height: 540 };
+  const source = { width: 1920, height: 1080 };
+
+  it("reads the corners and the middle of an untouched picture", () => {
+    const box = overlayBox(IDENTITY, source, format, stage);
+    expect(pictureShare(box, { x: 0, y: 0 })).toEqual({ x: 0, y: 0 });
+    expect(pictureShare(box, { x: 960, y: 540 })).toEqual({ x: 1, y: 1 });
+    expect(pictureShare(box, { x: 480, y: 270 })).toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  it("finds the same spot of the picture however the clip is moved, sized and turned", () => {
+    const moved = {
+      ...IDENTITY,
+      position: { x: 300_000, y: -120_000 },
+      scale: { x: 500, y: 750 },
+      rotation: 30_000,
+    };
+    const box = overlayBox(moved, source, format, stage);
+    // Where the clip's own corners are on the stage is what `clipQuad` says, and
+    // those are the picture's corners.
+    const quad = clipQuad(moved, source, { width: 1920, height: 1080 });
+    const corners = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ];
+    quad.forEach((corner, index) => {
+      const share = pictureShare(box, toStage(corner, { width: 1920, height: 1080 }, stage));
+      expect(share.x).toBeCloseTo(corners[index]!.x, 6);
+      expect(share.y).toBeCloseTo(corners[index]!.y, 6);
+    });
   });
 });

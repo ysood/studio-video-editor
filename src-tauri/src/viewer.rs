@@ -220,7 +220,7 @@ pub fn segments(project: &Project, sequence: &Sequence) -> Vec<Segment> {
 /// way AppKit measures. The web layer does that conversion, because it is the side that
 /// knows the stage's size and already converts the surface's own rect the same way. This
 /// module positions what it is given and works nothing out (ADR-0006).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Overlay {
     pub x: f64,
     pub y: f64,
@@ -228,6 +228,8 @@ pub struct Overlay {
     pub height: f64,
     /// `a`, `b`, `c`, `d`, `tx`, `ty` of the clip's transform.
     pub transform: [f64; 6],
+    /// The corners of the clip's drawn mask, as shares of the box from its top left.
+    pub points: Vec<[f64; 2]>,
 }
 
 /// A mouse event over the picture, in the surface's own coordinates with y measured from
@@ -392,12 +394,39 @@ impl Surface {
                 let corners = [(0.0, 0.0), (right, 0.0), (right, bottom), (0.0, bottom)];
                 // Safety: the sublayers are the four marks added in `overlay_layer`,
                 // and nothing else ever touches this layer's children.
+                // After the four corner marks, one more for each corner of a drawn
+                // mask, centred on it. A layer measures up from the bottom of its
+                // box and the points are counted down from the top.
+                let mut places: Vec<(f64, f64)> = corners.to_vec();
+                places.extend(o.points.iter().map(|[x, y]| {
+                    (
+                        x * o.width - HANDLE_SIZE / 2.0,
+                        (1.0 - y) * o.height - HANDLE_SIZE / 2.0,
+                    )
+                }));
+                // As many marks as there are places for them, made and taken away
+                // as the mask gains and loses points.
+                let have = unsafe { self.overlay.sublayers() }.map_or(0, |marks| marks.len());
+                for _ in have..places.len() {
+                    let mark = CALayer::layer();
+                    mark.setBackgroundColor(Some(&accent()));
+                    self.overlay.addSublayer(&mark);
+                }
+                // Safety: the sublayers are the marks added here and in
+                // `overlay_layer`, and nothing else ever touches this layer's children.
                 if let Some(marks) = unsafe { self.overlay.sublayers() } {
-                    for (mark, (cx, cy)) in marks.iter().zip(corners) {
-                        mark.setFrame(CGRect::new(
-                            CGPoint::new(cx, cy),
-                            CGSize::new(HANDLE_SIZE, HANDLE_SIZE),
-                        ));
+                    for (index, mark) in marks.iter().enumerate() {
+                        match places.get(index) {
+                            Some((cx, cy)) => {
+                                mark.setHidden(false);
+                                mark.setFrame(CGRect::new(
+                                    CGPoint::new(*cx, *cy),
+                                    CGSize::new(HANDLE_SIZE, HANDLE_SIZE),
+                                ));
+                            }
+                            // One left over from a mask that had more points.
+                            None => mark.setHidden(true),
+                        }
                     }
                 }
             }
