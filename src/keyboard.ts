@@ -29,6 +29,10 @@ export function useShortcut(handler: ShortcutHandler) {
 /** App-level shortcuts. The native menu declares the same accelerators. */
 function appAction(event: KeyboardEvent): MenuAction | null {
   if (!(event.metaKey || event.ctrlKey)) return null;
+  // By the key and not the character: with Shift held, the character is "!" on one
+  // keyboard layout and something else on the next.
+  if (event.shiftKey && event.code === "Digit1") return "workspaceEdit";
+  if (event.shiftKey && event.code === "Digit2") return "workspaceAssistant";
   switch (event.key.toLowerCase()) {
     case "z":
       return event.shiftKey ? "redo" : "undo";

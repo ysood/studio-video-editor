@@ -7,6 +7,7 @@ import { useEditor } from "./store";
 import type { MenuAction } from "./bindings/MenuAction";
 import type { SequenceFormat } from "./bindings/SequenceFormat";
 import { isTextInput } from "./focus";
+import { useChat } from "./panels/chat-store";
 import { resetLayout } from "./workspace/layout";
 import { activeSequence } from "./sequences";
 
@@ -182,5 +183,11 @@ export function runAction(action: MenuAction, from: "ui" | "keyboard" | "menu" =
       return void (action === "undo" ? store.undo() : store.redo());
     case "resetLayout":
       return resetLayout();
+    case "workspaceEdit":
+      return store.setWorkspace("edit");
+    case "workspaceAssistant":
+      return store.setWorkspace("assistant");
+    case "assistantTools":
+      return useChat.getState().setToolsOpen(true);
   }
 }

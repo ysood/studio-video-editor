@@ -30,10 +30,16 @@ pub enum MenuAction {
     Undo,
     Redo,
     ResetLayout,
+    /// Show the editing workspace.
+    WorkspaceEdit,
+    /// Show the workspace that gives the assistant the room.
+    WorkspaceAssistant,
+    /// Choose what the assistant is allowed to do.
+    AssistantTools,
 }
 
 impl MenuAction {
-    const ALL: [MenuAction; 10] = [
+    const ALL: [MenuAction; 13] = [
         MenuAction::NewProject,
         MenuAction::OpenProject,
         MenuAction::CloseProject,
@@ -44,6 +50,9 @@ impl MenuAction {
         MenuAction::Undo,
         MenuAction::Redo,
         MenuAction::ResetLayout,
+        MenuAction::WorkspaceEdit,
+        MenuAction::WorkspaceAssistant,
+        MenuAction::AssistantTools,
     ];
 
     pub fn id(self) -> &'static str {
@@ -58,6 +67,9 @@ impl MenuAction {
             MenuAction::Undo => "undo",
             MenuAction::Redo => "redo",
             MenuAction::ResetLayout => "resetLayout",
+            MenuAction::WorkspaceEdit => "workspaceEdit",
+            MenuAction::WorkspaceAssistant => "workspaceAssistant",
+            MenuAction::AssistantTools => "assistantTools",
         }
     }
 
@@ -157,6 +169,24 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .fullscreen()
         .build()?;
 
+    // The same two the bar along the bottom of the window switches between, and the
+    // one dialog that says what the assistant may do. Here as well as in the window
+    // because a menu is where somebody looks for a thing they cannot see a button for.
+    let workspace = SubmenuBuilder::new(app, "Workspace")
+        .item(&item(
+            MenuAction::WorkspaceEdit,
+            "Edit",
+            Some("CmdOrCtrl+Shift+1"),
+        )?)
+        .item(&item(
+            MenuAction::WorkspaceAssistant,
+            "Assistant",
+            Some("CmdOrCtrl+Shift+2"),
+        )?)
+        .separator()
+        .item(&item(MenuAction::AssistantTools, "Assistant Tools…", None)?)
+        .build()?;
+
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
@@ -165,7 +195,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .build()?;
 
     let menu = MenuBuilder::new(app)
-        .items(&[&app_menu, &file, &edit, &view, &window])
+        .items(&[&app_menu, &file, &edit, &view, &workspace, &window])
         .build()?;
     app.set_menu(menu)?;
     app.manage(NativeMenu { undo, redo, export });
