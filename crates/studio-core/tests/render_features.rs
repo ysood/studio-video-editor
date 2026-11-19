@@ -1503,6 +1503,33 @@ fn moving_the_clips_apart_turns_a_dissolve_back_into_a_fade() {
     assert_eq!(clip.fade_in, 24, "the fade itself is kept");
 }
 
+// ---- placement in time ----
+
+#[test]
+fn a_clip_starts_on_the_frame_it_is_placed_at_and_not_the_one_before() {
+    require_ffmpeg!();
+    // Twenty frames at 24 a second is 0.8333... seconds, which no decimal says exactly.
+    // Written to six places it is a hair short of twenty ticks, and a timestamp that
+    // is cut off rather than rounded put the clip on frame nineteen.
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let green = colour(dir.path(), "green.mp4", "0x00FF00", 2);
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&green));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 48);
+    s.picture(over, v2, 20, 20);
+    let out = s.render_h264(dir.path(), "out.mp4");
+    let green_at = |frame: f64| {
+        let [r, g, _] = rgb_at(&out, frame / 24.0, 160, 90);
+        g > 150 && r < 100
+    };
+    assert!(!green_at(19.0), "not yet at frame nineteen");
+    assert!(green_at(20.0), "there at frame twenty");
+    assert!(green_at(39.0), "still there on its last frame");
+    assert!(!green_at(40.0), "and gone on the frame after");
+}
+
 // ---- text ----
 
 /// Whether this FFmpeg can draw text at all: `drawtext` needs a build with FreeType,

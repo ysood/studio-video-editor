@@ -344,7 +344,7 @@ impl<'a> Piece<'a> {
     /// stretch is placed on the output's clock again straight after.
     fn clock(&self, fades: &Fades, rate: Rational) -> Option<String> {
         (self.into > 0 && (fades.fade_in > 0 || fades.fade_out > 0))
-            .then(|| format!("PTS-STARTPTS+{}/TB", seconds(rate, self.into)))
+            .then(|| format!("PTS-STARTPTS+round({}/TB)", seconds(rate, self.into)))
     }
 }
 
@@ -770,8 +770,11 @@ fn video_chain(
             seconds(rate, fades.fade_out)
         ));
     }
+    // Rounded to a whole tick, because `setpts` cuts a fraction off rather than
+    // rounding it: a start of twenty frames is 0.833333 seconds, a hair under twenty
+    // ticks, and without this the clip was put on a frame early.
     chain.push(format!(
-        "setpts=PTS-STARTPTS+{}/TB",
+        "setpts=PTS-STARTPTS+round({}/TB)",
         seconds(rate, piece.at)
     ));
     graph.push_str(&chain.join(","));
@@ -1119,7 +1122,7 @@ pub fn plan(
             // and back on the output's straight after.
             let _ = write!(
                 filters,
-                "[{video}]setpts=PTS+{offset}/TB,subtitles=filename={},setpts=PTS-{offset}/TB[subbed];",
+                "[{video}]setpts=PTS+round({offset}/TB),subtitles=filename={},setpts=PTS-round({offset}/TB)[subbed];",
                 filter_value(path)
             );
             video = "subbed".to_string();
@@ -1493,7 +1496,10 @@ mod tests {
             .position(|a| a == "-filter_complex")
             .unwrap()
             + 1];
-        assert!(graph.contains("setpts=PTS-STARTPTS+0.500000/TB"), "{graph}");
+        assert!(
+            graph.contains("setpts=PTS-STARTPTS+round(0.500000/TB)"),
+            "{graph}"
+        );
         assert!(graph.contains("adelay=24000S:all=1"), "{graph}");
         assert!(graph.contains("amix=inputs=3"));
     }
@@ -1776,7 +1782,7 @@ mod tests {
         let picture = |input: usize, at: &str| {
             format!(
                 "[{input}:v]fps=24/1,scale=1920:1080:force_original_aspect_ratio=decrease,\
-                 setsar=1,format=yuva420p,setpts=PTS-STARTPTS+{at}/TB[v{input}];"
+                 setsar=1,format=yuva420p,setpts=PTS-STARTPTS+round({at}/TB)[v{input}];"
             )
         };
         let sound = |input: usize, delay: u32| {
@@ -1936,7 +1942,7 @@ mod tests {
         );
         let graph = graph_of(&plan);
         assert!(
-            video_chain_of(&graph).ends_with("setpts=PTS-STARTPTS+0.500000/TB"),
+            video_chain_of(&graph).ends_with("setpts=PTS-STARTPTS+round(0.500000/TB)"),
             "still placed at 12 frames"
         );
         // The mix runs to the end of the longest clip, which is the other one.
@@ -2004,7 +2010,7 @@ mod tests {
         let graph = graph(&project);
         let picture = video_chain_of(&graph);
         assert!(
-            picture.contains("fade=t=in:st=0:d=0.500000:alpha=1,fade=t=out:st=1.750000:d=0.250000:alpha=1,setpts=PTS-STARTPTS+0.500000/TB"),
+            picture.contains("fade=t=in:st=0:d=0.500000:alpha=1,fade=t=out:st=1.750000:d=0.250000:alpha=1,setpts=PTS-STARTPTS+round(0.500000/TB)"),
             "{picture}"
         );
         let sound = audio_chain_of(&graph);
@@ -2345,7 +2351,7 @@ mod tests {
         );
         let graph = graph_of(&plan);
         assert!(
-            video_chain_of(&graph).ends_with("setpts=PTS-STARTPTS+0.000000/TB"),
+            video_chain_of(&graph).ends_with("setpts=PTS-STARTPTS+round(0.000000/TB)"),
             "{graph}"
         );
         assert!(
@@ -2378,7 +2384,10 @@ mod tests {
         // 6 + 38 = 44 frames is 1.833333 s; ten frames last 0.416667 s.
         assert_eq!(seeks[0], ("1.833333", "0.416667"),);
         assert_eq!(seeks[1], ("0.000000", "0.416667"));
-        assert!(graph.contains("setpts=PTS-STARTPTS+2.083333/TB"), "{graph}");
+        assert!(
+            graph.contains("setpts=PTS-STARTPTS+round(2.083333/TB)"),
+            "{graph}"
+        );
         assert!(graph.contains("adelay=100000S:all=1"), "{graph}");
     }
 
@@ -2422,8 +2431,8 @@ mod tests {
         // The fade out begins 36 frames into the clip, which is 1.5 s, whatever the range.
         assert!(
             picture.contains(
-                "setpts=PTS-STARTPTS+0.250000/TB,fade=t=in:st=0:d=0.500000:alpha=1,\
-                 fade=t=out:st=1.500000:d=0.500000:alpha=1,setpts=PTS-STARTPTS+0.000000/TB"
+                "setpts=PTS-STARTPTS+round(0.250000/TB),fade=t=in:st=0:d=0.500000:alpha=1,\
+                 fade=t=out:st=1.500000:d=0.500000:alpha=1,setpts=PTS-STARTPTS+round(0.000000/TB)"
             ),
             "{picture}"
         );
@@ -2432,7 +2441,7 @@ mod tests {
         let sound = chain(&graph, "[3:a]", "[a3]");
         assert!(
             sound.contains(
-                "asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.500000,\
+                "asetpts=PTS-STARTPTS+round(0.250000/TB),afade=t=in:st=0:d=0.500000,\
                  afade=t=out:st=1.500000:d=0.500000,asetpts=PTS-STARTPTS,adelay=0S:all=1"
             ),
             "{sound}"
@@ -2456,7 +2465,7 @@ mod tests {
         let picture = video_chain_of(&graph);
         assert!(
             picture.contains(
-                "setpts=PTS-STARTPTS+1.583333/TB,fade=t=out:st=1.500000:d=0.500000:alpha=1"
+                "setpts=PTS-STARTPTS+round(1.583333/TB),fade=t=out:st=1.500000:d=0.500000:alpha=1"
             ),
             "{picture}"
         );
@@ -2476,7 +2485,9 @@ mod tests {
         });
         let joined = still_of(&project, 20, "/out/a.png").unwrap().join(" ");
         assert!(
-            joined.contains("setpts=PTS-STARTPTS+0.333333/TB,fade=t=in:st=0:d=0.500000:alpha=1"),
+            joined.contains(
+                "setpts=PTS-STARTPTS+round(0.333333/TB),fade=t=in:st=0:d=0.500000:alpha=1"
+            ),
             "{joined}"
         );
         // Past the fade there is nothing to time.
