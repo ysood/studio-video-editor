@@ -224,6 +224,16 @@ handle ten across, and the number, not the slider, carrying the reading.
   of the section heading (`Section action`) for the section. It keeps its column when
   there is nothing to reset, so the row does not reflow. Double clicking a slider resets
   it too.
+- **A field is shorter than its row** (`rows-compact`, applied by `Section`). Measured
+  against Resolve 21's inspector at the same scale: its rows are on a 19 point pitch
+  and its number fields are 15 points tall, so every field has about 4 points of air
+  around it; its slider is about a third of the panel's width, with a 1.5 point rail
+  and a 7 point handle; the number is about an eighth. Studio's row is `size.control`
+  (28) and its slider and number were already in those proportions (36% and 15%, a 2
+  pixel rail, a 10 pixel handle), but its fields were 28 tall in a 28 row, so stacked
+  fields shared an edge and a column of numbers read as one box with lines in it. A
+  field in a section is now `size.controlSmall` (24) in the same 28 row. No token
+  changed value.
 - **A section that is either on or off leads with a `Switch`** (`Section lead`), as an
   effect does. A `Checkbox` says a thing is true; a `Switch` says a thing is running.
 
@@ -233,7 +243,8 @@ The bar along the bottom of the window is `size.statusbar`, the same height as e
 other bar, and carries the workspace switch in its centre: Edit (every panel) and
 Assistant (the conversation down the left at a quarter of the window, the viewer and the
 timeline beside it). Each workspace keeps its own saved arrangement
-(`src/workspace/layout.ts`).
+(`src/workspace/layout.ts`). The same two are in the native Workspace menu
+(Cmd+Shift+1 and Cmd+Shift+2), with Assistant Tools under them.
 
 Stacking is `src/theme/layers.ts`, not a theme: `--z-raised`, `--z-sticky`, `--z-overlay`,
 reached as `z-raised`, `z-sticky`, `z-overlay`. How things stack is a fact about the

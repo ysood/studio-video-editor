@@ -5,6 +5,9 @@
   overflow-y: auto;
   margin: 0 calc(-1 * var(--space-3));
   padding: 0 var(--space-3);
+  /* Room kept for the scrollbar whether or not it is showing, so it does not lie
+     over the end of each row when it does. */
+  scrollbar-gutter: stable;
   /* A rule under the list, so that where it is cut off by its own height reads as a
      list that scrolls rather than as one that ends. */
   border-bottom: var(--border-width) solid var(--color-border-subtle);
@@ -28,6 +31,12 @@
   align-items: center;
   gap: var(--space-4);
   min-height: var(--size-control);
+}
+
+/* A tool sits under its area, a step in: with every switch in one column the area's
+   own switch read as one more tool rather than as the thing that moves them all. */
+.tool-row {
+  padding-left: var(--space-7);
 }
 
 .tool-area-head h3 {

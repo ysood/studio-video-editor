@@ -137,7 +137,7 @@ export function Section({ title, children, surface, lead, action }: {
   return (
     <section
       className={cn(
-        "border-b border-edge p-6 [&_[data-note]]:mx-0 [&_[data-note]]:my-2",
+        "rows-compact border-b border-edge p-6 [&_[data-note]]:mx-0 [&_[data-note]]:my-2",
         // An inset section is a well; the panel body spaces wells, so no margins here.
         "data-[surface]:rounded-panel data-[surface]:border-b-0 data-[surface]:bg-panel",
       )}

@@ -272,6 +272,22 @@
     var(--size-field-label) minmax(0, 1fr) var(--size-field-number) var(--size-control-small);
 }
 
+/*
+  Rows of fields stacked in a panel section. A row is `size.control` tall, and a field
+  that tall fills its row, so two stacked fields touched: the bottom edge of one was
+  the top edge of the next. Here the field is the small control's height inside the
+  same row, which leaves air above and below it without making the panel any longer.
+  It is how Resolve's inspector is built (a 15 point field on a 19 point pitch), and
+  the reason a column of its numbers reads as separate values. Colour wells keep
+  their own size, and a text area is as tall as its lines.
+*/
+@utility rows-compact {
+  & input:not([type="color"]),
+  & [role="combobox"] {
+    height: var(--size-control-small);
+  }
+}
+
 @utility grid-lead {
   grid-template-columns: auto minmax(0, 1fr);
 }
