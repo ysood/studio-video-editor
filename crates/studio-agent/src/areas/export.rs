@@ -279,11 +279,18 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
         }
         "export.still" => {
             let args: StillArgs = crate::parse(arguments, revision)?;
-            let extension = if args.path.to_ascii_lowercase().ends_with(".png") {
-                "png"
-            } else {
-                "jpg"
-            };
+            let lower = args.path.to_ascii_lowercase();
+            let extension = ["png", "jpg", "jpeg"]
+                .into_iter()
+                .find(|e| lower.ends_with(&format!(".{e}")))
+                .ok_or_else(|| {
+                    ToolError::new(
+                        ToolErrorCode::InvalidArgument,
+                        format!("a still is a PNG or a JPEG, and {} is neither", args.path),
+                        revision,
+                    )
+                    .with_remedy("end the path in .png or .jpg")
+                })?;
             let output = destination(ctx, &args.path, Some(extension), args.overwrite)?;
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;

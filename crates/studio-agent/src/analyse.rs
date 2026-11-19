@@ -175,12 +175,22 @@ impl<'a> Target<'a> {
                 let (start, end) = (self.frame_at(span.start_us), self.frame_at(span.end_us));
                 // One that maps to no frames at all, at speed, is not worth acting on.
                 (end > start).then(|| {
-                    json!({
+                    let mut span = json!({
                         "start": start,
                         "startTimecode": timecode(start, rate),
                         "end": end,
                         "endTimecode": timecode(end, rate),
-                    })
+                    });
+                    // Only what was looked at is known. A stretch that runs to the
+                    // clip's edge may well carry on in the media past it, so it says
+                    // so rather than passing for one that happens to stop there.
+                    if start == self.clip.start {
+                        span["fromClipStart"] = json!(true);
+                    }
+                    if end == self.clip.end() {
+                        span["toClipEnd"] = json!(true);
+                    }
+                    span
                 })
             })
             .collect()
@@ -267,6 +277,10 @@ pub(crate) fn loudness(ctx: &Context<'_>, arguments: Value) -> Result<Value, Too
             "truePeakDbtp": round(measured.true_peak_dbtp),
             "rangeLu": round(measured.range_lu),
             "gainApplied": target.clip.gain,
+            // What is heard: the recording, and the level the clip puts on top of it.
+            "playedLufs": round(
+                measured.integrated_lufs + studio_core::model::units(target.clip.gain),
+            ),
             "from": start,
         })),
         // Not a failure: a stretch with nothing in it has no loudness to report, and

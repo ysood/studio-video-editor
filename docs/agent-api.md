@@ -232,6 +232,24 @@ function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gi
   `CATALOGUE_VERSION` is bumped and the snapshot regenerated with
   `STUDIO_UPDATE_SNAPSHOT=1`
 
+- every object a caller can write closed at every depth, not only the top: `settings`
+  on a render and `effect` on a clip refuse a field they do not name
+- no definition carried that the tool's schema does not reach. Each command's schema
+  used to bring every shared type with it, which made the published catalogue five times
+  the size it needed to be; `schema::prune_defs` keeps only what is referenced
+
 At run time `call` adds: an argument the schema does not name is refused with the
 spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dropped, and
-a number where thousandths are wanted is refused rather than rounded.
+a number where thousandths are wanted is refused rather than rounded, with a remedy
+that says what the unit is ("1.5 is written 1500").
+
+## Looking inside the media
+
+`media.find_silence`, `media.find_cuts`, `media.find_black` and `media.measure_loudness`
+take a clip and answer in timeline frames, mapped through the clip's position and speed
+(`src/analyse.rs`). A stretch that runs to the edge of the clip says so
+(`fromClipStart`, `toClipEnd`), because only what the clip shows was looked at and the
+media may carry on. Loudness is reported as recorded and as played, with the clip's own
+level added. In a read, a clip's effects are their names when brief and their full
+settings when `detail` is `full`, so a caller can read what something is set to before
+changing it.

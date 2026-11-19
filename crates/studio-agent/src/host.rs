@@ -115,7 +115,9 @@ pub trait Host {
     /// arguments are a vector the catalogue built and the output is text the catalogue
     /// parses, so a host needs to know nothing about what is being done.
     fn ffmpeg(&self, _args: &[String]) -> Result<String, ToolError> {
-        Err(unsupported("this"))
+        Err(unsupported(
+            "running FFmpeg, which analysis and stills need,",
+        ))
     }
 }
 

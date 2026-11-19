@@ -56,7 +56,7 @@ pub use tool::{Annotations, Area, Surface, Tool};
 /// Changed whenever a tool is added, removed or renamed, or an argument or a result
 /// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
 /// when it moves without this moving with it, so the surface cannot change by accident.
-pub const CATALOGUE_VERSION: &str = "2.1.0";
+pub const CATALOGUE_VERSION: &str = "2.2.0";
 
 /// The argument every tool that changes something accepts, on top of its own.
 pub const EXPECTED_REVISION: &str = "expectedRevision";
@@ -216,7 +216,9 @@ fn sealed(mut tool: Tool) -> Tool {
         }
     }
     input.insert("additionalProperties".into(), json!(false));
-    tool.input_schema = Value::Object(input);
+    let mut input = Value::Object(input);
+    schema::prune_defs(&mut input);
+    tool.input_schema = input;
     tool
 }
 
@@ -395,11 +397,32 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value).map_err(|e| {
         let message = e.to_string();
         let error = ToolError::bad_arguments(message.clone(), revision);
-        if message.contains("missing field") {
-            return error.with_remedy("the tool's input schema lists what is required");
+        if let Some(remedy) = remedy_for(&message) {
+            return error.with_remedy(remedy);
         }
         error
     })
+}
+
+/// What to do about an argument that would not parse, for the two ways it usually goes
+/// wrong.
+pub(crate) fn remedy_for(message: &str) -> Option<&'static str> {
+    if message.contains("missing field") {
+        return Some("the tool's input schema lists what is required");
+    }
+    // The document keeps no fractions: every amount is a whole count of thousandths.
+    // A caller that writes 1.5 has the right idea in the wrong unit, and serde's own
+    // words for it, "invalid type: floating point", do not say which unit is right.
+    if message.contains("floating point") {
+        return Some(
+            "amounts are whole thousandths, never fractions: 1.5 is written 1500, \
+             half is 500, and -6.5 dB is -6500",
+        );
+    }
+    if message.contains("unknown field") || message.contains("unknown variant") {
+        return Some("the tool's input schema lists the names it accepts, and they are camelCase");
+    }
+    None
 }
 
 /// Bring media into the bin.

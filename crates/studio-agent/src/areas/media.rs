@@ -97,7 +97,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Measure how loud a clip is",
             "Measures the sound under one clip to the broadcast standard: integrated \
              loudness in LUFS, true peak, and loudness range. Measures the media as \
-             recorded and reports the level the clip adds separately. Streaming \
+             recorded (integratedLufs) and with the clip's own level added \
+             (playedLufs). Streaming \
              platforms ask for about -14 LUFS and broadcast for -23.",
             crate::schema_of::<crate::analyse::LoudnessArgs>(),
             false,

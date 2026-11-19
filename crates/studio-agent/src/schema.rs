@@ -68,3 +68,59 @@ fn without_tag(branch: &Value, defs: Option<Value>) -> Value {
 pub fn nothing() -> Value {
     serde_json::json!({ "type": "object", "properties": {} })
 }
+
+/// Drop the definitions a schema carries and never refers to.
+///
+/// Every branch of the command schema is handed all of its definitions, because any of
+/// them might be needed, and most are not: a tool that takes a clip and a number was
+/// carrying the description of a media asset. A caller pays for every one of those on
+/// every turn, so what is published keeps only what it reaches, followed through
+/// definitions that refer to other definitions.
+pub fn prune_defs(schema: &mut Value) {
+    fn references(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if let Some(name) = map
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|r| r.strip_prefix("#/$defs/"))
+                {
+                    out.push(name.to_string());
+                }
+                map.values().for_each(|child| references(child, out));
+            }
+            Value::Array(items) => items.iter().for_each(|child| references(child, out)),
+            _ => {}
+        }
+    }
+
+    let Some(defs) = schema.get("$defs").and_then(Value::as_object).cloned() else {
+        return;
+    };
+    // Start from what the schema itself names, leaving its definitions out, then keep
+    // adding whatever those definitions name until nothing new turns up.
+    let mut body = schema.clone();
+    if let Some(object) = body.as_object_mut() {
+        object.remove("$defs");
+    }
+    let mut pending = Vec::new();
+    references(&body, &mut pending);
+    let mut kept: Map<String, Value> = Map::new();
+    while let Some(name) = pending.pop() {
+        if kept.contains_key(&name) {
+            continue;
+        }
+        if let Some(definition) = defs.get(&name) {
+            references(definition, &mut pending);
+            kept.insert(name, definition.clone());
+        }
+    }
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    if kept.is_empty() {
+        object.remove("$defs");
+    } else {
+        object.insert("$defs".into(), Value::Object(kept));
+    }
+}

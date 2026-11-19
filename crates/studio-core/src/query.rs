@@ -15,7 +15,7 @@
 //! caller, because only the shell knows, and keeping it out leaves these functions pure
 //! and testable.
 
-use crate::effect::EffectKind;
+use crate::effect::Effect;
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
 use crate::model::{Clip, MediaKind, Milli, Project, Sequence, SequenceFormat, Track, TrackKind};
 use crate::select;
@@ -98,8 +98,8 @@ pub struct ClipSummary {
     pub fade_out: Frame,
     /// Thousandths of a decibel from the level it was recorded at.
     pub gain: Milli,
-    /// Which effects are on the clip, in the order they apply.
-    pub effects: Vec<EffectKind>,
+    /// The effects on the clip and what each is set to, in the order they apply.
+    pub effects: Vec<Effect>,
 }
 
 /// One track and what is on it.
@@ -199,7 +199,7 @@ pub fn clip_summary(
         fade_in: clip.fade_in,
         fade_out: clip.fade_out,
         gain: clip.gain,
-        effects: clip.effects.iter().map(|e| e.kind()).collect(),
+        effects: clip.effects.clone(),
     }
 }
 

@@ -114,9 +114,19 @@ fn shape(clip: Value, detail: Detail) -> Value {
         ("effects", json!([])),
         ("hasTransform", json!(false)),
     ] {
-        if let Some(value) = full.get(key).filter(|v| **v != ordinary) {
-            out.insert(key.to_string(), value.clone());
-        }
+        let Some(value) = full.get(key).filter(|v| **v != ordinary) else {
+            continue;
+        };
+        // Briefly, an effect is its name. What it is set to is the full form, which is
+        // what to ask for before changing one.
+        let value = match (key, value.as_array()) {
+            ("effects", Some(effects)) => effects
+                .iter()
+                .filter_map(|effect| effect.get("type").cloned())
+                .collect(),
+            _ => value.clone(),
+        };
+        out.insert(key.to_string(), value);
     }
     // Only the clips that move with something say so, by the names of what they move
     // with rather than by ids nobody was given.

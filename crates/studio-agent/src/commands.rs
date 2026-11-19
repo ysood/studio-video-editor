@@ -209,8 +209,8 @@ pub fn to_command(
                 "name the sequence; query.overview lists them with their ids and names",
             );
         }
-        if message.contains("missing field") {
-            return error.with_remedy("the tool's input schema lists what is required");
+        if let Some(remedy) = crate::remedy_for(&message) {
+            return error.with_remedy(remedy);
         }
         error
     })

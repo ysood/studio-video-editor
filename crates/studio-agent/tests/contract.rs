@@ -355,3 +355,38 @@ fn the_published_surface_only_changes_on_purpose() {
         }
     );
 }
+
+#[test]
+fn every_object_a_caller_can_write_is_closed_however_deep_it_is() {
+    // The top level being closed is not enough. `settings` on a render and `effect` on
+    // a clip are objects too, and a misspelled field inside one of them was once
+    // dropped without a word while the call went through meaning something else.
+    fn open_objects(value: &Value, path: &str, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                let is_object_with_fields = map.get("properties").is_some_and(Value::is_object);
+                if is_object_with_fields && map.get("additionalProperties") != Some(&json!(false)) {
+                    out.push(path.to_string());
+                }
+                for (key, child) in map {
+                    open_objects(child, &format!("{path}/{key}"), out);
+                }
+            }
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    open_objects(child, &format!("{path}/{index}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for tool in catalogue() {
+        let mut open = Vec::new();
+        open_objects(&tool.input_schema, "", &mut open);
+        assert!(
+            open.is_empty(),
+            "{}: these objects accept fields they do not name: {open:?}",
+            tool.name
+        );
+    }
+}
