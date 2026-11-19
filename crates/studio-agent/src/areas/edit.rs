@@ -97,7 +97,11 @@ pub(crate) fn run(ctx: &mut Context<'_>, arguments: Value) -> Result<Value, Tool
         let outcome =
             one(ctx, &mut scratch, &step).map_err(|e| at_step(e, index, &step.tool, revision))?;
         created.extend(outcome.report.created_clips.iter().copied());
-        done.push(json!({ "tool": step.tool, "did": outcome.label }));
+        let mut did = json!({ "tool": step.tool, "did": outcome.label });
+        if !outcome.notes.is_empty() {
+            did["notes"] = json!(outcome.notes);
+        }
+        done.push(did);
     }
 
     let after = scratch.project().clone();

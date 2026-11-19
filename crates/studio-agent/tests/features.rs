@@ -1909,3 +1909,75 @@ fn an_effect_field_that_does_not_exist_is_refused_rather_than_dropped() {
     assert_eq!(error.code, ToolErrorCode::BadArguments);
     assert_eq!(session.project(), &before);
 }
+
+// --------------------------------------------------------------------------- notes
+
+#[test]
+fn an_edit_that_landed_as_written_says_nothing_extra() {
+    let mut session = session();
+    let out = ok(
+        &mut session,
+        "clip.set_gain",
+        json!({ "clipIds": ["A1#1"], "gain": -6000 }),
+    );
+    assert!(out.get("notes").is_none(), "{out}");
+}
+
+#[test]
+fn a_value_brought_inside_its_range_is_said_to_have_been() {
+    // The edit goes through, clamped, as it would for a slider. A caller that sent a
+    // number cannot see where it landed unless it is told.
+    let mut session = session();
+    let out = ok(
+        &mut session,
+        "clip.set_gain",
+        json!({ "clipIds": ["A1#1"], "gain": 99000 }),
+    );
+    let notes = out["notes"].as_array().expect("a note about the limit");
+    assert!(
+        notes[0].as_str().unwrap().contains("limited to 24000"),
+        "{notes:?}"
+    );
+
+    let out = ok(
+        &mut session,
+        "clip.set_fade",
+        json!({ "clipIds": ["V1#1"], "fadeIn": 100000 }),
+    );
+    assert!(
+        out["notes"][0].as_str().unwrap().contains("shortened"),
+        "{out}"
+    );
+
+    let out = ok(
+        &mut session,
+        "clip.set_effect",
+        json!({ "clipIds": ["V1#1"], "effect": { "type": "blur", "radius": 0 } }),
+    );
+    assert!(
+        out["notes"][0].as_str().unwrap().contains("change nothing"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_clip_with_no_room_to_grow_says_it_stopped_short() {
+    // The first clip ends at 60 and the next starts at 100. At a tenth of the speed it
+    // would be ten times as long, and it stops at its neighbour instead.
+    let mut session = session();
+    let out = ok(
+        &mut session,
+        "clip.set_speed",
+        json!({ "clipIds": ["V1#1"], "speed": 100 }),
+    );
+    let notes: Vec<&str> = out["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
+    assert!(
+        notes.iter().any(|n| n.contains("no room to grow")),
+        "{notes:?}"
+    );
+}

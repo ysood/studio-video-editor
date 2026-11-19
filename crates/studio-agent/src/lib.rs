@@ -34,6 +34,7 @@ pub mod delta;
 pub mod error;
 pub mod host;
 pub mod mcp;
+pub mod notes;
 pub mod queries;
 pub mod schema;
 pub mod session;
@@ -500,6 +501,7 @@ pub fn import(
             label: command.label().to_string(),
             revision: session.revision(),
             delta: delta::delta(&before, project),
+            notes: Vec::new(),
             report,
         }),
         imported,
@@ -565,6 +567,7 @@ pub fn act(
         label: label.to_string(),
         revision: session.revision(),
         delta: delta::delta(&before, session.project()),
+        notes: notes::notes(&before, session.project(), &command),
         report,
     })
 }
@@ -579,6 +582,10 @@ pub struct Outcome {
     pub revision: u64,
     /// What the edit did, including what it did that nobody asked for.
     pub delta: Delta,
+    /// Where what happened is not quite what was asked: a value brought inside its
+    /// range, a clip that had no room to grow. Absent when the edit landed as written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// What the command itself reports having created.
     pub report: studio_core::edit::EditReport,
 }
