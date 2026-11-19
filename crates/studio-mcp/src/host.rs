@@ -166,14 +166,28 @@ impl Host for FileHost {
         if self.job.running() {
             return Err(busy());
         }
+        // Beside the destination, and moved over it only when whole, so a failed or
+        // cancelled render never destroys a file that was already there.
+        let partial = render::partial_path(output);
+        let plan = plan.retargeted(&partial);
         let mut child = Command::new(tool("ffmpeg"))
             .args(&plan.args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| missing("ffmpeg", e))?;
         let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        // Drained on its own thread so a chatty FFmpeg never blocks on a full pipe,
+        // and kept, because it is where FFmpeg says why it failed.
+        let said = thread::spawn(move || {
+            BufReader::new(stderr)
+                .lines()
+                .map_while(Result::ok)
+                .filter(|line| !line.trim().is_empty())
+                .last()
+        });
         *self.job.0.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
         let running = |fraction: f64| JobStatus::Running {
             kind: "render".into(),
@@ -198,14 +212,27 @@ impl Host for FileHost {
                 .unwrap_or_else(|e| e.into_inner())
                 .take()
                 .map(|mut child| child.wait());
-            let (ok, cancelled, message) = match finished {
+            let why = said.join().ok().flatten();
+            let (mut ok, cancelled, mut message) = match finished {
                 Some(Ok(status)) if status.success() => (true, false, None),
-                Some(Ok(_)) => (false, false, Some("ffmpeg failed".to_string())),
+                Some(Ok(_)) => (
+                    false,
+                    false,
+                    Some(why.unwrap_or_else(|| "ffmpeg failed".to_string())),
+                ),
                 Some(Err(error)) => (false, false, Some(error.to_string())),
                 None => (false, true, Some("cancelled".to_string())),
             };
+            if ok {
+                if let Err(error) = std::fs::rename(&partial, &output) {
+                    ok = false;
+                    message = Some(format!(
+                        "the render finished but could not be moved into place: {error}"
+                    ));
+                }
+            }
             if !ok {
-                let _ = std::fs::remove_file(&output);
+                let _ = std::fs::remove_file(&partial);
             }
             job.set(JobStatus::Finished {
                 kind: "render".into(),

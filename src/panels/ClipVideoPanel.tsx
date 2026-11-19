@@ -58,7 +58,9 @@ export function ClipVideoBody() {
   };
   return (
     <>
-      <TransformSection {...chosen} />
+      {/* Keyed by the clip: whether its zoom is linked is remembered per clip shown, and
+          must not carry over from the last one, where it might have been the other way. */}
+      <TransformSection key={chosen.clip.id} {...chosen} />
       <CompositeSection {...chosen} />
       <FadeSection {...chosen} rate={sequence.format.frameRate} />
       <SpeedSection {...chosen} />

@@ -242,7 +242,8 @@ impl<'a> Writer<'a> {
         self.parameter(
             "level",
             "Level",
-            Some((0.0, 3.98109)),
+            // Up to +24 dB, the most a clip may be turned up, as a multiplier.
+            Some((0.0, 15.8489)),
             10f64.powf(units(clip.gain) / 20.0),
         );
         self.close("effect");
@@ -769,7 +770,7 @@ mod tests {
         // 24 dB is the most a level can be and is the top of the parameter's range.
         let top = with_gain(24_000);
         assert!(top.contains("<value>15.848932</value>"), "{top}");
-        assert!(top.contains("<valuemax>3.98109</valuemax>"), "{top}");
+        assert!(top.contains("<valuemax>15.8489</valuemax>"), "{top}");
     }
 
     #[test]

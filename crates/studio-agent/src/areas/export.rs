@@ -279,7 +279,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
         }
         "export.still" => {
             let args: StillArgs = crate::parse(arguments, revision)?;
-            let lower = args.path.to_ascii_lowercase();
+            let lower = args.path.trim().to_ascii_lowercase();
             let extension = ["png", "jpg", "jpeg"]
                 .into_iter()
                 .find(|e| lower.ends_with(&format!(".{e}")))

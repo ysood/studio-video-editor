@@ -1319,3 +1319,86 @@ fn a_file_with_neither_title_nor_timecode_carries_neither() {
     assert!(json["format"]["tags"].get("title").is_none(), "{json}");
     assert!(!json.to_string().contains("timecode"), "{json}");
 }
+
+/// A retimed clip is held to its own length on the timeline.
+///
+/// Its media is read rounded up to a whole frame, and slowed to a tenth of its speed
+/// that one extra frame is ten on the timeline, which used to run on past the clip
+/// into whatever came after it.
+#[test]
+fn a_slowed_clip_does_not_run_on_past_its_own_end() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let white = colour(dir.path(), "white.mp4", "white", 2);
+    let format = SequenceFormat {
+        width: 320,
+        height: 180,
+        ..SequenceFormat::default()
+    };
+    let mut editor = Editor::new(Project::new("Bound", format));
+    let asset = probe(&white);
+    let media_id = asset.id;
+    editor
+        .apply(&EditCommand::ImportMedia {
+            assets: vec![asset],
+        })
+        .unwrap();
+    let sequence_id = editor.project().first_sequence().id;
+    let v1 = editor.project().first_sequence().tracks[0].id;
+    let place = |start, duration| EditCommand::InsertMedia {
+        sequence_id,
+        media_id,
+        start,
+        source_start: 0,
+        duration: Some(duration),
+        video_track: TrackChoice::Track(v1),
+        audio_track: TrackChoice::Skip,
+    };
+    // One frame of white at frame 0, slowed to a tenth: it would like to be ten frames
+    // long, and is given three. A second clip far along only makes the timeline long
+    // enough to see the gap after the first.
+    editor.apply(&place(0, 1)).unwrap();
+    editor.apply(&place(72, 24)).unwrap();
+    let slowed = editor.project().first_sequence().tracks[0].clips[0].id;
+    editor
+        .apply(&EditCommand::SetClipsSpeed {
+            clip_ids: vec![slowed],
+            speed: 100,
+        })
+        .unwrap();
+    editor
+        .apply(&EditCommand::TrimClip {
+            clip_id: slowed,
+            edge: ClipEdge::End,
+            frame: 3,
+        })
+        .unwrap();
+    assert_eq!(
+        editor.project().first_sequence().tracks[0].clips[0].duration,
+        3
+    );
+
+    let output = dir.path().join("out.mp4");
+    let render = plan(
+        editor.project(),
+        editor.project().first_sequence(),
+        &RenderSettings::new(VideoCodec::H264),
+        &output,
+    )
+    .unwrap();
+    let args: Vec<&str> = render.args.iter().map(String::as_str).collect();
+    run("ffmpeg", &args);
+
+    assert!(
+        luma_at(&output, 1.0 / 24.0) > 200,
+        "the clip itself is white"
+    );
+    // Frame 6 is in the gap. Unbounded, the stretched frame was still showing here.
+    assert!(
+        luma_at(&output, 6.5 / 24.0) < 40,
+        "the slowed clip ran on into the gap after it"
+    );
+}

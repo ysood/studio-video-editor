@@ -120,9 +120,47 @@ pub struct Delta {
     pub media_removed: usize,
     pub sequences_added: usize,
     pub sequences_removed: usize,
+    /// How many clips each list above leaves out, when it was too long to give whole.
+    #[serde(skip_serializing_if = "Unlisted::is_none")]
+    pub more: Unlisted,
 }
 
+/// Clips a delta counted and did not name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Unlisted {
+    pub clips_created: usize,
+    pub clips_removed: usize,
+    pub clips_changed: usize,
+}
+
+impl Unlisted {
+    fn is_none(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+/// The most clips one list of a delta names. Past it the list is cut and says how
+/// many more there were: an edit that removes a track of four hundred clips is
+/// described well enough by the first few and a count.
+pub const MAX_LISTED: usize = 40;
+
 impl Delta {
+    /// The same delta, with each list cut to [`MAX_LISTED`] and the rest counted.
+    pub fn capped(mut self) -> Self {
+        let cut = |len: usize| len.saturating_sub(MAX_LISTED);
+        self.more = Unlisted {
+            clips_created: cut(self.clips_created.len()),
+            clips_removed: cut(self.clips_removed.len()),
+            clips_changed: cut(self.clips_changed.len()),
+        };
+        self.clips_created.truncate(MAX_LISTED);
+        self.clips_removed.truncate(MAX_LISTED);
+        self.clips_changed.truncate(MAX_LISTED);
+        self
+    }
+
     /// Whether anything happened at all. A command that changes nothing is not recorded
     /// in history, and this says the same thing to a caller.
     pub fn is_empty(&self) -> bool {

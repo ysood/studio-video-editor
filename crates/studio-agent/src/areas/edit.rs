@@ -123,7 +123,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, arguments: Value) -> Result<Value, Tool
         "label": LABEL,
         "steps": done,
         "created": created,
-        "delta": delta::delta(&before, project),
+        "delta": delta::delta(&before, project).capped(),
     }))
 }
 
@@ -147,6 +147,16 @@ fn one(ctx: &Context<'_>, scratch: &mut Editor, step: &Step) -> Result<crate::Ou
         return Err(ToolError::not_available(&tool.name, revision));
     }
     let arguments = crate::checked_arguments(&tool, step.arguments.clone(), revision)?;
+    // Each tool's schema allows a revision, and inside a batch it would be dropped
+    // without being checked: the steps run against a copy whose revisions mean nothing
+    // outside it. Refused rather than ignored, with where it does go.
+    if arguments.get(crate::EXPECTED_REVISION).is_some() {
+        return Err(ToolError::bad_arguments(
+            format!("a step cannot carry {}", crate::EXPECTED_REVISION),
+            revision,
+        )
+        .with_remedy("put it on the batch itself, beside steps: it covers every step"));
+    }
     crate::act(scratch, &tool.name, arguments, None)
 }
 

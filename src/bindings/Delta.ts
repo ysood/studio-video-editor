@@ -2,6 +2,7 @@
 import type { ClipChange } from "./ClipChange";
 import type { ClipNote } from "./ClipNote";
 import type { TrackId } from "./TrackId";
+import type { Unlisted } from "./Unlisted";
 
 /**
  * What an edit did.
@@ -10,4 +11,8 @@ export type Delta = { clipsCreated: Array<ClipNote>,
 /**
  * Clips that are gone, named here because they cannot be looked up any more.
  */
-clipsRemoved: Array<ClipNote>, clipsChanged: Array<ClipChange>, tracksCreated: Array<TrackId>, tracksRemoved: Array<TrackId>, mediaAdded: number, mediaRemoved: number, sequencesAdded: number, sequencesRemoved: number, };
+clipsRemoved: Array<ClipNote>, clipsChanged: Array<ClipChange>, tracksCreated: Array<TrackId>, tracksRemoved: Array<TrackId>, mediaAdded: number, mediaRemoved: number, sequencesAdded: number, sequencesRemoved: number, 
+/**
+ * How many clips each list above leaves out, when it was too long to give whole.
+ */
+more: Unlisted, };

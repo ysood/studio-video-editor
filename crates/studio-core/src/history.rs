@@ -72,6 +72,22 @@ impl Editor {
         &self.project
     }
 
+    /// The document as it is now, at the revision it is at, with no history.
+    ///
+    /// For work that reads the document for a long time, such as measuring a file
+    /// with FFmpeg: it is done against this copy so the session is free for edits in
+    /// the meantime, and the copy still answers with the revision it was taken at.
+    pub fn detached(&self) -> Self {
+        Self {
+            project: self.project.clone(),
+            revision: self.revision,
+            next_revision: self.next_revision,
+            saved_revision: self.saved_revision,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
     /// Which state the document is in.
     ///
     /// A number is taken by each command that changes something, so a caller that holds

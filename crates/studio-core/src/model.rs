@@ -369,14 +369,21 @@ pub const MAX_GAIN: Milli = 24 * MILLI;
 /// check that a clip stays inside its media has to hold for the last frame too.
 pub fn source_frames(timeline: Frame, speed: Milli) -> Frame {
     let (speed, unit) = (Frame::from(speed), Frame::from(MILLI));
-    (timeline * speed + unit - 1).div_euclid(unit)
+    // Saturating, because this runs on a document before it has been validated: a
+    // hand-edited file with an absurd duration must be refused, not overflow.
+    timeline
+        .saturating_mul(speed)
+        .saturating_add(unit - 1)
+        .div_euclid(unit)
 }
 
 /// How many frames of timeline a stretch of media fills at a given speed. Rounded
 /// down, the inverse of [`source_frames`], so the two never disagree about whether a
 /// clip fits.
 pub fn timeline_frames(source: Frame, speed: Milli) -> Frame {
-    (source * Frame::from(MILLI)).div_euclid(Frame::from(speed.max(1)))
+    source
+        .saturating_mul(Frame::from(MILLI))
+        .div_euclid(Frame::from(speed.max(1)))
 }
 
 impl Clip {
@@ -408,7 +415,7 @@ impl Clip {
 
     /// Frame after the clip's last frame.
     pub fn end(&self) -> Frame {
-        self.start + self.duration
+        self.start.saturating_add(self.duration)
     }
 
     /// How many frames of its media the clip reads, in sequence frames.
@@ -418,13 +425,18 @@ impl Clip {
 
     /// The first frame of media the clip does not read.
     pub fn source_end(&self) -> Frame {
-        self.source.source_start() + self.source_duration()
+        self.source
+            .source_start()
+            .saturating_add(self.source_duration())
     }
 
     /// Which frame of its media is showing `offset` frames into the clip.
     pub fn source_frame_at(&self, offset: Frame) -> Frame {
-        self.source.source_start()
-            + (offset * Frame::from(self.speed)).div_euclid(Frame::from(MILLI))
+        self.source.source_start().saturating_add(
+            offset
+                .saturating_mul(Frame::from(self.speed))
+                .div_euclid(Frame::from(MILLI)),
+        )
     }
 
     /// The effect of one kind, when the clip has it.

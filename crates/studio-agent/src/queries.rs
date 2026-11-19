@@ -291,9 +291,14 @@ pub fn timeline(session: &dyn Session, args: TimelineArgs) -> Result<Value, Tool
         // The first frame not to be included. Clips that start together, a picture
         // and its sound, are kept together, and at least one clip always comes back
         // so that reading on makes progress.
+        // It also has to be past where this read began. When enough clips lie across
+        // the start of the window to fill the limit on their own, the cut would land
+        // on the start itself, and reading on from there would return the same clips
+        // and the same place to read on from, for ever.
+        let floor = window.map_or(starts[0], |(from, _)| from.max(starts[0]));
         let boundary = starts[limit];
-        let boundary = if boundary == starts[0] {
-            starts.iter().copied().find(|s| *s > boundary)
+        let boundary = if boundary <= floor {
+            starts.iter().copied().find(|s| *s > floor)
         } else {
             Some(boundary)
         };

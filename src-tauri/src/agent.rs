@@ -320,6 +320,25 @@ pub fn run(
             .map(|m| m.id)
             .collect(),
     };
+    // A tool that only looks, or only writes a file for somebody else, cannot change
+    // the document, and several of them run FFmpeg for as long as the file is long.
+    // Those run against a copy with the session released, so the window is not frozen
+    // on the lock while a clip is being listened to. Everything that can edit runs on
+    // the session itself, as it must.
+    let detached = studio_agent::find(name).is_some_and(|tool| {
+        tool.annotations.open_world
+            && (tool.annotations.read_only || tool.area == studio_agent::Area::Export)
+    });
+    if detached {
+        let mut copy = session.editor.detached();
+        drop(slot);
+        let reply = studio_agent::call(&mut copy, &host, &policy, name, arguments)?;
+        return Ok(AgentReply {
+            result: reply.result,
+            snapshot: None,
+        });
+    }
+
     let reply = studio_agent::call(&mut session.editor, &host, &policy, name, arguments)?;
     if !reply.changed {
         return Ok(AgentReply {

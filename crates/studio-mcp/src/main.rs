@@ -84,8 +84,16 @@ fn serve(mut editor: Editor, path: &Path, policy: &Policy) -> std::io::Result<()
     let host = FileHost::default();
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
+    let mut input = stdin.lock();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        // Read as bytes, not as text: a line that is not valid UTF-8 is a message that
+        // cannot be parsed, which gets an answer, and not a reason to stop serving.
+        if input.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        let line = String::from_utf8_lossy(&bytes);
         if line.trim().is_empty() {
             continue;
         }

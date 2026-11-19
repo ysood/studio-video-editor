@@ -1981,3 +1981,25 @@ fn a_clip_with_no_room_to_grow_says_it_stopped_short() {
         "{notes:?}"
     );
 }
+
+#[test]
+fn a_clip_too_short_to_play_that_fast_is_refused_rather_than_made_to_read_past_its_media() {
+    // A two-frame clip at sixteen times the speed would be an eighth of a frame long.
+    // Rounding that up to one frame would have it read sixteen frames of media where
+    // it had two.
+    let mut session = session();
+    ok(
+        &mut session,
+        "edit.batch",
+        json!({ "steps": [
+            { "tool": "timeline.trim_clip", "arguments": { "clipId": "V1#1", "edge": "end", "frame": 14 } },
+        ]}),
+    );
+    let error = refused(
+        &mut session,
+        "clip.set_speed",
+        json!({ "clipIds": ["V1#1"], "speed": 16000 }),
+    );
+    assert_eq!(error.code, ToolErrorCode::InvalidArgument);
+    assert!(error.message.contains("too short"), "{}", error.message);
+}

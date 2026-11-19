@@ -149,6 +149,32 @@ pub struct RenderPlan {
     pub duration_us: Micros,
 }
 
+impl RenderPlan {
+    /// The same render, written somewhere else.
+    ///
+    /// For a host that renders beside the destination and moves the file into place
+    /// only when it is whole, so that a render which fails or is cancelled never
+    /// leaves half a file where a finished one was expected, and never destroys a
+    /// file that was already there.
+    pub fn retargeted(mut self, to: &Path) -> Self {
+        if let Some(last) = self.args.last_mut() {
+            *last = format!("file:{}", to.display());
+        }
+        self
+    }
+}
+
+/// Where a render is written while it is being made: beside the destination, with the
+/// same extension so FFmpeg still chooses the container by it.
+pub fn partial_path(output: &Path) -> std::path::PathBuf {
+    let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+    let name = match output.extension() {
+        Some(extension) => format!("{stem}.partial.{}", extension.to_string_lossy()),
+        None => format!("{stem}.partial"),
+    };
+    output.with_file_name(name)
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RenderError {
     #[error("the timeline is empty")]
@@ -412,6 +438,13 @@ fn video_chain(
         ));
     }
     chain.push(format!("fps={fps}"));
+    if clip.speed != MILLI && !still {
+        // A retimed stretch reads its media rounded up to a whole frame, and slowed
+        // down that one extra frame is several on the timeline: at a tenth of the
+        // speed, ten. Cut to the length the clip has, so nothing of it runs on into the
+        // gap or the clip after it.
+        chain.push(format!("trim=end_frame={}", piece.length));
+    }
     for effect in &clip.effects {
         match effect {
             Effect::Denoise { strength } => {
@@ -424,7 +457,18 @@ fn video_chain(
                 ));
             }
             Effect::Stabilize => chain.push("deshake".into()),
-            _ => {}
+            // Named rather than swept up, here and in the two matches below, so that a
+            // new effect does not compile until somebody has decided where in the chain
+            // it goes. A wildcard would store it, validate it, show it in the panel and
+            // quietly never render it.
+            Effect::Deinterlace
+            | Effect::Color { .. }
+            | Effect::Lut { .. }
+            | Effect::Blur { .. }
+            | Effect::Sharpen { .. }
+            | Effect::ChromaKey { .. }
+            | Effect::Pan { .. }
+            | Effect::Loudness { .. } => {}
         }
     }
     // Fit to the frame first, exactly as before transforms existed, so an identity
@@ -462,7 +506,12 @@ fn video_chain(
             Effect::Sharpen { amount } => {
                 chain.push(format!("unsharp=5:5:{:.3}:5:5:0", units(*amount)))
             }
-            _ => {}
+            Effect::Deinterlace
+            | Effect::Denoise { .. }
+            | Effect::Stabilize
+            | Effect::ChromaKey { .. }
+            | Effect::Pan { .. }
+            | Effect::Loudness { .. } => {}
         }
     }
     chain.push("format=yuva420p".into());
@@ -527,6 +576,11 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
         "asetpts=PTS-STARTPTS".to_string(),
     ];
     chain.extend(tempo(clip.speed));
+    if clip.speed != MILLI {
+        // The same over-read as the picture's, which for sound would be heard under
+        // whatever comes next on the track.
+        chain.push(format!("atrim=end={}", seconds(rate, piece.length)));
+    }
     if clip.gain != 0 {
         chain.push(format!("volume={:.3}dB", units(clip.gain)));
     }
@@ -548,7 +602,14 @@ fn audio_chain(graph: &mut String, piece: &Piece<'_>, rate: Rational, sr: u32) {
                 // The normaliser works at 192 kHz and hands that back.
                 chain.push(format!("aresample={sr}"));
             }
-            _ => {}
+            Effect::Deinterlace
+            | Effect::Denoise { .. }
+            | Effect::Stabilize
+            | Effect::Color { .. }
+            | Effect::Lut { .. }
+            | Effect::Blur { .. }
+            | Effect::Sharpen { .. }
+            | Effect::ChromaKey { .. } => {}
         }
     }
     let fades = piece.fades();

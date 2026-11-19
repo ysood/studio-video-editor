@@ -887,3 +887,94 @@ fn a_tool_can_be_switched_back_on_inside_an_area_that_was_switched_off() {
         "{policy:?}"
     );
 }
+
+// --------------------------------------------------------------------------- after an edit
+
+#[test]
+fn an_edit_too_large_to_describe_is_still_reported_as_done() {
+    // Removing a track of many clips changes the document and produces a long account
+    // of it. The account being too long must never turn into "that did not happen":
+    // the caller would do it again.
+    let mut session = long_timeline(900);
+    let before = studio_agent::Session::revision(&session);
+    let reply = call(
+        &mut session,
+        &NoHost,
+        &everything(),
+        "track.remove",
+        json!({ "trackId": "V1" }),
+    )
+    .expect("an edit that happened is not a refusal");
+    assert!(reply.changed);
+    assert_ne!(reply.result["revision"], json!(before));
+    assert!(reply.result.to_string().len() <= MAX_RESULT_BYTES);
+    // The clips that went are counted even where they are not all named.
+    let delta = &reply.result["delta"];
+    assert_eq!(delta["clipsRemoved"].as_array().unwrap().len(), 40);
+    assert_eq!(delta["more"]["clipsRemoved"], 860);
+}
+
+#[test]
+fn a_step_of_a_batch_cannot_carry_a_revision_of_its_own() {
+    let mut session = session();
+    let error = refused(
+        &mut session,
+        "edit.batch",
+        json!({ "steps": [{ "tool": "clip.rename",
+            "arguments": { "clipId": "V1#1", "name": "x", "expectedRevision": 0 } }] }),
+    );
+    assert_eq!(error.code, ToolErrorCode::BadArguments);
+    assert!(error.remedy.unwrap().contains("on the batch itself"));
+
+    // On the batch, it is checked like any other write.
+    let error = refused(
+        &mut session,
+        "edit.batch",
+        json!({ "expectedRevision": 999, "steps": [{ "tool": "clip.rename",
+            "arguments": { "clipId": "V1#1", "name": "x" } }] }),
+    );
+    assert_eq!(error.code, ToolErrorCode::StaleRevision);
+}
+
+#[test]
+fn reading_on_always_gets_somewhere_even_when_clips_lie_across_the_join() {
+    // Three clips on three tracks, all lying across frame 50, and a limit of one.
+    let project =
+        studio_core::testing::project_with(vec![studio_core::testing::media_with_av(3600)]);
+    let (sequence_id, media_id) = (project.first_sequence().id, project.media[0].id);
+    let mut editor = Editor::opened(project);
+    for (start, duration) in [(0, 100), (50, 150), (60, 240)] {
+        editor
+            .apply(&EditCommand::InsertMedia {
+                sequence_id,
+                media_id,
+                start,
+                source_start: 0,
+                duration: Some(duration),
+                video_track: TrackChoice::New,
+                audio_track: TrackChoice::Skip,
+            })
+            .unwrap();
+    }
+    let mut from = json!(0);
+    let mut places = Vec::new();
+    for _ in 0..6 {
+        let page = ok(
+            &mut editor,
+            "query.timeline",
+            json!({ "from": from, "limit": 1 }),
+        );
+        match page.get("truncated") {
+            Some(more) => {
+                from = more["continueFrom"].clone();
+                assert!(
+                    !places.contains(&from),
+                    "told to read on from {from} twice: {places:?}"
+                );
+                places.push(from.clone());
+            }
+            None => return,
+        }
+    }
+    panic!("never reached the end: {places:?}");
+}

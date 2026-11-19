@@ -69,7 +69,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str) -> Result<Value, ToolError>
     let after = ctx.session.history();
     Ok(json!({
         "label": label,
-        "delta": delta::delta(&before, ctx.session.project()),
+        "delta": delta::delta(&before, ctx.session.project()).capped(),
         "canUndo": after.can_undo,
         "canRedo": after.can_redo,
     }))

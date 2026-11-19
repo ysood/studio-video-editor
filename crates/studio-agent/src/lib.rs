@@ -297,11 +297,24 @@ pub fn call(
     };
     let result = areas::run(&mut ctx, &tool, arguments)?;
     let after = ctx.session.revision();
-    let result = enveloped(result, after)?;
-    Ok(Reply {
-        result,
-        changed: after != revision,
-    })
+    let changed = after != revision;
+    let result = match enveloped(result, after) {
+        Ok(result) => result,
+        // Too large to send, and the edit has already happened. Refusing now would tell
+        // the caller that nothing was done when something was, and it would do it
+        // again. So the edit is reported as done, without the detail there was no room
+        // for, and with where to read what it did.
+        Err(_) if changed => json!({
+            "revision": after,
+            "done": true,
+            "truncated": {
+                "hint": "the edit was made, but what it changed is too much to list here; \
+                         query.timeline shows the result",
+            },
+        }),
+        Err(error) => return Err(error),
+    };
+    Ok(Reply { result, changed })
 }
 
 /// The arguments as an object, with nothing in it the tool's schema does not name.
@@ -500,7 +513,7 @@ pub fn import(
         outcome: Some(Outcome {
             label: command.label().to_string(),
             revision: session.revision(),
-            delta: delta::delta(&before, project),
+            delta: delta::delta(&before, project).capped(),
             notes: Vec::new(),
             report,
         }),
@@ -566,7 +579,7 @@ pub fn act(
     Ok(Outcome {
         label: label.to_string(),
         revision: session.revision(),
-        delta: delta::delta(&before, session.project()),
+        delta: delta::delta(&before, session.project()).capped(),
         notes: notes::notes(&before, session.project(), &command),
         report,
     })

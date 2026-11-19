@@ -3,7 +3,7 @@ import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { controlBase, IconButton } from "./Button";
 import { Icon } from "./Icon";
@@ -195,6 +195,9 @@ export function NumberInput({ value, onCommit, disabled, ariaLabel, precision = 
       disabled={disabled}
       ariaLabel={ariaLabel}
       onCommit={(text) => {
+        // An emptied field is nothing typed, not a zero: `Number("")` is 0, and
+        // clearing a speed to retype it must not set the clip to its slowest.
+        if (text.trim() === "") return;
         const typed = Number(text);
         if (!Number.isFinite(typed)) return;
         const rounded = Math.round(typed * scale) / scale;
@@ -351,6 +354,9 @@ export function RadioGroup({ value, options, onChange, name, ariaLabel }: {
   );
 }
 
+/** How long a slider waits for a committed value to come back before giving up on it. */
+const SETTLE_MS = 600;
+
 /**
  * A slider.
  *
@@ -375,9 +381,11 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
   className?: string;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
+  const settle = useRef<number | undefined>(undefined);
   // A value that arrives from outside while nothing is being dragged replaces the
   // draft: an undo, or another control setting the same thing.
   useEffect(() => setDraft(null), [value]);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
   const shown = Math.min(max, Math.max(min, draft ?? value));
   return (
     <SliderPrimitive.Root
@@ -401,8 +409,18 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
       }}
       onValueCommit={(values) => {
         const next = values[0];
-        if (next !== undefined && next !== value) onCommit?.(next);
-        else setDraft(null);
+        if (next === undefined || next === value) {
+          setDraft(null);
+          return;
+        }
+        onCommit?.(next);
+        // The handle stays where it was let go until the new value comes back, so it
+        // does not jump home and out again across the round trip. But a commit can be
+        // refused, a locked track or a value the document will not take, and then no
+        // new value ever comes: without this the handle would sit for good on a
+        // position the document does not have.
+        window.clearTimeout(settle.current);
+        settle.current = window.setTimeout(() => setDraft(null), SETTLE_MS);
       }}
       onDoubleClick={() => {
         if (resetTo === undefined || disabled || resetTo === value) return;

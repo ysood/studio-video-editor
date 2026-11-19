@@ -77,6 +77,12 @@ pub fn start_render(
     if job.is_some() {
         return Err(busy());
     }
+    // Written beside the destination and moved over it only once it is whole. A render
+    // that fails or is cancelled then leaves nothing behind, and above all leaves alone
+    // a file that was already at the destination: deleting the partial output used to
+    // mean deleting whatever was there, including a good render being replaced.
+    let partial = render::partial_path(&output);
+    let plan = plan.retargeted(&partial);
 
     let mut child = Command::new(ffmpeg)
         .args(&plan.args)
@@ -128,8 +134,12 @@ pub fn start_render(
             Some(Err(e)) => (Err(e.to_string()), false),
             None => (Err("cancelled".to_string()), true),
         };
+        let result = result.and_then(|()| {
+            std::fs::rename(&partial, &output)
+                .map_err(|e| format!("the render finished but could not be moved into place: {e}"))
+        });
         if result.is_err() {
-            let _ = std::fs::remove_file(&output);
+            let _ = std::fs::remove_file(&partial);
         }
         finish(
             &app,

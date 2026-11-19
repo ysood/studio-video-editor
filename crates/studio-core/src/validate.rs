@@ -259,8 +259,14 @@ fn in_range(t: Transform) -> bool {
 
 /// Fades that fit inside the clip, and a level that is in range and only on sound.
 fn timing_ok(clip: &Clip, kind: TrackKind) -> bool {
-    let fades_ok =
-        clip.fade_in >= 0 && clip.fade_out >= 0 && clip.fade_in + clip.fade_out <= clip.duration;
+    // Checked, because a file can claim any number: two fades that overflow when added
+    // must read as too long, not wrap round to something that fits.
+    let fades_ok = clip.fade_in >= 0
+        && clip.fade_out >= 0
+        && clip
+            .fade_in
+            .checked_add(clip.fade_out)
+            .is_some_and(|both| both <= clip.duration);
     let gain_ok = match kind {
         TrackKind::Audio => (MIN_GAIN..=MAX_GAIN).contains(&clip.gain),
         // A picture has no level. Kept at zero for the reason an audio clip's

@@ -159,6 +159,18 @@ acting on something it read a while ago. Given, and different, the call is refus
   the call is refused with `tooLarge` and a remedy.
 - **Objects only.** No answer is a bare array, because an object can say it was cut short.
 
+## What an edit says back
+
+Beside the delta, an edit's answer carries `notes` where what the document now holds is
+not quite what was asked: a value brought inside its range, fades shortened to fit, an
+effect whose settings change nothing and so was not kept, a slowed clip with no room to
+grow. A slider can see where it landed; a caller that sent a number cannot.
+
+Each list in a delta names at most 40 clips and counts the rest under `more`. And once
+an edit has been made, the answer is never a refusal: if the account of it is still too
+large, the answer says the edit was done and where to read the result, because a caller
+told "that failed" after it succeeded would do it again.
+
 ## Several edits as one
 
 `edit.batch { steps: [{ tool, arguments }] }` applies a run of editing tools to a copy,
@@ -175,6 +187,14 @@ a plan (FFmpeg arguments, files to copy, the text of an interchange file) and a 
 does the writing. A destination from a caller is checked harder than one from the window:
 absolute, no `..`, the extension the format produces, and no existing file unless
 `overwrite` is set.
+
+A render is written beside its destination as `name.partial.ext` and moved into place
+only when it is whole, so one that fails or is cancelled leaves nothing behind and never
+destroys a file that was already there.
+
+In the app, a tool that only reads the media or only writes a file for somebody else
+runs against `Editor::detached()`, a copy of the document at its revision, with the
+session released: measuring a long clip does not hold the window's lock.
 
 `history.undo` and `history.redo` are offered in the app only.
 

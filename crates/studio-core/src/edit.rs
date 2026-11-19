@@ -723,17 +723,26 @@ fn set_clips_speed(p: &mut Project, clip_ids: &[ClipId], speed: Milli) -> Result
         let group = p.link_group(*id);
         let members: HashSet<_> = group.iter().copied().collect();
         let mut duration = Frame::MAX;
+        let mut retime = true;
         for member in &group {
             let (track, clip) = p.find_clip(*member).expect("group members exist");
-            // A still has no rate of its own to change, so its length is left alone.
+            // A still has no rate of its own to change. It is left as it is, speed and
+            // all, so that nothing downstream is told a still plays at twice the speed.
             let still = p
                 .media(clip.source.media_id())
                 .is_some_and(|m| m.frames_at(crate::time::Rational::new(1, 1)).is_none());
-            let wanted = if still {
-                clip.duration
-            } else {
-                timeline_frames(clip.source_duration(), speed).max(1)
-            };
+            if still {
+                retime = false;
+                break;
+            }
+            let wanted = timeline_frames(clip.source_duration(), speed);
+            if wanted < 1 {
+                // Lifting this to one frame would have the clip read more media than
+                // it had, past the end of the file if it was already at the end.
+                return Err(invalid(
+                    "the clip is too short to play that fast: it would be less than one frame long",
+                ));
+            }
             let room = track
                 .clips
                 .iter()
@@ -743,10 +752,12 @@ fn set_clips_speed(p: &mut Project, clip_ids: &[ClipId], speed: Milli) -> Result
                 .unwrap_or(Frame::MAX);
             duration = duration.min(wanted).min(room);
         }
-        for_each_clip_mut(p, &group, |c| {
-            c.speed = speed;
-            c.duration = duration.max(1);
-        });
+        if retime {
+            for_each_clip_mut(p, &group, |c| {
+                c.speed = speed;
+                c.duration = duration.max(1);
+            });
+        }
         done.extend(group);
     }
     Ok(())
