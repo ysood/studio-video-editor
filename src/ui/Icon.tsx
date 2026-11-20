@@ -5,6 +5,7 @@ import type { SVGProps } from "react";
 import { cn } from "../lib/cn";
 
 const paths = {
+  grade: <><circle cx="6" cy="9.5" r="3.5" /><circle cx="10" cy="9.5" r="3.5" /><circle cx="8" cy="6" r="3.5" /></>,
   play: <path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none" />,
   pause: (
     <>

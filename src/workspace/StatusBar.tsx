@@ -30,6 +30,7 @@ export function StatusBar() {
         onChange={(next) => setWorkspace(next as WorkspaceName)}
         options={[
           { value: "edit", label: "Edit", icon: "timeline" },
+          { value: "color", label: "Color", icon: "grade" },
           { value: "assistant", label: "Assistant", icon: "chat" },
         ]}
       />

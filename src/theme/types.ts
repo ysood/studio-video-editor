@@ -62,6 +62,7 @@ export type SurfaceName = "chrome" | "panel" | "well" | "stage";
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
 export interface ColorRoles {
+  grade: { red: string; green: string; blue: string; yellow: string; cyan: string; magenta: string };
   surface: {
     base: string; // app background behind everything; on chrome, the panel tab strips
     gutter: string; // the gaps between dock panels

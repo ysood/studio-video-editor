@@ -11,6 +11,10 @@ The catalogue is an interface other programs are written against, so it has a ve
 (`CATALOGUE_VERSION`) and a snapshot test: it cannot change shape by accident. See
 "Guardrails" below.
 
+Read a clip's ordered `colorNodes` from its full summary and send the edited list to
+`clip.set_color_nodes`. Supplying `expected` with the chain that was read rejects
+concurrent changes to that clip's grade. The command makes one undo step.
+
 ## One way in
 
 ```rust

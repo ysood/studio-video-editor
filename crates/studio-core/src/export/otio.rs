@@ -177,6 +177,9 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if clip.gain != 0 {
         studio["gain"] = json!(clip.gain);
     }
+    if !clip.color_nodes.is_empty() {
+        studio["colorNodes"] = serde_json::to_value(&clip.color_nodes).expect("nodes serialize");
+    }
     if !clip.effects.is_empty() {
         studio["effects"] = serde_json::to_value(&clip.effects).expect("effects serialize");
     }

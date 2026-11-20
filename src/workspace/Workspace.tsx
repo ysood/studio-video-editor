@@ -6,6 +6,7 @@ import {
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import type { FunctionComponent } from "react";
+import { ColorWorkspace } from "../color/ColorWorkspace";
 import { ChatPanel, chatMenu } from "../panels/ChatPanel";
 import { MediaBinPanel } from "../panels/MediaBinPanel";
 import { TimelinePanel } from "../panels/TimelinePanel";
@@ -17,6 +18,7 @@ import { makeHeaderActions, PanelTab } from "./PanelHeader";
 
 
 const components: Record<string, FunctionComponent<IDockviewPanelProps>> = {
+  color: ColorWorkspace,
   bin: MediaBinPanel,
   viewer: ViewerPanel,
   inspector: PropertiesPanel,

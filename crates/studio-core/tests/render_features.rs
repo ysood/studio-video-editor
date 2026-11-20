@@ -3083,3 +3083,93 @@ fn a_cut_through_a_ramp_leaves_each_frame_showing_what_it_showed() {
     assert_eq!(right.source.source_start(), left.source_end());
     assert_eq!(right.source_end(), whole.source_end());
 }
+
+#[test]
+fn serial_grade_order_bypass_and_still_match_the_exported_picture() {
+    use studio_core::color::{ColorNode, ColorOperation, ColorWheel};
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = scene();
+    let media = s.import(&colour(dir.path(), "grey.mp4", "gray", 1));
+    let clip = s.picture(media, s.v1, 0, 24);
+    let node = |name: &str, operation| ColorNode {
+        id: ColorNodeId::new(),
+        name: name.into(),
+        enabled: true,
+        operation,
+    };
+    let brighten = node(
+        "Lift",
+        ColorOperation::Correction {
+            grade: Grade {
+                brightness: 240,
+                ..Grade::NEUTRAL
+            },
+        },
+    );
+    let invert = node(
+        "Invert",
+        ColorOperation::Lut {
+            path: inverting_lut(dir.path()).display().to_string(),
+        },
+    );
+    let warm = node(
+        "Warm midtones",
+        ColorOperation::Balance {
+            shadows: ColorWheel::default(),
+            midtones: ColorWheel {
+                hue: 0,
+                strength: 600,
+            },
+            highlights: ColorWheel::default(),
+        },
+    );
+    let black = node(
+        "Darken",
+        ColorOperation::Curves {
+            master: Tone {
+                midtones: -500,
+                ..Tone::default()
+            },
+            red: Tone::default(),
+            blue: Tone::default(),
+            green: Tone::default(),
+        },
+    );
+    let mut sample = |nodes, name| {
+        s.apply(EditCommand::SetClipColorNodes {
+            clip_id: clip,
+            nodes,
+            expected: None,
+        });
+        let out = s.render_h264(dir.path(), name);
+        let still = dir.path().join("compare.png");
+        run_args(&still_plan(s.project(), s.project().first_sequence(), 12, &still).unwrap());
+        let film = rgb_at(&out, 0.5, 160, 90);
+        let paused = rgb_at(&still, 0.0, 160, 90);
+        assert!(
+            film.iter().zip(paused).all(|(&a, b)| near(a, b, 8)),
+            "{film:?} vs {paused:?}"
+        );
+        film
+    };
+    let dark = sample(vec![brighten.clone(), invert.clone()], "dark.mp4");
+    let light = sample(vec![invert.clone(), brighten.clone()], "light.mp4");
+    assert!(
+        i32::from(light[0]) - i32::from(dark[0]) > 60,
+        "{light:?} vs {dark:?}"
+    );
+    let bypass = sample(
+        vec![
+            ColorNode {
+                enabled: false,
+                ..invert
+            },
+            brighten,
+        ],
+        "bypass.mp4",
+    );
+    assert!(bypass[0] > 150);
+    let red = sample(vec![warm, black], "warm.mp4");
+    assert!(i32::from(red[0]) - i32::from(red[2]) > 25, "{red:?}");
+}

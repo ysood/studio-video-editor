@@ -129,9 +129,14 @@ export function sampleSnapshot(): Snapshot {
     ]),
     track("audio", "A2", [clip(mixMedia, 0, 360, 48)], true),
   ];
+  const opener = tracks[0]?.clips[0];
+  if (opener) opener.colorNodes = [
+    { id: id(), name: "Balance", enabled: true, operation: { type: "balance", shadows: { hue: 210, strength: 110 }, midtones: { hue: 32, strength: 60 }, highlights: { hue: 0, strength: 0 } } },
+    { id: id(), name: "Contrast", enabled: true, operation: { type: "correction", grade: { brightness: 0, contrast: 1050, saturation: 1000, gamma: 1000 } } },
+  ];
   return {
     project: {
-      schemaVersion: 3,
+      schemaVersion: 13,
       id: id(),
       name: "Sydney tour recap",
       media,

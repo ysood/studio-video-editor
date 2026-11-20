@@ -67,11 +67,11 @@ const CLICK_SLACK = 4;
 /** As `MAX_MASK_POINTS` in the core. */
 const MAX_MASK_POINTS = 16;
 
-export function useFraming(stage: RefObject<HTMLElement | null>): Framing {
+export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true): Framing {
   const selection = useEditor((s) => s.selection);
   const sequence = useActiveSequence();
   const snapshot = useEditor((s) => s.snapshot);
-  const entry = framedClip(selection, sequence);
+  const entry = enabled ? framedClip(selection, sequence) : null;
   const format = sequence?.format ?? null;
   const media = entry
     ? (snapshot?.project.media.find((m) => m.id === entry.clip.source.mediaId) ?? null)

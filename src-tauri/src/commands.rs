@@ -642,30 +642,34 @@ pub fn viewer_exact_frame(
     sequence_id: Option<SequenceId>,
     frame: i64,
     token: u64,
+    bypass_clip: Option<studio_core::ClipId>,
     app: AppHandle,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<bool> {
     use std::sync::atomic::Ordering;
     EXACT_FRAME.fetch_max(token, Ordering::SeqCst);
-    let show = |path: Option<String>| {
+    let show = |file: Option<tempfile::TempPath>| {
         #[cfg(target_os = "macos")]
         let _ = window.with_webview(move |webview| {
             // Asked again on the main thread: a newer request may have come in while
             // this one waited its turn there.
-            if path.is_none() || EXACT_FRAME.load(Ordering::SeqCst) == token {
-                crate::viewer::set_still(webview.ns_window(), path);
+            if EXACT_FRAME.load(Ordering::SeqCst) == token {
+                crate::viewer::set_still(
+                    webview.ns_window(),
+                    file.as_deref().map(|path| path.display().to_string()),
+                );
             }
         });
         #[cfg(not(target_os = "macos"))]
-        let _ = (&window, path);
+        let _ = (&window, file);
     };
     let Some(sequence_id) = sequence_id else {
         show(None);
         return Ok(false);
     };
     // A copy, so the session is not held for as long as FFmpeg takes.
-    let project = {
+    let mut project = {
         let slot = state.session();
         slot.as_ref()
             .ok_or_else(no_project)?
@@ -673,6 +677,17 @@ pub fn viewer_exact_frame(
             .project()
             .clone()
     };
+    if let Some(clip_id) = bypass_clip {
+        if let Some(clip) = project
+            .sequence_mut(sequence_id)
+            .into_iter()
+            .flat_map(|s| &mut s.tracks)
+            .flat_map(|t| &mut t.clips)
+            .find(|c| c.id == clip_id)
+        {
+            clip.color_nodes.clear();
+        }
+    }
     let sequence = project.sequence(sequence_id).ok_or_else(|| {
         CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
     })?;
@@ -684,7 +699,12 @@ pub fn viewer_exact_frame(
         .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?;
     // A name of its own for each request: the layer reads the file when it is told
     // to, and a file being rewritten under it would be read half written.
-    let path = folder.join(format!("viewer-frame-{}.jpg", token % 4));
+    let path = tempfile::Builder::new()
+        .prefix("viewer-frame-")
+        .suffix(".jpg")
+        .tempfile_in(folder)
+        .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?
+        .into_temp_path();
     let plan = render::still_plan(&project, sequence, frame, &path)?;
     let ffmpeg = state
         .ffmpeg()
@@ -696,7 +716,7 @@ pub fn viewer_exact_frame(
     if !matches!(ran, Ok((true, _))) || EXACT_FRAME.load(Ordering::SeqCst) != token {
         return Ok(false);
     }
-    show(Some(path.display().to_string()));
+    show(Some(path));
     Ok(true)
 }
 

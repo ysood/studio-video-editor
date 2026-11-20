@@ -883,6 +883,7 @@ fn video_chain(
             grade(|g| g.gamma)
         ));
     }
+    append_color_nodes(&mut chain, &clip.color_nodes);
     chain.push("format=yuva420p".into());
     if let Some(Effect::ChromaKey {
         color,
@@ -991,6 +992,59 @@ fn to_rec709(from: SourceSpace) -> Vec<String> {
         SourceSpace::Rec2020 => standard("bt2020"),
         SourceSpace::Rec2020Hlg => high_range("arib-std-b67"),
         SourceSpace::Rec2020Pq => high_range("smpte2084"),
+    }
+}
+
+fn append_color_nodes(chain: &mut Vec<String>, nodes: &[crate::color::ColorNode]) {
+    for node in nodes.iter().filter(|n| n.enabled) {
+        use crate::color::ColorOperation;
+        match &node.operation {
+            ColorOperation::Balance {
+                shadows,
+                midtones,
+                highlights,
+            } if [shadows, midtones, highlights]
+                .iter()
+                .any(|w| w.strength > 0) =>
+            {
+                // A wheel moves the matching tonal knot on each RGB curve.
+                // Black and white remain anchored, as in the curve editor.
+                let [shadows, midtones, highlights] =
+                    [shadows, midtones, highlights].map(|wheel| wheel.channels());
+                let channels = std::array::from_fn(|i| Tone {
+                    shadows: shadows[i],
+                    midtones: midtones[i],
+                    highlights: highlights[i],
+                });
+                chain.push(tone_curve(Tone::default(), channels));
+            }
+            ColorOperation::Correction { grade } if *grade != crate::Grade::NEUTRAL => {
+                chain.push(format!(
+                    "eq=brightness={:.3}:contrast={:.3}:saturation={:.3}:gamma={:.3}",
+                    units(grade.brightness),
+                    units(grade.contrast),
+                    units(grade.saturation),
+                    units(grade.gamma)
+                ));
+            }
+            ColorOperation::Curves {
+                master,
+                red,
+                green,
+                blue,
+            } if [master, red, green, blue].iter().any(|t| !t.is_flat()) => {
+                // FFmpeg's all option supplies defaults for unspecified channels. A master
+                // followed by independent RGB corrections needs two successive filters.
+                if !master.is_flat() {
+                    chain.push(tone_curve(*master, [Tone::default(); 3]));
+                }
+                if [red, green, blue].iter().any(|t| !t.is_flat()) {
+                    chain.push(tone_curve(Tone::default(), [*red, *green, *blue]));
+                }
+            }
+            ColorOperation::Lut { path } => chain.push(format!("lut3d=file='{path}'")),
+            _ => {}
+        }
     }
 }
 

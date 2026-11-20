@@ -283,6 +283,269 @@
         "openWorld": false,
         "readOnly": false
       },
+      "default": false,
+      "description": "Replaces the ordered serial color corrections on a picture clip. Each node has its own id within the clip. Disabled nodes retain their settings.",
+      "inputSchema": {
+        "$defs": {
+          "ColorNode": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "$ref": "#/$defs/ColorNodeId"
+              },
+              "name": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/ColorOperation"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "enabled",
+              "operation"
+            ],
+            "type": "object"
+          },
+          "ColorNodeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ColorOperation": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "highlights": {
+                    "$ref": "#/$defs/ColorWheel"
+                  },
+                  "midtones": {
+                    "$ref": "#/$defs/ColorWheel"
+                  },
+                  "shadows": {
+                    "$ref": "#/$defs/ColorWheel"
+                  },
+                  "type": {
+                    "const": "balance",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "shadows",
+                  "midtones",
+                  "highlights"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "grade": {
+                    "$ref": "#/$defs/Grade"
+                  },
+                  "type": {
+                    "const": "correction",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "grade"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "blue": {
+                    "$ref": "#/$defs/Tone"
+                  },
+                  "green": {
+                    "$ref": "#/$defs/Tone"
+                  },
+                  "master": {
+                    "$ref": "#/$defs/Tone"
+                  },
+                  "red": {
+                    "$ref": "#/$defs/Tone"
+                  },
+                  "type": {
+                    "const": "curves",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "master",
+                  "red",
+                  "green",
+                  "blue"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "lut",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "path"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "ColorWheel": {
+            "additionalProperties": false,
+            "description": "Hue in degrees around the wheel and strength in thousandths from its center.",
+            "properties": {
+              "hue": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strength": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hue",
+              "strength"
+            ],
+            "type": "object"
+          },
+          "Grade": {
+            "additionalProperties": false,
+            "description": "A grade as numbers alone: what a colour effect is set to, without being one. A\nkeyframe holds one of these when a clip's colour changes over it.",
+            "properties": {
+              "brightness": {
+                "description": "-1000 is black, 0 unchanged, 1000 white.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "contrast": {
+                "description": "1000 is unchanged, 0 is flat grey, up to 3000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "gamma": {
+                "description": "1000 is unchanged, from 100 to 10000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "saturation": {
+                "description": "1000 is unchanged, 0 is black and white, up to 3000.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "brightness",
+              "contrast",
+              "saturation",
+              "gamma"
+            ],
+            "type": "object"
+          },
+          "Tone": {
+            "additionalProperties": false,
+            "description": "How far one channel's dark, middle and bright parts are moved, each from -1000 to\n1000 as the master curve's are.",
+            "properties": {
+              "highlights": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "midtones": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "shadows": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "shadows",
+              "midtones",
+              "highlights"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Replaces the ordered serial color corrections on a picture clip. Each node has its own id within the clip. Disabled nodes retain their settings.",
+        "properties": {
+          "clipId": {
+            "description": "The picture clip whose grade to edit. A clip, by id, by the track and time it covers such as V1@00:00:12:00, or by its position along a track such as V1#3.",
+            "type": [
+              "string"
+            ]
+          },
+          "expected": {
+            "description": "The previously read chain, if the edit should refuse intervening changes.",
+            "items": {
+              "$ref": "#/$defs/ColorNode"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "The complete list of up to 64 nodes in processing order.",
+            "items": {
+              "$ref": "#/$defs/ColorNode"
+            },
+            "type": "array"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "clipId",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_color_nodes",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Set a clip's serial color nodes"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
       "default": true,
       "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
       "inputSchema": {
@@ -3981,5 +4244,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.17.1"
+  "version": "2.18.0"
 }

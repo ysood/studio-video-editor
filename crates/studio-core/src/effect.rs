@@ -112,7 +112,7 @@ pub struct Tone {
 }
 
 impl Tone {
-    fn clamped(self) -> Self {
+    pub(crate) fn clamped(self) -> Self {
         Self {
             shadows: self.shadows.clamp(-MILLI, MILLI),
             midtones: self.midtones.clamp(-MILLI, MILLI),

@@ -34,12 +34,13 @@ pub enum MenuAction {
     WorkspaceEdit,
     /// Show the workspace that gives the assistant the room.
     WorkspaceAssistant,
+    WorkspaceColor,
     /// Choose what the assistant is allowed to do.
     AssistantTools,
 }
 
 impl MenuAction {
-    const ALL: [MenuAction; 13] = [
+    const ALL: [MenuAction; 14] = [
         MenuAction::NewProject,
         MenuAction::OpenProject,
         MenuAction::CloseProject,
@@ -50,6 +51,7 @@ impl MenuAction {
         MenuAction::Undo,
         MenuAction::Redo,
         MenuAction::ResetLayout,
+        MenuAction::WorkspaceColor,
         MenuAction::WorkspaceEdit,
         MenuAction::WorkspaceAssistant,
         MenuAction::AssistantTools,
@@ -67,6 +69,7 @@ impl MenuAction {
             MenuAction::Undo => "undo",
             MenuAction::Redo => "redo",
             MenuAction::ResetLayout => "resetLayout",
+            MenuAction::WorkspaceColor => "workspaceColor",
             MenuAction::WorkspaceEdit => "workspaceEdit",
             MenuAction::WorkspaceAssistant => "workspaceAssistant",
             MenuAction::AssistantTools => "assistantTools",
@@ -169,7 +172,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .fullscreen()
         .build()?;
 
-    // The same two the bar along the bottom of the window switches between, and the
+    // The workspaces the bottom bar switches between, and the
     // one dialog that says what the assistant may do. Here as well as in the window
     // because a menu is where somebody looks for a thing they cannot see a button for.
     let workspace = SubmenuBuilder::new(app, "Workspace")
@@ -182,6 +185,11 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             MenuAction::WorkspaceAssistant,
             "Assistant",
             Some("CmdOrCtrl+Shift+2"),
+        )?)
+        .item(&item(
+            MenuAction::WorkspaceColor,
+            "Color",
+            Some("CmdOrCtrl+Shift+3"),
         )?)
         .separator()
         .item(&item(MenuAction::AssistantTools, "Assistant Tools…", None)?)

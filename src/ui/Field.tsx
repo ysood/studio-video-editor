@@ -1,3 +1,4 @@
+import "./color-controls.css";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";
@@ -463,7 +464,7 @@ const SETTLE_MS = 600;
  *
  * Double clicking puts it back to `resetTo`, the way every editor's sliders do.
  */
-export function Slider({ value, min, max, step, onChange, onCommit, resetTo, disabled, ariaLabel, className }: {
+export function Slider({ value, min, max, step, onChange, onCommit, resetTo, disabled, ariaLabel, className, ramp }: {
   value: number;
   min: number;
   max: number;
@@ -473,6 +474,7 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
   resetTo?: number;
   disabled?: boolean;
   ariaLabel: string;
+  ramp?: "tone" | "saturation";
   className?: string;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
@@ -523,10 +525,10 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
         onCommit?.(resetTo);
       }}
     >
-      <SliderPrimitive.Track className="relative h-slider-track w-full grow overflow-hidden rounded-round bg-edge-strong">
+      <SliderPrimitive.Track data-grade-ramp={ramp} className="relative h-slider-track w-full grow overflow-hidden rounded-round bg-edge-strong">
         {/* The travelled part is the accent, because a slider is a value being set and
             the accent is the colour of committing one. */}
-        <SliderPrimitive.Range className="absolute h-full bg-accent" />
+        {!ramp && <SliderPrimitive.Range className="absolute h-full bg-accent" />}
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         className={cn(

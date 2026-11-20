@@ -40,6 +40,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Balance (`pan`) | Yes | `clip.set_effect` (`pan`) |
 | Loudness normalisation (`loudnorm`) | Yes | `clip.set_effect` (`loudness`) |
 | Colour: brightness, contrast, saturation, gamma (`eq`) | Yes | `clip.set_effect` (`color`) |
+| Serial color nodes (ordered correction, tonal color balance, master/RGB curves and LUT) | Yes, including bypass and repeated operations | `clip.set_color_nodes` |
 | Lookup table (`lut3d`) | Yes | `clip.set_effect` (`lut`) |
 | Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |

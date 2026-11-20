@@ -38,6 +38,7 @@ export const studioTheme: Theme = {
   scheme: "dark",
 
   color: {
+    grade: { red: "#f36a73", green: "#69d599", blue: "#719fff", yellow: "#efc969", cyan: "#68d8db", magenta: "#d182ee" },
     // Flat, and black. The window and every panel in it are one surface, told apart by
     // hairlines, as in Premiere and Resolve.
     //

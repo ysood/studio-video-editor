@@ -33,7 +33,7 @@ fn tag_of(branch: &Value) -> Option<&str> {
 fn every_command_is_a_branch_of_its_own() {
     let branches = branches();
     let names: Vec<&str> = branches.iter().filter_map(tag_of).collect();
-    assert_eq!(names.len(), 30, "got {names:?}");
+    assert_eq!(names.len(), 31, "got {names:?}");
     for expected in [
         "RenameProject",
         "SetSequenceFormat",
@@ -63,6 +63,7 @@ fn every_command_is_a_branch_of_its_own() {
         "RemoveClipKeyframes",
         "SetClipsGain",
         "SetClipsEffect",
+        "SetClipColorNodes",
         "RemoveClipsEffect",
         "UnlinkClips",
     ] {

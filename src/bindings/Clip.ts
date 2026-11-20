@@ -2,6 +2,7 @@
 import type { BlendMode } from "./BlendMode";
 import type { ClipId } from "./ClipId";
 import type { ClipSource } from "./ClipSource";
+import type { ColorNode } from "./ColorNode";
 import type { Effect } from "./Effect";
 import type { Keyframe } from "./Keyframe";
 import type { LinkId } from "./LinkId";
@@ -81,4 +82,8 @@ gain: number,
  * What is done to the picture or the sound: at most one of each kind, held in
  * the order they apply (see [`crate::effect`]).
  */
-effects: Array<Effect>, source: ClipSource, };
+effects: Array<Effect>, 
+/**
+ * Serial corrections, applied from first to last.
+ */
+colorNodes: Array<ColorNode>, source: ClipSource, };

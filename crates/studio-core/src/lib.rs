@@ -4,6 +4,7 @@
 //! document has one definition and one set of rules.
 
 pub mod analysis;
+pub mod color;
 pub mod edit;
 pub mod effect;
 pub mod export;

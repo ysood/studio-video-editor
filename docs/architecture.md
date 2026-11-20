@@ -62,6 +62,13 @@ Model Context Protocol server over stdio, for a caller with no window (see
 5. The editor pushes the old project onto the undo stack and returns a fresh `Snapshot`.
 6. The store replaces its snapshot and prunes selection; panels re-render.
 
+## Color workspace
+
+The Color page uses the sequence viewer, a chronological strip of video and still clips,
+and an inspector for the selected serial node. Rust stores and validates the chain per
+clip. Drawing its connections only requires the ordered list. See
+[ADR-0008](adr/0008-serial-color-nodes.md) for the edit and rendering contract.
+
 ## App actions and menus
 
 New, open, save, import, export, undo, redo and reset layout are `MenuAction`s, a Rust

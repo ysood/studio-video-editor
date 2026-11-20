@@ -141,6 +141,7 @@ fn untouched(clip: &Clip) -> bool {
         && clip.fade_out == 0
         && clip.gain == 0
         && clip.effects.is_empty()
+        && !clip.color_nodes.iter().any(|node| node.enabled)
         && clip.keyframes.is_empty()
         && clip.transform.is_identity()
         && clip.blend == BlendMode::Normal

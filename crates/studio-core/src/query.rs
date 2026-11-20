@@ -113,6 +113,8 @@ pub struct ClipSummary {
     pub gain: Milli,
     /// The effects on the clip and what each is set to, in the order they apply.
     pub effects: Vec<Effect>,
+    /// Serial corrections, applied from first to last.
+    pub color_nodes: Vec<crate::color::ColorNode>,
 }
 
 /// One track and what is on it.
@@ -217,6 +219,7 @@ pub fn clip_summary(
         keyframes: clip.keyframes.clone(),
         gain: clip.gain,
         effects: clip.effects.clone(),
+        color_nodes: clip.color_nodes.clone(),
     }
 }
 

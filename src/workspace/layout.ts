@@ -4,10 +4,11 @@
 // which compiles away.
 //
 // A workspace is a whole arrangement for one way of working, the way Resolve's pages
-// are. There are two.
+// are.
 //
 //   edit       the bin, the viewer, the properties and the timeline: every control
 //              there is, for cutting by hand
+//   color      a sequence viewer, a shot strip, and the selected shot's settings and serial nodes
 //   assistant  the conversation down the left, and beside it only what the assistant
 //              is changing, the picture and the timeline. The controls are put away
 //              because in this mode they are not what is doing the work.
@@ -17,9 +18,9 @@
 
 import type { DockviewApi } from "dockview-react";
 
-export type WorkspaceName = "edit" | "assistant";
+export type WorkspaceName = "edit" | "assistant" | "color";
 
-export const WORKSPACES: WorkspaceName[] = ["edit", "assistant"];
+export const WORKSPACES: WorkspaceName[] = ["edit", "color", "assistant"];
 
 // Bump when a default layout changes in a way a saved one cannot be read as.
 const LAYOUT_VERSION = "v7";
@@ -29,6 +30,7 @@ const layoutKey = (name: WorkspaceName) => `studio.layout.${LAYOUT_VERSION}.${na
 
 /** The panels each default layout places. A saved layout missing one of them is stale. */
 const REQUIRED: Record<WorkspaceName, readonly string[]> = {
+  color: ["color"],
   edit: ["bin", "viewer", "inspector", "timeline"],
   assistant: ["chat", "viewer", "timeline"],
 };
@@ -98,6 +100,9 @@ const DEFAULTS: Record<WorkspaceName, (api: DockviewApi) => void> = {
       position: { referencePanel: "viewer", direction: "right" },
       initialWidth: SIDE_PANEL,
     });
+  },
+  color(api) {
+    api.addPanel({ id: "color", component: "color", title: "Color" });
   },
   assistant(api) {
     api.addPanel({ id: "viewer", component: "viewer", title: "Viewer" });

@@ -8,7 +8,7 @@
 // through the export's own graph and laid over the picture. Playing, moving the
 // playhead or changing the document takes it away until the next rest.
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import type { Sequence } from "../bindings/Sequence";
 import { ipc } from "../ipc";
@@ -34,6 +34,7 @@ export function needsRender(sequence: Sequence, frame: number): boolean {
         if (!clip.enabled || frame < clip.start || frame >= clip.start + clip.duration) return false;
         return (
           clip.effects.length > 0 ||
+          clip.colorNodes.some((node) => node.enabled) ||
           clip.blend !== "normal" ||
           clip.ramp !== 0 ||
           (clip.keyframes[0]?.color ?? null) !== null ||
@@ -43,40 +44,44 @@ export function needsRender(sequence: Sequence, frame: number): boolean {
   );
 }
 
-/**
- * Keep the rendered frame in step with the playhead. `busy` is true while something is
- * being dragged on the picture, when the live picture has to be what is seen.
- */
-export function useExactFrame(busy: boolean) {
+// The native still layer outlives each workspace and its viewer component.
+let lastRequest = 0;
+function nextRequest() {
+  lastRequest = Math.max(lastRequest + 1, Date.now());
+  return lastRequest;
+}
+
+export type FrameState = "source" | "rendering" | "graded" | "unavailable";
+export function useExactFrame(busy: boolean, bypassClip: string | null = null, onState?: (state: FrameState) => void) {
   const sequence = useActiveSequence();
   const playing = useEditor((s) => s.playing);
   const playhead = useEditor((s) => s.playhead);
   // A new document is a new object, so its identity is the sign that something changed.
   const project = useEditor((s) => s.snapshot?.project ?? null);
-  // Rises with every request, so the app can drop a frame that was overtaken.
-  const token = useRef(0);
-  // Whether a frame is showing or on its way, so that playback, which moves the
-  // playhead every frame, does not ask for it to be taken away every frame.
-  const pending = useRef(false);
-
   const wanted = !isBrowserPreview && !playing && !busy && sequence !== null && needsRender(sequence, playhead);
   const sequenceId = sequence?.id ?? null;
 
   useEffect(() => {
     if (isBrowserPreview) return;
-    if (pending.current) {
-      pending.current = false;
-      token.current += 1;
-      void ipc.viewerExactFrame(null, 0, token.current).catch(() => {});
+    if (!wanted || sequenceId === null) {
+      onState?.("source");
+      return;
     }
-    if (!wanted || sequenceId === null) return;
+    onState?.("rendering");
+    let current = true;
+    let issued = false;
     const timer = window.setTimeout(() => {
-      pending.current = true;
-      token.current += 1;
+      issued = true;
       // A frame that cannot be rendered leaves the player's picture, which is what
       // was there before any of this.
-      void ipc.viewerExactFrame(sequenceId, playhead, token.current).catch(() => {});
+      void ipc.viewerExactFrame(sequenceId, playhead, nextRequest(), bypassClip)
+        .then(shown => { if (current) onState?.(shown ? "graded" : "unavailable"); })
+        .catch(() => { if (current) onState?.("unavailable"); });
     }, REST_MS);
-    return () => window.clearTimeout(timer);
-  }, [wanted, sequenceId, playhead, project]);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      if (issued) void ipc.viewerExactFrame(null, 0, nextRequest()).catch(() => {});
+    };
+  }, [wanted, sequenceId, playhead, project, bypassClip, onState]);
 }

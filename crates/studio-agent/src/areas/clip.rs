@@ -6,6 +6,15 @@ use crate::tool::{Annotations, Area};
 /// The commands in this area that are tools.
 pub(crate) const SPECS: &[Spec] = &[
     Spec {
+        variant: "SetClipColorNodes",
+        name: "clip.set_color_nodes",
+        area: Area::Clip,
+        title: "Set a clip's serial color nodes",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("clipId", Names::Clip)],
+    },
+    Spec {
         variant: "SetClipsEnabled",
         name: "clip.set_enabled",
         area: Area::Clip,

@@ -150,6 +150,12 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 12 {
+            for_each_clip(value, |clip| {
+                clip.entry("colorNodes")
+                    .or_insert_with(|| Value::Array(Vec::new()));
+            });
+        }
         if version == 11 {
             for_each_clip(value, |clip| {
                 // v12 lets a clip's speed change across it. Every clip before that

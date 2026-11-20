@@ -375,6 +375,15 @@ pub enum EditCommand {
         /// quieter, 6000 is 6 dB louder. From -60000 to 24000.
         gain: Milli,
     },
+    /// Replaces the ordered serial color corrections on a picture clip. Each node has its own id within the clip. Disabled nodes retain their settings.
+    SetClipColorNodes {
+        /// The picture clip whose grade to edit.
+        clip_id: ClipId,
+        /// The complete list of up to 64 nodes in processing order.
+        nodes: Vec<crate::color::ColorNode>,
+        /// The previously read chain, if the edit should refuse intervening changes.
+        expected: Option<Vec<crate::color::ColorNode>>,
+    },
     /// Puts an effect on clips, or changes the one of that kind they already have: a
     /// clip has at most one of each. Picture effects go on clips on video tracks and
     /// sound effects on clips on audio tracks. Numbers out of range are clamped.
@@ -434,6 +443,7 @@ impl EditCommand {
             EditCommand::RemoveClipKeyframes { .. } => "RemoveClipKeyframes",
             EditCommand::SetClipsBlend { .. } => "SetClipsBlend",
             EditCommand::SetClipsGain { .. } => "SetClipsGain",
+            EditCommand::SetClipColorNodes { .. } => "SetClipColorNodes",
             EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
             EditCommand::RemoveClipsEffect { .. } => "RemoveClipsEffect",
             EditCommand::UnlinkClips { .. } => "UnlinkClips",
@@ -470,6 +480,7 @@ impl EditCommand {
             EditCommand::RemoveClipKeyframes { .. } => "Remove keyframes",
             EditCommand::SetClipsBlend { .. } => "Change blend mode",
             EditCommand::SetClipsGain { .. } => "Change level",
+            EditCommand::SetClipColorNodes { .. } => "Edit color nodes",
             EditCommand::SetClipsEffect { .. } => "Change effect",
             EditCommand::RemoveClipsEffect { .. } => "Remove effect",
             EditCommand::UnlinkClips { .. } => "Unlink",
@@ -895,6 +906,25 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             ensure_clips_unlocked(p, clip_ids)?;
             let gain = (*gain).clamp(MIN_GAIN, MAX_GAIN);
             for_each_clip_mut(p, clip_ids, |c| c.gain = gain);
+        }
+        EditCommand::SetClipColorNodes {
+            clip_id,
+            nodes,
+            expected,
+        } => {
+            ensure_kind(p, &[*clip_id], TrackKind::Video)?;
+            ensure_clips_unlocked(p, &[*clip_id])?;
+            crate::color::validate_chain(nodes).map_err(invalid)?;
+            if let Some(expected) = expected {
+                if p.find_clip(*clip_id)
+                    .is_some_and(|(_, clip)| &clip.color_nodes != expected)
+                {
+                    return Err(invalid(
+                        "the color nodes changed; read the clip again before editing",
+                    ));
+                }
+            }
+            for_each_clip_mut(p, &[*clip_id], |clip| clip.color_nodes.clone_from(nodes));
         }
         EditCommand::SetClipsEffect { clip_ids, effect } => {
             let kind = effect.kind();

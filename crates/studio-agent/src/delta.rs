@@ -244,7 +244,7 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         if old.gain != clip.gain {
             changes.push(Change::Leveled);
         }
-        if old.effects != clip.effects {
+        if old.effects != clip.effects || old.color_nodes != clip.color_nodes {
             changes.push(Change::Affected);
         }
         match (old.link, clip.link) {

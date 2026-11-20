@@ -2,6 +2,7 @@
 import type { BlendMode } from "./BlendMode";
 import type { ClipEdge } from "./ClipEdge";
 import type { ClipId } from "./ClipId";
+import type { ColorNode } from "./ColorNode";
 import type { Ease } from "./Ease";
 import type { Effect } from "./Effect";
 import type { EffectKind } from "./EffectKind";
@@ -308,7 +309,19 @@ clipIds: Array<ClipId>,
  * Thousandths of a decibel from unchanged: 0 is as recorded, -6000 is 6 dB
  * quieter, 6000 is 6 dB louder. From -60000 to 24000.
  */
-gain: number, } | { "type": "SetClipsEffect", 
+gain: number, } | { "type": "SetClipColorNodes", 
+/**
+ * The picture clip whose grade to edit.
+ */
+clipId: ClipId, 
+/**
+ * The complete list of up to 64 nodes in processing order.
+ */
+nodes: Array<ColorNode>, 
+/**
+ * The previously read chain, if the edit should refuse intervening changes.
+ */
+expected: Array<ColorNode> | null, } | { "type": "SetClipsEffect", 
 /**
  * The clips to affect.
  */

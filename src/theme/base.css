@@ -109,3 +109,11 @@
     }
   }
 }
+
+/* A narrow inspector stacks each wheel with its fields so every axis stays editable. */
+@container (max-width: 320px) {
+  .color-inspector .balance-wheels { grid-template-columns: minmax(0, 1fr); }
+  .color-inspector .balance-control { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .balance-control .wheel-title, .balance-control .balance-wheel { grid-column: 1 / -1; }
+  .color-inspector-body > .grid-field { grid-template-columns: minmax(0,1fr); }
+}

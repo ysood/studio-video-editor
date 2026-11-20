@@ -331,7 +331,11 @@ fn effects_ok(clip: &Clip, kind: TrackKind) -> bool {
     let right_kind = kinds
         .iter()
         .all(|k| k.is_audio() == (kind == TrackKind::Audio));
-    ordered && right_kind && clip.effects.iter().all(|e| e.is_valid() && !e.is_neutral())
+    (kind == TrackKind::Video || clip.color_nodes.is_empty())
+        && crate::color::validate_chain(&clip.color_nodes).is_ok()
+        && ordered
+        && right_kind
+        && clip.effects.iter().all(|e| e.is_valid() && !e.is_neutral())
 }
 
 fn check_name(name: &str) -> Result<(), ValidationError> {

@@ -53,4 +53,5 @@ define_id!(SequenceId);
 define_id!(MediaId);
 define_id!(TrackId);
 define_id!(ClipId);
+define_id!(ColorNodeId);
 define_id!(LinkId);

@@ -183,6 +183,8 @@ export function runAction(action: MenuAction, from: "ui" | "keyboard" | "menu" =
       return void (action === "undo" ? store.undo() : store.redo());
     case "resetLayout":
       return resetLayout();
+    case "workspaceColor":
+      return store.setWorkspace("color");
     case "workspaceEdit":
       return store.setWorkspace("edit");
     case "workspaceAssistant":

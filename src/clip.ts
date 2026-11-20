@@ -27,7 +27,8 @@ export const PLAIN = {
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
-} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "ramp" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects">;
+  colorNodes: [] as Clip["colorNodes"],
+} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "ramp" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects" | "colorNodes">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;
@@ -105,13 +106,14 @@ export function effectOf<K extends EffectKind>(clip: Clip, kind: K): Extract<Eff
  * this shows the direction of a grade while it is being dialled in, and the render,
  * which `export.still` will show one frame of, is the truth.
  */
-export function previewFilter(clip: Clip, into = 0): string {
+export function previewFilter(clip: Clip, into = 0, bypassNodes = false): string {
   const parts: string[] = [];
   // A colour that lives on the keyframes is shown as the colour effect it would be
   // at this frame, ahead of the others, which is where the render grades.
   const keyed = colorAt(clip, into);
   const effects: Effect[] = keyed ? [{ type: "color", ...keyed }, ...clip.effects] : clip.effects;
-  for (const effect of effects) {
+  const corrections: Effect[] = bypassNodes ? [] : clip.colorNodes.flatMap(({ enabled, operation }) => enabled && operation.type === "correction" ? [{type: "color", ...operation.grade}] : []);
+  for (const effect of [...effects, ...corrections]) {
     if (effect.type === "color") {
       // `eq` adds brightness to the signal; CSS multiplies it. Close enough near zero.
       parts.push(`brightness(${(1 + units(effect.brightness)).toFixed(3)})`);
@@ -127,7 +129,7 @@ export function previewFilter(clip: Clip, into = 0): string {
 /** Whether anything at all has been done to the clip beyond placing it. */
 export function isPlain(clip: Clip): boolean {
   return (
-    clip.speed === MILLI && clip.fadeIn === 0 && clip.fadeOut === 0 && clip.gain === 0 && clip.effects.length === 0
+    clip.speed === MILLI && clip.fadeIn === 0 && clip.fadeOut === 0 && clip.gain === 0 && clip.effects.length === 0 && clip.colorNodes.length === 0
   );
 }
 

@@ -9,7 +9,7 @@ import { audioAt, sequenceEnd, videoStackAt } from "../playback/resolve";
 import { isBrowserPreview } from "../preview/mode";
 import { useEditor } from "../store";
 import { layerStyle } from "../transform";
-import { useExactFrame } from "../playback/exactFrame";
+import { useExactFrame, type FrameState } from "../playback/exactFrame";
 import { useFraming } from "../viewer/useFraming";
 import { HANDLE_SIZE, type OverlayBox } from "../viewer/framing";
 import { IconButton, Panel, Timecode } from "../ui";
@@ -103,6 +103,10 @@ function mediaOf(key: string): string {
  * so a scaled or faded clip shows the layers beneath it the way the renderer does.
  */
 export function ViewerPanel() {
+  return <PictureViewer />;
+}
+
+export function PictureViewer({ grading = false, bypassClip = null, onFrameState }: { grading?: boolean; bypassClip?: string | null; onFrameState?: (state: FrameState) => void }) {
   const snapshot = useEditor((s) => s.snapshot);
   const playhead = useEditor((s) => s.playhead);
   const playing = useEditor((s) => s.playing);
@@ -130,10 +134,10 @@ export function ViewerPanel() {
   useNativeViewer(stageRef);
   // Dragging the clip itself. Works wherever the picture comes from; only the handles
   // are drawn differently (ADR-0006).
-  const framing = useFraming(stageRef);
+  const framing = useFraming(stageRef, !grading);
   // While the playhead rests on a frame the player cannot show truly, the export's
   // own drawing of it is laid over the picture.
-  useExactFrame(framing.dragging);
+  useExactFrame(framing.dragging, bypassClip, onFrameState);
 
   // Clock: advance the playhead from wall time while playing.
   //
@@ -199,7 +203,7 @@ export function ViewerPanel() {
         // The fade multiplies whatever opacity the transform already set, as it does
         // in the render, where both land on the same alpha channel.
         element.style.opacity = String(Number(style.opacity) * layer.level);
-        element.style.filter = previewFilter(layer.clip, layer.into);
+        element.style.filter = previewFilter(layer.clip, layer.into, layer.clip.id === bypassClip);
         element.style.mixBlendMode = previewBlend(layer.clip.blend);
       }
       if (!(element instanceof HTMLVideoElement)) continue;

@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **12**
+Current `SCHEMA_VERSION`: **13**
 
 ## Shape
 
@@ -28,6 +28,7 @@ Project
                   transform { position: Offset, scale: Scale, rotation,
                               anchor: Offset, opacity }
                   speed, fadeIn, dissolveIn, fadeOut, gain,
+                  colorNodes: ColorNode[]
                   effects: Effect[]   (tagged by type; see "Effects")
                   source: ClipSource
                         { type: "media", mediaId, sourceStart }
@@ -116,6 +117,17 @@ A piece of a ramp is a ramp, so an edit that cuts a clip down (`retimed_within`)
 each piece the speed and the ramp that play its stretch as the whole did, to within
 the one frame that rounding a speed to a thousandth can cost. Linked clips share a
 ramp as they share a speed. A still has none.
+
+## Serial color nodes
+
+Version 13 adds `colorNodes` to every clip. Older clips start with an empty list,
+preserving the entire input picture including keyed grades. A video clip can have
+up to 64 nodes, each with a clip-local UUID, a printable name (1 to 64 characters),
+an enabled flag and one operation: primary correction, tonal balance, curves or a LUT.
+A balance wheel holds a hue in degrees (0 to 359, red at zero) and a strength from 0 to
+1000. Shadows, midtones and highlights move the corresponding RGB curve knots. Audio
+clips have an empty list. Enabled nodes process the input in list order before keying,
+masks and titles. Neutral nodes are saved. OTIO carries the list in Studio metadata.
 
 ## Effects
 

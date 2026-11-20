@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -499,6 +499,8 @@ pub struct Clip {
     /// What is done to the picture or the sound: at most one of each kind, held in
     /// the order they apply (see [`crate::effect`]).
     pub effects: Vec<Effect>,
+    /// Serial corrections, applied from first to last.
+    pub color_nodes: Vec<crate::color::ColorNode>,
     pub source: ClipSource,
 }
 
@@ -656,6 +658,7 @@ impl Clip {
             fade_out: 0,
             gain: 0,
             effects: Vec::new(),
+            color_nodes: Vec::new(),
             source,
         }
     }

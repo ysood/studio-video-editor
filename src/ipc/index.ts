@@ -114,8 +114,8 @@ export const ipc = {
    * with no sequence take it away. `token` rises with every call; a frame overtaken by
    * a later call is never shown.
    */
-  viewerExactFrame: (sequenceId: string | null, frame: number, token: number) =>
-    invoke<boolean>("viewer_exact_frame", { sequenceId, frame, token }),
+  viewerExactFrame: (sequenceId: string | null, frame: number, token: number, bypassClip: string | null = null) =>
+    invoke<boolean>("viewer_exact_frame", { sequenceId, frame, token, bypassClip }),
   viewerPlay: () => invoke<void>("viewer_play"),
   viewerPause: () => invoke<void>("viewer_pause"),
   viewerSeek: (sequenceId: string, frame: number) =>

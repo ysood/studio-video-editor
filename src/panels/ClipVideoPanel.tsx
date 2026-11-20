@@ -1,5 +1,6 @@
+import { CurveEditor } from "../ui/CurveEditor";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { EditCommand } from "../bindings/EditCommand";
 import type { Effect } from "../bindings/Effect";
@@ -30,12 +31,6 @@ const DEFAULT_KEY = { type: "chromaKey", color: { r: 0, g: 177, b: 64 }, similar
 /** A curve that changes nothing. */
 const FLAT = { shadows: 0, midtones: 0, highlights: 0 } as const;
 const NEUTRAL_CURVES: Extract<Effect, { type: "curves" }> = { type: "curves", ...FLAT, red: FLAT, green: FLAT, blue: FLAT };
-const CHANNELS: SelectOption[] = [
-  { value: "master", label: "All channels" },
-  { value: "red", label: "Red" },
-  { value: "green", label: "Green" },
-  { value: "blue", label: "Blue" },
-];
 /** A diamond in the middle of the picture: four points to start moving from. */
 const DEFAULT_POLYGON = [
   { x: 500, y: 150 },
@@ -413,26 +408,11 @@ function ColorSection({ clip, ids, locked }: Selected) {
 function CurvesSection({ clip, ids, locked }: Selected) {
   const edit = useEditor((s) => s.edit);
   const curves = effectOf(clip, "curves") ?? NEUTRAL_CURVES;
-  // Which curve the three rows are showing. A tool setting, like which tab is open:
-  // every channel's curve is in the document whichever is on screen.
-  const [channel, setChannel] = useState<"master" | "red" | "green" | "blue">("master");
-  const shown = channel === "master" ? curves : curves[channel];
-  const row = (label: string, key: "shadows" | "midtones" | "highlights") => (
-    <Param
-      label={label}
-      value={asPercent(shown[key])}
-      min={-100}
-      max={100}
-      step={1}
-      resetTo={0}
-      disabled={locked}
-      onCommit={(v) => {
-        const value = fromPercent(v);
-        const next = channel === "master" ? { ...curves, [key]: value } : { ...curves, [channel]: { ...curves[channel], [key]: value } };
-        void edit(setEffect(ids, next));
-      }}
-    />
-  );
+  const value = useMemo(() => ({
+    type: "curves" as const,
+    master: { shadows: curves.shadows, midtones: curves.midtones, highlights: curves.highlights },
+    red: curves.red, green: curves.green, blue: curves.blue,
+  }), [curves]);
   return (
     <Section
       title="Tone curve"
@@ -444,12 +424,8 @@ function CurvesSection({ clip, ids, locked }: Selected) {
         />
       }
     >
-      <Field label="Channel">
-        <Select value={channel} options={CHANNELS} ariaLabel="Which channel's curve" onChange={(c) => setChannel(c as typeof channel)} />
-      </Field>
-      {row("Shadows", "shadows")}
-      {row("Midtones", "midtones")}
-      {row("Highlights", "highlights")}
+      <CurveEditor key={clip.id} value={value} disabled={locked}
+        onCommit={({ master, red, green, blue }) => void edit(setEffect(ids, { type: "curves", ...master, red, green, blue }))} />
     </Section>
   );
 }
