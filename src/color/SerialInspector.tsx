@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, Field, Param, Section, Segmented, Select } from "../ui";
 import { BalanceWheel } from "../ui/BalanceWheel";
 import { CustomCurve } from "../ui/CustomCurve";
-import { lutSpaces, type Serial } from "./grade";
+import { keeping, lutSpaces, type Serial } from "./grade";
 
 /**
  * The corrector's numbers, in the order it applies them (`serial_correct` in the
@@ -99,7 +99,7 @@ export function SerialInspector({
                   <Select
                     ariaLabel={"LUT " + key}
                     disabled={disabled}
-                    options={lutSpaces}
+                    options={keeping(lutSpaces, op.look![key])}
                     value={op.look![key]}
                     onChange={(v) =>
                       commit({ ...op, look: { ...op.look!, [key]: v } })

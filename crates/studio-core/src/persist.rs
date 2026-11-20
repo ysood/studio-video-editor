@@ -276,6 +276,8 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("ramp").or_insert_with(|| Value::from(0));
             });
         }
+        // v16 adds a managed delivery encoded for macOS (Rec.709-A). Nothing already
+        // written changes: every managed sequence keeps the delivery it had.
         // v15 lets a title name its font. Nothing already written changes: a title
         // without one is drawn in the default font, as every title was.
         // v6 added the text effect and changed nothing that was already written. It

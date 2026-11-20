@@ -3934,7 +3934,12 @@
             "oneOf": [
               {
                 "const": "aces20Rec709V1",
-                "description": "OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output.",
+                "description": "OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output, encoded for a\nBT.1886 (gamma 2.4) reference display: the broadcast standard.",
+                "type": "string"
+              },
+              {
+                "const": "aces20Rec709AV1",
+                "description": "The same picture, encoded for how macOS shows Rec.709 (1-1-1) video: QuickTime\nand the system's video path decode it with a gamma of about 1.961, not 2.4, so\nthe picture is encoded with that gamma for it to be seen as graded. This is what\nDaVinci Resolve calls Rec.709-A. Tagged 1-1-1 like the other.",
                 "type": "string"
               }
             ]
@@ -4531,5 +4536,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.20.0"
+  "version": "2.21.0"
 }

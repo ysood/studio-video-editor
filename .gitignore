@@ -24,3 +24,4 @@ src-tauri/gen/schemas/
 
 # Host-specific frozen OCIO frame server staged by the desktop bundle step.
 /src-tauri/resources/color/studio-color/
+__pycache__/

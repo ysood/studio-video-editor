@@ -8,8 +8,21 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ManagedColor {
-    /// OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output.
+    /// OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output, encoded for a
+    /// BT.1886 (gamma 2.4) reference display: the broadcast standard.
     Aces20Rec709V1,
+    /// The same picture, encoded for how macOS shows Rec.709 (1-1-1) video: QuickTime
+    /// and the system's video path decode it with a gamma of about 1.961, not 2.4, so
+    /// the picture is encoded with that gamma for it to be seen as graded. This is what
+    /// DaVinci Resolve calls Rec.709-A. Tagged 1-1-1 like the other.
+    Aces20Rec709AV1,
+}
+
+impl ManagedColor {
+    /// Whether the picture is encoded for macOS's decoding of Rec.709 video.
+    pub fn for_mac(self) -> bool {
+        matches!(self, ManagedColor::Aces20Rec709AV1)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

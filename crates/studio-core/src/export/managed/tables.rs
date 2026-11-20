@@ -25,13 +25,35 @@ pub struct Bake {
     /// the two draws it.
     pub effects: Vec<crate::effect::Effect>,
     pub size: u32,
-    /// Whether the table ends in the encoding an image file is read in (sRGB) and
-    /// not the one video is (Rec. 1886). A still read as sRGB with video's numbers in
-    /// it has its shadows crushed.
-    pub still: bool,
+    /// What the table's numbers are encoded for at its end.
+    pub encoding: Encoding,
     /// Named for what is in it, so the same grade is never worked out twice and a
     /// changed one never reads an old table.
     pub path: std::path::PathBuf,
+}
+
+/// What a picture is encoded for once it is graded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Encoding {
+    /// Rec.709 video for a BT.1886 (gamma 2.4) display.
+    Video,
+    /// Rec.709 video for how macOS decodes it (gamma 1.961): Resolve's Rec.709-A.
+    MacVideo,
+    /// An image file, which is read as sRGB. A still read as sRGB with video's
+    /// numbers in it has its shadows crushed.
+    Still,
+}
+
+impl Encoding {
+    /// The video encoding a managed sequence delivers.
+    pub fn of(color: crate::color_management::ManagedColor) -> Self {
+        if color.for_mac() {
+            Encoding::MacVideo
+        } else {
+            Encoding::Video
+        }
+    }
 }
 
 /// Points along each side of a table. 33 is what grading tools exchange looks at;
@@ -66,7 +88,7 @@ fn baked_effects(clip: &Clip) -> Vec<crate::effect::Effect> {
 pub(crate) fn bake_for(
     media: &MediaAsset,
     clip: &Clip,
-    still: bool,
+    encoding: Encoding,
 ) -> Result<Option<(Bake, String)>, RenderError> {
     let (profile, decoding) = interpretation(media, clip)?;
     let nodes: Vec<_> = clip
@@ -76,7 +98,13 @@ pub(crate) fn bake_for(
         .cloned()
         .collect();
     let effects = baked_effects(clip);
-    if nodes.is_empty() && effects.is_empty() && profile == LutSpace::FinishedRec709 && !still {
+    // Finished Rec.709 with nothing done to it is already the picture, for a BT.1886
+    // delivery; any other encoding of it is a table.
+    if nodes.is_empty()
+        && effects.is_empty()
+        && profile == LutSpace::FinishedRec709
+        && encoding == Encoding::Video
+    {
         return Ok(None);
     }
     // The worker's own text is part of the name, and so is this build: a change to
@@ -89,7 +117,7 @@ pub(crate) fn bake_for(
         &nodes,
         &effects,
         BAKE_SIZE,
-        still,
+        encoding,
     ))
     .map_err(|e| RenderError::InvalidSettings(e.to_string()))?;
     let path = std::env::temp_dir()
@@ -109,7 +137,7 @@ pub(crate) fn bake_for(
             nodes,
             effects,
             size: BAKE_SIZE,
-            still,
+            encoding,
             path,
         },
         decoding,
@@ -130,7 +158,12 @@ pub fn table_at(
     let Some((clip, media)) = sole_picture(project, sequence, frame) else {
         return Ok(None);
     };
-    let Some((bake, _)) = bake_for(media, clip, false)? else {
+    let encoding = Encoding::of(
+        sequence
+            .managed_color
+            .expect("sole_picture is managed only"),
+    );
+    let Some((bake, _)) = bake_for(media, clip, encoding)? else {
         return Ok(None);
     };
     bake_missing(std::slice::from_ref(&bake))
@@ -196,9 +229,10 @@ pub fn source_at(
 /// one's grade for as long as the making takes. A clip that cannot have a table is
 /// passed over here and says why when it is the one being shown.
 pub fn prepare_tables(project: &crate::Project, sequence: &crate::Sequence) -> io::Result<()> {
-    if sequence.managed_color.is_none() {
+    let Some(color) = sequence.managed_color else {
         return Ok(());
-    }
+    };
+    let encoding = Encoding::of(color);
     let bakes: Vec<Bake> = sequence
         .tracks
         .iter()
@@ -207,7 +241,7 @@ pub fn prepare_tables(project: &crate::Project, sequence: &crate::Sequence) -> i
         .filter(|clip| clip.enabled)
         .filter_map(|clip| {
             let media = project.media(clip.source.media_id())?;
-            bake_for(media, clip, false).ok()?.map(|(bake, _)| bake)
+            bake_for(media, clip, encoding).ok()?.map(|(bake, _)| bake)
         })
         .collect();
     bake_missing(&bakes)

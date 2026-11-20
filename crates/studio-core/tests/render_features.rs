@@ -3432,6 +3432,31 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         None
     );
     let (graded, after) = render(&s, "graded.mp4");
+
+    // Rec.709-A: the same picture encoded for macOS, which decodes Rec.709 video with a
+    // gamma of 1.961 rather than 2.4. A level v becomes v^(2.4/1.961), darker in the
+    // file so that the Mac shows the light a 2.4 display would.
+    s.apply(EditCommand::SetSequenceColor {
+        sequence_id: s.sequence,
+        configuration: Some(color_management::ManagedColor::Aces20Rec709AV1),
+    });
+    let (for_mac, mac) = render(&s, "for-mac.mp4");
+    assert!(
+        for_mac.managed.as_ref().unwrap().bakes[0].encoding
+            == studio_core::export::managed::Encoding::MacVideo
+    );
+    // `luma_at` reads the frame back as full-range grey, 0 to 255.
+    let level = |code: u8| f64::from(code) / 255.0;
+    let expected = level(after).powf(2.4 / 1.961);
+    assert!(
+        (level(mac) - expected).abs() < 0.02,
+        "{after} becomes {mac}; expected about {:.0}",
+        expected * 255.0
+    );
+    s.apply(EditCommand::SetSequenceColor {
+        sequence_id: s.sequence,
+        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+    });
     assert_eq!(graded.managed.as_ref().unwrap().bakes[0].path, live);
 
     // A grade being dragged is the same table, as numbers from a worker that is kept

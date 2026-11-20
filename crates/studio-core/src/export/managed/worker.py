@@ -160,8 +160,7 @@ def render_stream(frames, args, ffmpeg):
                     del readers[index]
             if frames.get("scope"):
                 write_scopes(canvas, frames["scope"], histograms)
-            display = "sRGB - Display" if frames["still"] else DISPLAY
-            rgb = convert(canvas, display_transform(display=display))
+            rgb = deliver(canvas, frames["encoding"])
             # Packed RGB48 retains more precision than any target video codec.
             codes = np.rint(np.clip(rgb, 0, 1) * 65535).astype("<u2")
             writer.stdin.write(codes.tobytes())
@@ -195,11 +194,8 @@ def bake_table(request):
             }
         scene = grade(scene, [{"enabled": True, "operation": operation}])
     scene = grade(scene, request["nodes"], request["profile"])
-    # An image file is read as sRGB and video as Rec. 1886, as the frame server has it.
-    display = "sRGB - Display" if request.get("still") else DISPLAY
-    return np.clip(convert(scene, display_transform(display=display)), 0, 1).reshape(
-        -1, 3
-    )
+    # Encoded as the frame server encodes a frame, so the two agree.
+    return np.clip(deliver(scene, request["encoding"]), 0, 1).reshape(-1, 3)
 
 
 def bake(request):

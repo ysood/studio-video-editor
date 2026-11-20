@@ -432,7 +432,7 @@ fn build(
 
     let mut inputs = strings(&["-f", "lavfi", "-i"]);
     inputs.push(format!("color=c=black:s={w}x{h}:r={fps}:d={length_s}"));
-    let mut managed = sequence.managed_color.map(|_| ManagedFrames {
+    let mut managed = sequence.managed_color.map(|color| ManagedFrames {
         width: w,
         height: h,
         frames: window.len(),
@@ -445,6 +445,11 @@ fn build(
         // looked at, and every delivery that is eight bits anyway, reads tables.
         piped: exact || managed::reference(),
         bakes: Vec::new(),
+        encoding: if with_audio {
+            managed::Encoding::of(color)
+        } else {
+            managed::Encoding::Still
+        },
     });
     let piped = managed.as_ref().is_some_and(|frames| frames.piped);
     if piped {
@@ -586,15 +591,15 @@ fn build(
                     // In a managed sequence the clip's colour is one table, made from
                     // its nodes, and the graph only has to look it up.
                     let table = match managed.as_mut() {
-                        Some(frames) => {
-                            managed::bake_for(media, clip, frames.still)?.map(|(bake, decoding)| {
+                        Some(frames) => managed::bake_for(media, clip, frames.encoding)?.map(
+                            |(bake, decoding)| {
                                 let path = bake.path.clone();
                                 if !frames.bakes.iter().any(|known| known.path == path) {
                                     frames.bakes.push(bake);
                                 }
                                 (path, decoding)
-                            })
-                        }
+                            },
+                        ),
                         None => None,
                     };
                     video_chain(

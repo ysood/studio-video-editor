@@ -3,4 +3,4 @@
 /**
  * Identifies the complete rendering configuration. Changing transforms requires a new variant.
  */
-export type ManagedColor = "aces20Rec709V1";
+export type ManagedColor = "aces20Rec709V1" | "aces20Rec709AV1";

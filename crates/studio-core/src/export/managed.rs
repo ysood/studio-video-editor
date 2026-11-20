@@ -19,7 +19,7 @@ pub use drafts::crash_draft_worker;
 pub use drafts::{draft_cube, warm_drafts};
 pub(crate) use tables::bake_for;
 use tables::bake_missing;
-pub use tables::{prepare_tables, source_at, table_at, Bake, SourceFrame};
+pub use tables::{prepare_tables, source_at, table_at, Bake, Encoding, SourceFrame};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ManagedFrames {
@@ -35,6 +35,8 @@ pub struct ManagedFrames {
     pub piped: bool,
     /// The tables FFmpeg's graph reads, to be made before it runs if they are not there.
     pub bakes: Vec<Bake>,
+    /// What the frame server encodes each frame for, when it draws them.
+    pub encoding: Encoding,
 }
 
 /// Whether the frame server draws managed sequences, as it did before tables. Kept as

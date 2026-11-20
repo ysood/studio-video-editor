@@ -3,12 +3,12 @@ import type { LutSpace } from "../bindings/LutSpace";
 import { Field, Select } from "../ui";
 
 const spaces: { id: LutSpace; gamut: string; transfer: string }[] = [
-  { id: "acesCct", gamut: "ACES AP1", transfer: "ACEScct" },
   {
     id: "daVinciIntermediate",
     gamut: "DaVinci Wide Gamut",
     transfer: "DaVinci Intermediate",
   },
+  { id: "acesCct", gamut: "ACES AP1", transfer: "ACEScct" },
   { id: "daVinciLinear", gamut: "DaVinci Wide Gamut", transfer: "Linear" },
   { id: "acesCg", gamut: "ACES AP1", transfer: "Linear" },
   {
@@ -21,6 +21,14 @@ const spaces: { id: LutSpace; gamut: string; transfer: string }[] = [
   { id: "finishedRec709", gamut: "Rec. 709", transfer: "BT.1886 · 100 nit" },
   { id: "srgbGraphic", gamut: "Rec. 709", transfer: "sRGB · 100 nit" },
 ];
+const offered = new Set<LutSpace>([
+  "daVinciIntermediate",
+  "acesCct",
+  "sonySLog3SGamut3Cine",
+  "sonySLog3SGamut3",
+  "finishedRec709",
+  "srgbGraphic",
+]);
 type Conversion = Extract<ColorOperation, { type: "conversion" }>;
 
 /** Stands for "take what arrives", since a select cannot hold an empty value. */
@@ -45,16 +53,25 @@ export function ConversionInspector({
   disabled: boolean;
   commit: (op: Conversion) => void;
 }) {
-  const gamuts = [...new Set(spaces.map((s) => s.gamut))];
+  // The two working spaces, Sony's two and the display encodings, plus whatever this
+  // node or what arrives already is, so an older choice still reads as itself.
+  const shown = spaces.filter(
+    (s) =>
+      offered.has(s.id) ||
+      s.id === op.input ||
+      s.id === op.output ||
+      s.id === upstream,
+  );
+  const gamuts = [...new Set(shown.map((s) => s.gamut))];
   const inherited = spaces.find((s) => s.id === upstream);
   const from = upstreamFrom === "source" ? "From source" : "From previous node";
   const input = spaces.find((s) => s.id === op.input);
   const output = spaces.find((s) => s.id === op.output);
   const set = (side: "input" | "output", id: LutSpace | null) => commit({ ...op, [side]: id });
   // The first space of a gamut, for when only the gamut is chosen.
-  const firstOf = (gamut: string) => spaces.find((s) => s.gamut === gamut)?.id ?? null;
+  const firstOf = (gamut: string) => shown.find((s) => s.gamut === gamut)?.id ?? null;
   const transfersOf = (gamut: string | undefined) =>
-    spaces.filter((s) => s.gamut === gamut).map((s) => ({ value: s.id, label: s.transfer }));
+    shown.filter((s) => s.gamut === gamut).map((s) => ({ value: s.id, label: s.transfer }));
 
   return (
     <div className="conversion-controls">

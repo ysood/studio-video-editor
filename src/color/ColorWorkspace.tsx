@@ -1,3 +1,4 @@
+import type { ManagedColor } from "../bindings/ManagedColor";
 import { VideoScopes } from "../ui/VideoScopes";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
@@ -27,6 +28,7 @@ import {
 } from "../ui";
 import {
   cameraProfiles,
+  keeping,
   newSerial,
   neutral,
   newCurves,
@@ -143,6 +145,12 @@ export function ColorWorkspace() {
         : nodes.slice(0, index).some((n) => n.enabled)
           ? "acesCct"
           : sourceProfile;
+  // The space a node grades in, as the worker reads it: the last conversion's output,
+  // or ACEScct when no conversion comes before.
+  const gradedIn: LutSpace =
+    previousConversion?.operation.type === "conversion"
+      ? previousConversion.operation.output
+      : "acesCct";
   const end =
     sequence?.tracks.reduce(
       (last, track) =>
@@ -223,8 +231,8 @@ export function ColorWorkspace() {
         const op = node.operation;
         const look = {
           path,
-          input: op.look?.input ?? "acesCct",
-          output: op.look?.output ?? "acesCct",
+          input: op.look?.input ?? gradedIn,
+          output: op.look?.output ?? gradedIn,
           sha256: await ipc.lutDigest(path),
         };
         update({ ...node, operation: { ...op, look } });
@@ -259,7 +267,7 @@ export function ColorWorkspace() {
       !(await edit({
         type: "SetSequenceColor",
         sequenceId: sequence.id,
-        configuration: "aces20Rec709V1",
+        configuration: "aces20Rec709AV1",
       }))
     )
       return;
@@ -275,7 +283,7 @@ export function ColorWorkspace() {
         make("Input conversion", {
           type: "conversion",
           input: null,
-          output: "acesCct",
+          output: "daVinciIntermediate",
         }),
         corrector,
         make("Output conversion", {
@@ -308,7 +316,7 @@ export function ColorWorkspace() {
                   insert({
                     type: "conversion",
                     input: null,
-                    output: "acesCct",
+                    output: "daVinciIntermediate",
                   }),
               },
               ...(nodes.length
@@ -442,17 +450,24 @@ export function ColorWorkspace() {
                 <Select
                   ariaLabel="Sequence color pipeline"
                   disabled={playing || isBrowserPreview}
-                  value={managed ? "managed" : "legacy"}
+                  value={sequence.managedColor ?? "legacy"}
                   options={[
                     { value: "legacy", label: "Legacy color" },
-                    { value: "managed", label: "ACES 2 · Rec. 709 SDR" },
+                    {
+                      value: "aces20Rec709AV1",
+                      label: "ACES 2 · Rec. 709-A (Mac)",
+                    },
+                    {
+                      value: "aces20Rec709V1",
+                      label: "ACES 2 · Rec. 709 (BT.1886)",
+                    },
                   ]}
                   onChange={(mode) =>
                     void edit({
                       type: "SetSequenceColor",
                       sequenceId: sequence.id,
                       configuration:
-                        mode === "managed" ? "aces20Rec709V1" : null,
+                        mode === "legacy" ? null : (mode as ManagedColor),
                     })
                   }
                 />
@@ -516,10 +531,10 @@ export function ColorWorkspace() {
                     <Select
                       ariaLabel="Source input color profile"
                       disabled={locked}
-                      options={[
-                        { value: "auto", label: automatic },
-                        ...cameraProfiles,
-                      ]}
+                      options={keeping(
+                        [{ value: "auto", label: automatic }, ...cameraProfiles],
+                        tags?.inputOverride,
+                      )}
                       value={tags?.inputOverride ?? "auto"}
                       onChange={(profile) =>
                         void edit({
@@ -592,7 +607,11 @@ export function ColorWorkspace() {
                   </Fragment>
                 ))}
                 <span className="grade-target">
-                  {managed ? "Rec. 709 SDR" : "Output"}
+                  {sequence?.managedColor === "aces20Rec709AV1"
+                    ? "Rec. 709-A"
+                    : managed
+                      ? "Rec. 709"
+                      : "Output"}
                 </span>
               </>
             )}

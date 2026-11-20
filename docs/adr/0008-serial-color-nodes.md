@@ -147,3 +147,48 @@ the two measure 35.9 dB PSNR and cannot be told apart by eye. A keyed colour (on
 changes over the clip) cannot be one table and is still an `eq` filter ahead of it, so
 that alone still differs between the two. A dragged inspector slider does not preview
 live yet; the colour page's do.
+
+## Rec.709-A, Sony's inputs and Resolve's working space (schema 16)
+
+A managed sequence can deliver `aces20Rec709AV1` beside `aces20Rec709V1`. Both are the
+ACES 2.0 Rec.709 output transform, 100 nit, with Rec.709 primaries, and both files are
+tagged 1-1-1. They differ in the curve the numbers are encoded for:
+
+- `aces20Rec709V1` is encoded for a BT.1886 display, gamma 2.4 (ITU-R BT.1886). This is
+  the broadcast reference and what a graded monitor shows.
+- `aces20Rec709AV1` is encoded for how macOS ColorSync and QuickTime decode a 1-1-1
+  file, which is close to gamma 1.961, not 2.4. A BT.1886 file shown on a Mac therefore
+  looks lifted and flat. Blackmagic's answer in DaVinci Resolve is the Rec.709-A output
+  gamma: the same tag, with the values re-encoded so that a Mac's decode lands on the
+  picture a 2.4 display would show. Here that is `V = V_1886 ^ (2.4 / 1.961)` on the
+  display-referred signal, applied by `deliver` in `processor.py` after the OCIO output
+  transform, so tables, the frame server and ProRes masters all carry it.
+
+Rec.709-A is the default: it is what the colour page sets up and lists first, since the
+work is watched on Macs, iPhones and iPads and in browsers on them. BT.1886 stays for
+broadcast, a client with a reference monitor, or a file going on to another grading
+tool. The player wears the same table as the file, so the preview on a Mac shows what
+QuickTime will show of the chosen delivery.
+
+The default working space is DaVinci Wide Gamut with DaVinci Intermediate, the space
+Resolve's own colour-managed projects grade in, so a grade here behaves as it does
+there. Blackmagic publishes its primaries and curve in the DaVinci Wide Gamut
+Intermediate white paper, and OCIO's ACES 2.0 built-in configuration carries it as
+`DaVinci Intermediate WideGamut`. A new chain is an input conversion to it, a serial
+corrector, and an output conversion, and a new serial node's contrast pivot is 0.435,
+Resolve's default. ACEScct (ACES AP1 with the ACEScct curve, Academy S-2016-001) is
+still offered as an override. A chain with no conversion before its first corrector
+still grades in ACEScct, as it always has, so older grades do not move. One thing is
+not Resolve's: the tone mapping to the display is ACES 2.0's output transform, because
+DaVinci's own DRT is not published. The same grade in the same working space can still
+look a little different from Resolve's in contrast, highlight roll-off and saturation
+near the edge of the gamut.
+
+The colour page offers only what is used. Camera choices are Sony S-Log3 with
+S-Gamut3.Cine and with S-Gamut3: the curve (Sony's S-Log3 constants, 420/1023 at 18 %
+grey and 95/1023 black) and the primaries are Sony's own from its Technical Summary for
+S-Gamut3.Cine/S-Log3 and S-Gamut3/S-Log3, as carried by OCIO's configuration. Graphics,
+titles and phone video are recognised from their files' tags and need no choice.
+DaVinci Wide Gamut linear, ACES linear and ARRI LogC4 stay in the core, so older
+projects and agents still read and keep them, but are not offered; a node or source
+already set to one shows it rather than going blank.

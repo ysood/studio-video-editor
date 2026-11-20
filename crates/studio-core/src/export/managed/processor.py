@@ -9,6 +9,22 @@ import PyOpenColorIO as ocio
 
 CONFIG = ocio.Config.CreateFromBuiltinConfig("studio-config-v4.0.0_aces-v2.0_ocio-v2.5")
 DISPLAY = "Rec.1886 Rec.709 - Display"
+# BT.1886's reference display gamma, and the gamma macOS decodes Rec.709 (1-1-1) video
+# with. Encoding for the second is what DaVinci Resolve calls Rec.709-A.
+REFERENCE_GAMMA = 2.4
+MAC_VIDEO_GAMMA = 1.961
+
+
+def deliver(scene, encoding):
+    # The finished picture in the numbers its file carries: sRGB for an image file,
+    # BT.1886 video, or the same video re-encoded so that macOS, decoding it with
+    # 1.961, shows the light a 2.4 display would.
+    if encoding == "still":
+        return convert(scene, display_transform(display="sRGB - Display"))
+    rgb = convert(scene, display_transform())
+    if encoding == "macVideo":
+        rgb = np.clip(rgb, 0, 1) ** (REFERENCE_GAMMA / MAC_VIDEO_GAMMA)
+    return rgb
 VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
 SCENE_SPACES = {
     "acesCct": "ACEScct",
