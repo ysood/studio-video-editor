@@ -332,6 +332,14 @@ pub enum Effect {
         y: Milli,
         /// How solid the dark plate behind the lettering is, 0 for none to 1000.
         plate: Milli,
+        /// The family of an installed font, such as `Futura` or `Avenir Next`. Left
+        /// out, the default font. A family that is not installed where the render
+        /// runs is drawn in whatever FFmpeg substitutes for it.
+        // Optional to write, so every title made before there was a choice is still
+        // a whole title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        font: Option<String>,
     },
     /// Moves a sound between the left and right speakers.
     Pan {
@@ -467,6 +475,7 @@ impl Effect {
                 x,
                 y,
                 plate,
+                font,
             } => Effect::Text {
                 text,
                 size: size.clamp(MIN_TEXT_SIZE, MAX_TEXT_SIZE),
@@ -474,6 +483,7 @@ impl Effect {
                 x: x.clamp(0, MILLI),
                 y: y.clamp(0, MILLI),
                 plate: plate.clamp(0, MILLI),
+                font,
             },
             Effect::Pan { balance } => Effect::Pan {
                 balance: balance.clamp(-MILLI, MILLI),
@@ -493,7 +503,11 @@ impl Effect {
     pub fn is_valid(&self) -> bool {
         match self {
             Effect::Lut { path } => lut_path_ok(path),
-            Effect::Text { text, .. } => text_ok(text) && &self.clone().clamped() == self,
+            Effect::Text { text, font, .. } => {
+                text_ok(text)
+                    && font.as_deref().is_none_or(font_ok)
+                    && &self.clone().clamped() == self
+            }
             Effect::Mask { shape, points, .. } => {
                 let count_ok = match shape {
                     MaskShape::Polygon => {
@@ -557,6 +571,20 @@ pub fn lut_path_ok(path: &str) -> bool {
 /// break. Everything else, quotes, colons, percent signs and backslashes included, is
 /// the renderer's to escape; what somebody wants to say is not refused for being
 /// awkward to pass along.
+/// The longest a font family's name may be. The longest installed ones are a third of it.
+pub const MAX_FONT_CHARS: usize = 100;
+
+/// Whether a font family can be named to FFmpeg: something, not too long, and free of
+/// every character that would end the option it is written into or be read by the
+/// font matcher as a pattern and not a name.
+pub fn font_ok(family: &str) -> bool {
+    !family.trim().is_empty()
+        && family.chars().count() <= MAX_FONT_CHARS
+        && !family
+            .chars()
+            .any(|c| c.is_control() || "'\\:,;[]=%".contains(c))
+}
+
 pub fn text_ok(text: &str) -> bool {
     text.chars().count() <= MAX_TEXT_CHARS && !text.chars().any(|c| c.is_control() && c != '\n')
 }
@@ -577,6 +605,7 @@ mod tests {
             x: 500,
             y: 500,
             plate: 0,
+            font: None,
         }
     }
 
@@ -707,6 +736,7 @@ mod tests {
             x: -40,
             y: 4000,
             plate: 2000,
+            font: None,
         };
         assert_eq!(
             wild.clone().clamped(),
@@ -717,6 +747,7 @@ mod tests {
                 x: 0,
                 y: MILLI,
                 plate: MILLI,
+                font: None,
             }
         );
     }

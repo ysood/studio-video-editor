@@ -1329,12 +1329,16 @@ fn draw_text(effect: &Effect, height: f64, font: Option<&Path>) -> String {
         x,
         y,
         plate,
+        font: family,
     } = effect
     else {
         unreachable!("asked to draw an effect that is not text");
     };
     let mut options = Vec::new();
-    if let Some(font) = font {
+    if let Some(family) = family {
+        // By name, and found by FFmpeg's own font matching among what is installed.
+        options.push(format!("font={}", filter_value(family)));
+    } else if let Some(font) = font {
         options.push(format!(
             "fontfile={}",
             filter_value(&font.to_string_lossy())

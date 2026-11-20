@@ -842,6 +842,29 @@ pub fn viewer_table(
     Ok(shown)
 }
 
+/// The font families a title can be set in: what is installed on this machine.
+#[tauri::command(async)]
+pub fn font_families(app: AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        // The font manager answers on the main thread only.
+        let (send, receive) = std::sync::mpsc::channel();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                let _ = send.send(crate::viewer::font_families(mtm));
+            }
+        });
+        receive
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Vec::new()
+    }
+}
+
 /// Fingerprint a LUT selected by the file picker so relinking can verify its contents.
 #[tauri::command(async)]
 pub fn lut_digest(path: String) -> CommandResult<String> {

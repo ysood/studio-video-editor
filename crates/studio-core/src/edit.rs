@@ -982,7 +982,7 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
                 // that are not numbers, and each is told what it should have been.
                 return Err(invalid(match effect {
                     Effect::Text { .. } => {
-                        "text is up to 500 characters, with no control characters but a line break"
+                        "text is up to 500 characters, with no control characters but a line break, and a font is the plain name of an installed family"
                     }
                     Effect::Mask { .. } => {
                         "a drawn mask has 3 to 16 points, and a rectangle or an ellipse has none"

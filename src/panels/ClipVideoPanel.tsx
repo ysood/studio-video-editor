@@ -12,6 +12,7 @@ import type { BlendMode } from "../bindings/BlendMode";
 import type { MaskShape } from "../bindings/MaskShape";
 import type { SourceSpace } from "../bindings/SourceSpace";
 import { moveClips, removeEffect, removeKeyframes, setBlend, setEffect, setKeyframe, type TransformPatch } from "../edits";
+import { ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
 import { findClip } from "../timeline/geometry";
@@ -73,6 +74,35 @@ const SPACES: SelectOption[] = [
 ];
 
 /** White, centred, a comfortable title size, with no plate behind it. */
+/** Stands for no font named, since a select cannot hold an empty value. */
+const DEFAULT_FONT = "default";
+
+// Asked for once: what is installed does not change while the application runs.
+let installedFonts: Promise<string[]> | null = null;
+
+/** The installed font families, empty until they have been read and in the browser. */
+function useFonts(): string[] {
+  const [fonts, setFonts] = useState<string[]>([]);
+  useEffect(() => {
+    if (isBrowserPreview) return;
+    installedFonts ??= ipc.fontFamilies().catch(() => []);
+    let current = true;
+    void installedFonts.then((list) => current && setFonts(list));
+    return () => {
+      current = false;
+    };
+  }, []);
+  return fonts;
+}
+
+function fontOptions(fonts: string[], chosen: string | undefined) {
+  const families = chosen && !fonts.includes(chosen) ? [chosen, ...fonts] : fonts;
+  return [
+    { value: DEFAULT_FONT, label: "Default" },
+    ...families.map((family) => ({ value: family, label: family })),
+  ];
+}
+
 const DEFAULT_TEXT = { type: "text", text: "Title", size: 80, color: { r: 255, g: 255, b: 255 }, x: 500, y: 500, plate: 0 } as const;
 
 /**
@@ -715,6 +745,7 @@ function TextSection({ clip, ids, locked }: Selected) {
   const text = effectOf(clip, "text");
   const change = (patch: Partial<Extract<Effect, { type: "text" }>>) =>
     text && void edit(setEffect(ids, { ...text, ...patch })).catch(fail);
+  const fonts = useFonts();
   return (
     <Section
       title="Text"
@@ -733,6 +764,22 @@ function TextSection({ clip, ids, locked }: Selected) {
             {/* Emptied, the text changes nothing, and the core drops an effect that
                 changes nothing: clearing the field is the same as the switch. */}
             <TextArea value={text.text} disabled={locked} ariaLabel="Words" onCommit={(words) => change({ text: words })} />
+          </Field>
+          <Field label="Font">
+            <Select
+              value={text.font ?? DEFAULT_FONT}
+              disabled={locked}
+              ariaLabel="Font"
+              // A font named in the document and not installed here is still listed,
+              // so opening a project on another machine does not quietly change it.
+              options={fontOptions(fonts, text.font)}
+              onChange={(family) => {
+                const { font: _, ...rest } = text;
+                void edit(
+                  setEffect(ids, family === DEFAULT_FONT ? rest : { ...rest, font: family }),
+                ).catch(fail);
+              }}
+            />
           </Field>
           <Param
             label="Size"

@@ -105,6 +105,8 @@ export const ipc = {
   viewerSetRect: (x: number, y: number, width: number, height: number) =>
     invoke<void>("viewer_set_rect", { x, y, width, height }),
   viewerReview: (sequenceId: string | null, token: number) => invoke<string | null>("viewer_review", {sequenceId, token}),
+  /** The font families installed on this machine, for a title to choose from. */
+  fontFamilies: () => invoke<string[]>("font_families"),
   /**
    * Lay the colour table of the clip under a frame over the player's picture, or with
    * `live` false take it away. Answers whether a table is laid.

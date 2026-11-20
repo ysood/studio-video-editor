@@ -47,7 +47,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
 | Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
 | Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
-| Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour and a plate behind; one font | `clip.set_effect` (`text`) |
+| Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour, a plate behind, and any installed font by family (`font`), found by FFmpeg's own font matching. One weight a family: no bold or italic yet | `clip.set_effect` (`text`) |
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Speed ramp: a clip that starts slower and ends faster than its speed, or the reverse, over the same media and the same length (`setpts` with the ramp inverted; the sound retimed a quarter second at a time with `atempo`) | Yes, one steady lean across the clip. Drawn speed curves with several points: No. The native viewer plays a ramped clip at its average speed | `clip.set_ramp` |
 | Blend modes (`blend`): multiply, screen, overlay, soft light, add, darken, lighten, difference | Yes, through the clip's alpha, so opacity, keys, masks and fades still apply | `clip.set_blend` |

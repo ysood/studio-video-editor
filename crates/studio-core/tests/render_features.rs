@@ -1553,6 +1553,7 @@ fn title(text: &str, plate: Milli) -> Effect {
         x: 500,
         y: 500,
         plate,
+        font: None,
     }
 }
 
@@ -1584,6 +1585,54 @@ fn text_is_drawn_on_the_picture() {
     assert!(lit > 200, "white lettering on black: {lit} pixels");
     // Centred, so the corners are still what they were.
     assert!(gray_at(&titled, 0.5, 4, 4) < 30);
+}
+
+#[test]
+fn a_title_is_drawn_in_the_font_it_names() {
+    // Found by family among what is installed, which this checks where it knows what
+    // is installed: every Mac has Courier New, and its letters are far wider and
+    // thinner than the default font's.
+    if !can_draw_text() || !cfg!(target_os = "macos") {
+        eprintln!("skipping: needs drawtext and a font known to be installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let black = colour(dir.path(), "black.mp4", "black", 2);
+    let mut s = scene();
+    let media = s.import(&black);
+    let clip = s.picture(media, s.v1, 0, 24);
+    s.effect(clip, title("TITLE", 0));
+    let default = white_pixels(&s.render_h264(dir.path(), "default.mp4"), 0.5);
+    let Effect::Text {
+        text,
+        size,
+        color,
+        x,
+        y,
+        plate,
+        ..
+    } = title("TITLE", 0)
+    else {
+        unreachable!()
+    };
+    s.effect(
+        clip,
+        Effect::Text {
+            text,
+            size,
+            color,
+            x,
+            y,
+            plate,
+            font: Some("Courier New".into()),
+        },
+    );
+    let named = white_pixels(&s.render_h264(dir.path(), "named.mp4"), 0.5);
+    assert!(named > 200, "the title is still drawn: {named} pixels");
+    assert!(
+        default.abs_diff(named) > default / 10,
+        "another font is another shape: {default} then {named}"
+    );
 }
 
 #[test]
@@ -1623,6 +1672,7 @@ fn text_is_handed_to_ffmpeg_exactly_as_written_whatever_it_contains() {
                 x: 500,
                 y: 500,
                 plate: 0,
+                font: None,
             },
         );
         let escaped = dir.path().join("escaped.mp4");

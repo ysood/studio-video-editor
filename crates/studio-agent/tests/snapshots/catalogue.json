@@ -1090,6 +1090,13 @@
                     "$ref": "#/$defs/Rgb",
                     "description": "The colour of the lettering."
                   },
+                  "font": {
+                    "description": "The family of an installed font, such as `Futura` or `Avenir Next`. Left\nout, the default font. A family that is not installed where the render\nruns is drawn in whatever FFmpeg substitutes for it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "plate": {
                     "description": "How solid the dark plate behind the lettering is, 0 for none to 1000.",
                     "format": "int32",
@@ -4524,5 +4531,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.19.0"
+  "version": "2.20.0"
 }

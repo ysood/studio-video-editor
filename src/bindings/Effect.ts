@@ -147,7 +147,13 @@ y: number,
 /**
  * How solid the dark plate behind the lettering is, 0 for none to 1000.
  */
-plate: number, } | { "type": "pan", 
+plate: number, 
+/**
+ * The family of an installed font, such as `Futura` or `Avenir Next`. Left
+ * out, the default font. A family that is not installed where the render
+ * runs is drawn in whatever FFmpeg substitutes for it.
+ */
+font?: string, } | { "type": "pan", 
 /**
  * -1000 is all the way left, 0 centred, 1000 all the way right.
  */

@@ -1206,6 +1206,18 @@ pub fn set_hidden(ns_window: *mut c_void, hidden: bool) {
     with_surface(ns_window, |surface, _| surface.view.setHidden(hidden));
 }
 
+/// The families of font installed on this machine, in the order the system lists
+/// them, for a title to choose from. The system's own hidden faces, whose names start
+/// with a full stop, are left out, as is anything a title could not name.
+pub fn font_families(mtm: MainThreadMarker) -> Vec<String> {
+    objc2_app_kit::NSFontManager::sharedFontManager(mtm)
+        .availableFontFamilies()
+        .iter()
+        .map(|family| family.to_string())
+        .filter(|family| !family.starts_with('.') && studio_core::effect::font_ok(family))
+        .collect()
+}
+
 /// A `.cube` file as the filter that applies it, or None if it cannot be read as one.
 ///
 /// The numbers in a table are Rec. 709 video values in and out, which is what the

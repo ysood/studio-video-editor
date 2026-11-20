@@ -173,6 +173,8 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("ramp").or_insert_with(|| Value::from(0));
             });
         }
+        // v15 lets a title name its font. Nothing already written changes: a title
+        // without one is drawn in the default font, as every title was.
         // v6 added the text effect and changed nothing that was already written. It
         // is a version of its own so that a build from before it says a project with
         // a title in it is too new, rather than that it is damaged.

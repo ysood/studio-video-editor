@@ -158,6 +158,13 @@ drawn point by point: `points` holds from 3 to 16 corners in order round it, in
 thousandths of the picture, and is empty for the other two shapes. A polygon is where
 its points are, with a hard edge; it does not use the centre, size or feather.
 
+Version 15 lets a `text` effect name its `font`: the family of an installed font, such
+as `Futura`. It is optional and nothing already written changes; a title without one is
+drawn in the default font. A name is up to 100 characters with none of `' \ : , ; [ ] = %`,
+which would end the option it is written into or be read as a pattern. A family that is
+not installed where the render runs is drawn in whatever FFmpeg substitutes, so a
+project moved between machines keeps the name and may change its look.
+
 ## Keyframes
 
 `keyframes` (version 8) is the transform at chosen frames of a clip, for a picture that
