@@ -182,6 +182,18 @@ def bake_table(request):
     blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
     rgb = np.stack([red, green, blue], axis=-1).reshape(-1, 1, 3)
     scene = lut_domain(rgb, request["profile"], True)
+    # The clip's colour and tone curve effects first, exactly as apply_effects does
+    # them for the frame server, then its nodes.
+    for effect in request.get("effects", []):
+        if effect["type"] == "color":
+            operation = {"type": "correction", "grade": effect}
+        else:
+            operation = {
+                **effect,
+                "type": "curves",
+                "master": {b: effect[b] for b in ("shadows", "midtones", "highlights")},
+            }
+        scene = grade(scene, [{"enabled": True, "operation": operation}])
     scene = grade(scene, request["nodes"], request["profile"])
     # An image file is read as sRGB and video as Rec. 1886, as the frame server has it.
     display = "sRGB - Display" if request.get("still") else DISPLAY

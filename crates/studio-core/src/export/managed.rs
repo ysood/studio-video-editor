@@ -36,6 +36,10 @@ pub struct ManagedFrames {
 pub struct Bake {
     pub profile: LutSpace,
     pub nodes: Vec<crate::color::ColorNode>,
+    /// The clip's colour and tone curve effects, applied ahead of its nodes as the
+    /// frame server applies them, so a managed clip is graded the same whichever of
+    /// the two draws it.
+    pub effects: Vec<crate::effect::Effect>,
     pub size: u32,
     /// Whether the table ends in the encoding an image file is read in (sRGB) and
     /// not the one video is (Rec. 1886). A still read as sRGB with video's numbers in
@@ -66,6 +70,22 @@ fn fnv(bytes: &[u8]) -> u64 {
 /// The table a clip in a managed sequence reads its colour from, and how its file is
 /// to be decoded on the way in. None when there is nothing to do: finished Rec. 709
 /// with no node switched on is already the picture.
+/// The effects a clip's table carries: its colour and its tone curve, which are the
+/// same sum for every pixel. Everything else an effect does is about where a pixel is
+/// or what is around it, and stays a filter.
+pub(super) fn baked_effects(clip: &Clip) -> Vec<crate::effect::Effect> {
+    clip.effects
+        .iter()
+        .filter(|effect| {
+            matches!(
+                effect,
+                crate::effect::Effect::Color { .. } | crate::effect::Effect::Curves { .. }
+            )
+        })
+        .cloned()
+        .collect()
+}
+
 pub(super) fn bake_for(
     media: &MediaAsset,
     clip: &Clip,
@@ -78,7 +98,8 @@ pub(super) fn bake_for(
         .filter(|node| node.enabled)
         .cloned()
         .collect();
-    if nodes.is_empty() && profile == LutSpace::FinishedRec709 && !still {
+    let effects = baked_effects(clip);
+    if nodes.is_empty() && effects.is_empty() && profile == LutSpace::FinishedRec709 && !still {
         return Ok(None);
     }
     // The worker's own text is part of the name, and so is this build: a change to
@@ -89,6 +110,7 @@ pub(super) fn bake_for(
         env!("CARGO_PKG_VERSION"),
         profile,
         &nodes,
+        &effects,
         BAKE_SIZE,
         still,
     ))
@@ -108,6 +130,7 @@ pub(super) fn bake_for(
         Bake {
             profile,
             nodes,
+            effects,
             size: BAKE_SIZE,
             still,
             path,

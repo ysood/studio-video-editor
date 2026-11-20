@@ -3473,6 +3473,28 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         .map(|(a, b)| (a - b).abs())
         .fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "the draft and the table differ by {worst}");
+    // The clip's own colour effect is carried in the same table, worked out in scene
+    // light as a master's is, and not filtered a second time on the encoded picture.
+    s.effect(
+        clip,
+        Effect::Color {
+            brightness: 200,
+            contrast: 1000,
+            saturation: 1000,
+            gamma: 1000,
+        },
+    );
+    let (effected, brighter) = render(&s, "effected.mp4");
+    assert!(
+        !effected.args.iter().any(|a| a.contains("eq=")),
+        "the colour effect is in the table, not an eq filter"
+    );
+    assert_eq!(effected.managed.as_ref().unwrap().bakes[0].effects.len(), 1);
+    assert!(
+        brighter > after + 5,
+        "the effect still shows: {after} then {brighter}"
+    );
+
     let again = std::time::Instant::now();
     for _ in 0..5 {
         studio_core::export::managed::draft_cube(

@@ -957,8 +957,12 @@ fn video_chain(
         ));
     }
     chain.push("setsar=1".into());
+    // A clip that reads a table carries its colour and tone curve in it, worked out
+    // in scene light the way a master is; done again here they would be done twice.
+    let baked = table.is_some();
     for effect in &clip.effects {
         match effect {
+            Effect::Color { .. } | Effect::Curves { .. } if baked => {}
             Effect::Color {
                 brightness,
                 contrast,

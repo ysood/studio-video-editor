@@ -125,8 +125,11 @@ to a grade is seen as soon as its table is made.
   showed the last one's grade. A sequence's tables are all made when the first is asked
   for.
 
-Still true, and to be settled by folding the older controls into the node chain: the
-`color`, `curves` and `lut` effects and a keyed colour on a clip in a managed sequence
-run as filters before the table, on the picture as the file encodes it. The frame
-server applies them in scene light instead, so a log clip that carries one is graded
-differently as H.264 than as a ProRes master.
+The older `color` and `curves` effects on a clip in a managed sequence are carried in
+its table, ahead of its nodes, by the frame server's own sums (`effects` on a bake), and
+are no longer filtered on the encoded picture as well. So H.264 and a ProRes master of
+a managed clip grade it the same: on the S-Log3 test clip with a strong colour effect
+the two measure 35.9 dB PSNR and cannot be told apart by eye. A keyed colour (one that
+changes over the clip) cannot be one table and is still an `eq` filter ahead of it, so
+that alone still differs between the two. A dragged inspector slider does not preview
+live yet; the colour page's do.
