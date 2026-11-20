@@ -17,11 +17,13 @@
 
 mod host;
 
-use host::FileHost;
-use serde_json::Value;
+use host::{FileHost, Inflight};
+use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use studio_agent::{mcp, Policy, Session, Surface};
 use studio_core::history::Editor;
 use studio_core::model::{Project, SequenceFormat};
@@ -86,36 +88,135 @@ fn open(options: &Options) -> Result<Editor, String> {
     Ok(Editor::opened(project))
 }
 
-/// Answer messages until standard input closes.
-fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
-    let (path, policy) = (options.project.as_path(), &options.policy);
-    // Beside the project is always allowed: it is where the person put their work.
-    let mut roots = options.export_dirs.clone();
-    roots.extend(path.parent().map(Path::to_path_buf));
-    let host = FileHost::new(roots);
+/// What the reading thread does with one parsed message.
+#[derive(Debug, PartialEq)]
+enum Route {
+    /// `notifications/cancelled` for this request id.
+    Cancel(Value),
+    /// A `ping` with this id, answered at once.
+    Ping(Value),
+    /// Everything else, for the main thread, in the order it arrived.
+    Forward(Value),
+}
+
+/// Decide who handles a message. Only the two things that must be heard while a tool
+/// is running are taken out of line: everything else keeps its order.
+fn route(message: Value) -> Route {
+    let method = message.get("method").and_then(Value::as_str);
+    let id = message.get("id").filter(|id| !id.is_null()).cloned();
+    match (method, id) {
+        (Some("notifications/cancelled"), None) => {
+            match message.pointer("/params/requestId").cloned() {
+                Some(request) => Route::Cancel(request),
+                None => Route::Forward(message),
+            }
+        }
+        (Some("ping"), Some(id)) if message.get("jsonrpc") == Some(&json!("2.0")) => {
+            Route::Ping(id)
+        }
+        _ => Route::Forward(message),
+    }
+}
+
+/// What the reading thread hands the main one.
+enum Item {
+    Message(Value),
+    /// A line that was not JSON; answered in its place in the order.
+    Unparseable,
+}
+
+/// One line at a time to standard output, so the two threads never interleave one.
+fn emit(out: &Mutex<std::io::Stdout>, message: &Value) -> std::io::Result<()> {
+    let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+    writeln!(out, "{message}")?;
+    out.flush()
+}
+
+/// Read standard input until it closes, answering `ping` and taking note of
+/// cancellations as they arrive and passing the rest on.
+fn read_input(
+    sender: mpsc::Sender<Item>,
+    inflight: Arc<Inflight>,
+    out: Arc<Mutex<std::io::Stdout>>,
+) {
     let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
     let mut input = stdin.lock();
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
         // Read as bytes, not as text: a line that is not valid UTF-8 is a message that
         // cannot be parsed, which gets an answer, and not a reason to stop serving.
-        if input.read_until(b'\n', &mut bytes)? == 0 {
-            break;
+        match input.read_until(b'\n', &mut bytes) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
         }
         let line = String::from_utf8_lossy(&bytes);
         if line.trim().is_empty() {
             continue;
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => {
+        let item = match serde_json::from_str::<Value>(&line) {
+            Ok(message) => match route(message) {
+                Route::Cancel(request) => {
+                    inflight.cancel(&request);
+                    continue;
+                }
+                Route::Ping(id) => {
+                    let pong = json!({ "jsonrpc": "2.0", "id": id, "result": {} });
+                    if emit(&out, &pong).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                Route::Forward(message) => {
+                    // Known before it is queued, so a cancel that arrives while it
+                    // waits its turn is not lost.
+                    if let Some(id) = message.get("id").filter(|id| !id.is_null()) {
+                        if message.get("method").is_some() {
+                            inflight.begin(id);
+                        }
+                    }
+                    Item::Message(message)
+                }
+            },
+            Err(_) => Item::Unparseable,
+        };
+        if sender.send(item).is_err() {
+            break;
+        }
+    }
+}
+
+/// Answer messages until standard input closes.
+fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
+    let (path, policy) = (options.project.as_path(), &options.policy);
+    // Beside the project is always allowed: it is where the person put their work.
+    let mut roots = options.export_dirs.clone();
+    roots.extend(path.parent().map(Path::to_path_buf));
+    let inflight = Arc::new(Inflight::default());
+    let host = FileHost::new(roots, Arc::clone(&inflight));
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let (sender, receiver) = mpsc::channel();
+    {
+        let (inflight, out) = (Arc::clone(&inflight), Arc::clone(&out));
+        thread::spawn(move || read_input(sender, inflight, out));
+    }
+    // Ends when the reader does, once everything it passed on has been answered.
+    for item in receiver {
+        let reply = match item {
+            Item::Message(message) => {
+                let id = message.get("id").filter(|id| !id.is_null()).cloned();
+                // Cancelled while it waited: never started.
+                if id.as_ref().is_some_and(|id| inflight.cancelled(id)) {
+                    inflight.finish(id.as_ref());
+                    continue;
+                }
                 let before = Session::revision(&editor);
                 host.look_at(editor.project());
-                let reply = mcp::handle(&mut editor, &host, policy, &message);
+                host.working_on(id.as_ref());
+                let mut reply = mcp::handle(&mut editor, &host, policy, &message);
+                host.working_on(None);
                 // Saved after every call that changed something, so the file is never
                 // more than one call behind and a client that goes away loses nothing.
-                let mut reply = reply;
                 if Session::revision(&editor) != before {
                     match persist::save(editor.project(), path) {
                         Ok(()) => editor.mark_saved(),
@@ -130,13 +231,16 @@ fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
                         }
                     }
                 }
+                // A cancelled request is not answered, as the specification asks.
+                if inflight.finish(id.as_ref()) {
+                    continue;
+                }
                 reply
             }
-            Err(_) => Some(mcp::parse_failure()),
+            Item::Unparseable => Some(mcp::parse_failure()),
         };
         if let Some(reply) = reply {
-            writeln!(stdout, "{reply}")?;
-            stdout.flush()?;
+            emit(&out, &reply)?;
         }
     }
     Ok(())
@@ -163,5 +267,30 @@ fn main() -> ExitCode {
             eprintln!("studio-mcp: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_and_ping_are_taken_out_of_line_and_the_rest_keeps_its_place() {
+        let cancel =
+            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}});
+        assert_eq!(route(cancel), Route::Cancel(json!(7)));
+        let ping = json!({"jsonrpc":"2.0","id":"p","method":"ping"});
+        assert_eq!(route(ping), Route::Ping(json!("p")));
+
+        // A cancel with nothing to name, and a ping with no id (a notification), are
+        // for the protocol layer, which knows to say nothing.
+        let nameless = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{}});
+        assert!(matches!(route(nameless), Route::Forward(_)));
+        let silent = json!({"jsonrpc":"2.0","method":"ping"});
+        assert!(matches!(route(silent), Route::Forward(_)));
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}});
+        assert!(matches!(route(call), Route::Forward(_)));
+        let bad = json!({"id":1,"method":"ping"});
+        assert!(matches!(route(bad), Route::Forward(_)));
     }
 }

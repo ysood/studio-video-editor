@@ -346,10 +346,14 @@ What it found short, and what was done:
 
 Known and not yet done, so a caller can allow for them:
 
-- The MCP server reads one message at a time, so a long analysis or still (up to ten
-  minutes) cannot be interrupted by `notifications/cancelled`, and no
-  `notifications/progress` is sent. Renders, copies and packages are jobs and are not
-  affected: `export.cancel` stops a render at once.
+- `notifications/cancelled` and `ping` are heard while a tool runs: a thread reads
+  standard input, answers `ping` at once and marks the named request cancelled. A
+  cancelled analysis or still has its FFmpeg stopped and gets no response, as the
+  specification asks; a cancel for a request that is not running is ignored. Other
+  requests are still handled one at a time, in order, so a request queued behind a long
+  call waits for it (unless it is cancelled, in which case it never starts). Cancelling
+  does not reach a render or package, which are jobs: use `export.cancel`. No
+  `notifications/progress` is sent.
 - `destructiveHint` marks a tool that loses what was there with no way to name it back
   (a removal, a ripple). A setter that replaces a value in place, such as
   `clip.set_color_nodes`, is not marked, because in the app it is one step of undo. An

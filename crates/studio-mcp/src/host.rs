@@ -6,6 +6,7 @@
 //! asks, since there is nobody to send an event to.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -60,8 +61,52 @@ impl JobState {
     }
 }
 
+/// The requests that have been read and not yet answered, and whether each has been
+/// cancelled. Shared between the thread that reads and the one that works.
+#[derive(Default)]
+pub struct Inflight(Mutex<HashMap<String, bool>>);
+
+impl Inflight {
+    // JSON ids are numbers or strings; their text form tells `1` from `"1"`.
+    fn key(id: &serde_json::Value) -> String {
+        id.to_string()
+    }
+
+    fn table(&self) -> std::sync::MutexGuard<'_, HashMap<String, bool>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A request was read.
+    pub fn begin(&self, id: &serde_json::Value) {
+        self.table().insert(Self::key(id), false);
+    }
+
+    /// Mark a request cancelled. One that is not here (never sent, or already
+    /// answered) is ignored, so a late cancel cannot hit a later request that reuses
+    /// the id.
+    pub fn cancel(&self, id: &serde_json::Value) {
+        if let Some(cancelled) = self.table().get_mut(&Self::key(id)) {
+            *cancelled = true;
+        }
+    }
+
+    pub fn cancelled(&self, id: &serde_json::Value) -> bool {
+        self.table().get(&Self::key(id)).copied().unwrap_or(false)
+    }
+
+    /// The request is over. Says whether it was cancelled, in which case it is not
+    /// to be answered.
+    pub fn finish(&self, id: Option<&serde_json::Value>) -> bool {
+        id.and_then(|id| self.table().remove(&Self::key(id)))
+            .unwrap_or(false)
+    }
+}
+
 pub struct FileHost {
     job: JobState,
+    inflight: Arc<Inflight>,
+    /// The request being worked on, so a long child can be stopped when it is cancelled.
+    current: RefCell<Option<serde_json::Value>>,
     /// Media whose file was missing the last time the document was looked at.
     offline: RefCell<Vec<MediaId>>,
     /// The folders a caller may have files written in.
@@ -71,9 +116,11 @@ pub struct FileHost {
 impl FileHost {
     /// A host that writes only inside `roots`: the project's own folder, and whatever
     /// else was named when the server was started.
-    pub fn new(roots: Vec<PathBuf>) -> Self {
+    pub fn new(roots: Vec<PathBuf>, inflight: Arc<Inflight>) -> Self {
         Self {
             job: JobState::default(),
+            inflight,
+            current: RefCell::new(None),
             offline: RefCell::new(Vec::new()),
             roots,
         }
@@ -99,6 +146,37 @@ fn busy() -> ToolError {
 }
 
 impl FileHost {
+    /// Say which request is about to be handled, or that none is.
+    pub fn working_on(&self, id: Option<&serde_json::Value>) {
+        *self.current.borrow_mut() = id.cloned();
+    }
+
+    fn cancelled(&self) -> bool {
+        self.current
+            .borrow()
+            .as_ref()
+            .is_some_and(|id| self.inflight.cancelled(id))
+    }
+
+    /// Run a short child, stopping it if the request that wanted it is cancelled.
+    fn run(&self, command: &mut Command, prepared: bool) -> Result<(bool, String), ToolError> {
+        let limit = studio_agent::host::SHORT_JOB_LIMIT;
+        let still_wanted = || !self.cancelled();
+        // A prepared plan may carry a frame-server request on stdin; anything else
+        // reads nothing.
+        if !prepared {
+            command.stdin(Stdio::null());
+        }
+        let result = studio_agent::host::run_current(command, limit, still_wanted);
+        result.map_err(|e| match e.kind() {
+            _ if self.cancelled() => ToolError::host("cancelled by the client", 0),
+            std::io::ErrorKind::TimedOut => {
+                ToolError::host(format!("ffmpeg did not finish: {e}"), 0)
+            }
+            _ => missing("ffmpeg", e),
+        })
+    }
+
     /// Note which of the document's media is not on disk, before a call that may ask.
     pub fn look_at(&self, project: &Project) {
         *self.offline.borrow_mut() = project
@@ -179,9 +257,8 @@ impl Host for FileHost {
         let mut command = plan
             .command(&ffmpeg)
             .map_err(|e| ToolError::host(e.to_string(), 0))?;
-        let (ok, text) =
-            studio_agent::host::run_prepared(&mut command, studio_agent::host::SHORT_JOB_LIMIT)
-                .map_err(|e| ToolError::host(e.to_string(), 0))?;
+        // Prepared: the plan may already have a frame-server request on stdin.
+        let (ok, text) = self.run(&mut command, true)?;
         if !ok {
             return Err(ToolError::host(format!("still render failed: {text}"), 0));
         }
@@ -189,18 +266,9 @@ impl Host for FileHost {
     }
 
     fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
-        // Bounded, because this server answers one message at a time: an FFmpeg that
-        // never finished would leave it unable to hear anything else, cancel included.
-        let (ok, text) = studio_agent::host::run_bounded(
-            Command::new(tool("ffmpeg")).args(args),
-            studio_agent::host::SHORT_JOB_LIMIT,
-        )
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::TimedOut => {
-                ToolError::host(format!("ffmpeg did not finish: {e}"), 0)
-            }
-            _ => missing("ffmpeg", e),
-        })?;
+        // Bounded and stoppable, because the work thread answers one message at a time:
+        // an FFmpeg that never finished, or that nobody wants, would hold up the rest.
+        let (ok, text) = self.run(Command::new(tool("ffmpeg")).args(args), false)?;
         if !ok {
             let tail: Vec<&str> = text.lines().rev().take(6).collect();
             let tail: Vec<&str> = tail.into_iter().rev().collect();

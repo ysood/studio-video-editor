@@ -14,7 +14,12 @@ struct Server {
 
 impl Server {
     fn start(project: &Path, extra: &[&str]) -> Self {
+        Self::start_with_env(project, extra, &[])
+    }
+
+    fn start_with_env(project: &Path, extra: &[&str], env: &[(&str, &Path)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_studio-mcp"))
+            .envs(env.iter().copied())
             .arg("--project")
             .arg(project)
             .args(["--new", "From a test"])
@@ -34,8 +39,12 @@ impl Server {
         }
     }
 
-    fn send(&mut self, line: &str) -> Value {
+    fn write(&mut self, line: &str) {
         writeln!(self.stdin, "{line}").unwrap();
+    }
+
+    fn send(&mut self, line: &str) -> Value {
+        self.write(line);
         let mut reply = String::new();
         self.stdout.read_line(&mut reply).unwrap();
         serde_json::from_str(&reply).unwrap()
@@ -193,4 +202,71 @@ fn a_folder_named_when_the_server_starts_may_be_written_to() {
     );
     assert_eq!(written["isError"], false, "{written}");
     assert!(target.exists());
+}
+
+#[test]
+fn a_ping_is_answered_while_a_tool_is_still_running() {
+    let (dir, mut server) = server_with_a_slow_ffmpeg();
+    let _ = dir;
+    server.write(&silence_call(100));
+    // The child sleeps for half a minute, so this proves the ping was heard mid-call.
+    let pong = server.send(r#"{"jsonrpc":"2.0","id":101,"method":"ping"}"#);
+    assert_eq!(pong["id"], 101);
+    assert_eq!(pong["result"], json!({}));
+}
+
+#[test]
+fn a_cancelled_call_stops_its_child_and_is_not_answered() {
+    let (_dir, mut server) = server_with_a_slow_ffmpeg();
+    server.write(&silence_call(100));
+    server.write(
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":100}}"#,
+    );
+    // The pong is the next line: the cancelled call wrote nothing before it, and
+    // the server was free again well inside the child's 30 seconds.
+    let started = std::time::Instant::now();
+    let pong = server.send(r#"{"jsonrpc":"2.0","id":101,"method":"ping"}"#);
+    assert_eq!(pong["id"], 101);
+    // A call that follows is served normally, which shows the work thread was freed.
+    let after = server.rpc("tools/list", json!({}));
+    assert!(after["result"]["tools"].is_array());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "the sleeping child was not stopped"
+    );
+}
+
+#[test]
+fn a_cancel_for_a_request_that_is_not_running_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::start(&dir.path().join("cut.studio"), &[]);
+    server
+        .write(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#);
+    // Id 1 is used afterwards and answered: the early cancel did not stick to it.
+    let reply = server.send(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+    assert!(reply["result"]["tools"].is_array());
+}
+
+fn silence_call(id: u64) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": "media.find_silence", "arguments": { "clip": "A1#1" } } })
+    .to_string()
+}
+
+/// A server whose FFmpeg is a script that sleeps, over a project with sound on A1, so
+/// an analysis call takes as long as the test lets it and no real media is needed.
+fn server_with_a_slow_ffmpeg() -> (tempfile::TempDir, Server) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let footage = dir.path().join("shot.mov");
+    std::fs::write(&footage, b"x").unwrap();
+    let ffmpeg = dir.path().join("slow-ffmpeg");
+    std::fs::write(&ffmpeg, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut project = studio_core::testing::sample_edit();
+    project.media[0].path = footage.display().to_string();
+    let path = dir.path().join("cut.studio");
+    studio_core::persist::save(&project, &path).unwrap();
+    let server = Server::start_with_env(&path, &[], &[("STUDIO_FFMPEG", &ffmpeg)]);
+    (dir, server)
 }
