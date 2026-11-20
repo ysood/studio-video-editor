@@ -1,4 +1,3 @@
-import type { ManagedColor } from "../bindings/ManagedColor";
 import { VideoScopes } from "../ui/VideoScopes";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
@@ -263,7 +262,7 @@ export function ColorWorkspace() {
   async function setupChain() {
     if (!sequence || !clip || locked || nodes.length) return;
     if (
-      !managed &&
+      sequence.managedColor !== "aces20Rec709AV1" &&
       !(await edit({
         type: "SetSequenceColor",
         sequenceId: sequence.id,
@@ -289,7 +288,7 @@ export function ColorWorkspace() {
         make("Output conversion", {
           type: "conversion",
           input: null,
-          output: "finishedRec709",
+          output: "rec709A",
         }),
       ],
       corrector.id,
@@ -445,32 +444,23 @@ export function ColorWorkspace() {
         <section className="color-graph" aria-label="Serial nodes">
           <header className="color-heading">
             <h2>Nodes</h2>
-            {sequence && (
+            {/* Every graded sequence delivers Rec.709-A; one that does not yet is
+                offered the switch, and nothing else. */}
+            {sequence && sequence.managedColor !== "aces20Rec709AV1" && (
               <div className="grade-mode">
-                <Select
-                  ariaLabel="Sequence color pipeline"
+                <Button
+                  size="small"
                   disabled={playing || isBrowserPreview}
-                  value={sequence.managedColor ?? "legacy"}
-                  options={[
-                    { value: "legacy", label: "Legacy color" },
-                    {
-                      value: "aces20Rec709AV1",
-                      label: "ACES 2 · Rec. 709-A (Mac)",
-                    },
-                    {
-                      value: "aces20Rec709V1",
-                      label: "ACES 2 · Rec. 709 (BT.1886)",
-                    },
-                  ]}
-                  onChange={(mode) =>
+                  onClick={() =>
                     void edit({
                       type: "SetSequenceColor",
                       sequenceId: sequence.id,
-                      configuration:
-                        mode === "legacy" ? null : (mode as ManagedColor),
+                      configuration: "aces20Rec709AV1",
                     })
                   }
-                />
+                >
+                  Use Rec. 709-A
+                </Button>
               </div>
             )}
             <span className="truncate">{clip?.name}</span>
@@ -610,7 +600,7 @@ export function ColorWorkspace() {
                   {sequence?.managedColor === "aces20Rec709AV1"
                     ? "Rec. 709-A"
                     : managed
-                      ? "Rec. 709"
+                      ? "Rec. 709 (BT.1886)"
                       : "Output"}
                 </span>
               </>

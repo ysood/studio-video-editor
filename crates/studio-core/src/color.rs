@@ -72,6 +72,11 @@ pub enum LutSpace {
     SrgbGraphic,
     AcesCct,
     FinishedRec709,
+    /// The finished Rec.709 picture encoded for how macOS decodes it (gamma 1.961):
+    /// DaVinci Resolve's Rec.709-A.
+    #[serde(rename = "rec709A")]
+    #[ts(rename = "rec709A")]
+    Rec709A,
     ArriLogC4,
     SonySLog3SGamut3,
     SonySLog3SGamut3Cine,

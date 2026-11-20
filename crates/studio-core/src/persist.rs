@@ -276,6 +276,8 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("ramp").or_insert_with(|| Value::from(0));
             });
         }
+        // v17 adds Rec.709-A as a space a conversion or a LUT can name. Nothing
+        // already written names it.
         // v16 adds a managed delivery encoded for macOS (Rec.709-A). Nothing already
         // written changes: every managed sequence keeps the delivery it had.
         // v15 lets a title name its font. Nothing already written changes: a title

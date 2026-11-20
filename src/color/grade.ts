@@ -64,6 +64,7 @@ const spaceLabels: Record<LutSpace, string> = {
   acesCg: "ACES AP1 / Linear",
   finishedRec709: "Rec. 709 / BT.1886",
   srgbGraphic: "Rec. 709 / sRGB graphic",
+  rec709A: "Rec. 709 / Rec. 709-A",
   sonySLog3SGamut3Cine: "Sony S-Log3 / S-Gamut3.Cine",
   sonySLog3SGamut3: "Sony S-Log3 / S-Gamut3",
   arriLogC4: "ARRI LogC4 / Wide Gamut 4",
@@ -79,16 +80,15 @@ const offer = (ids: LutSpace[]) =>
 export const cameraProfiles = offer(["sonySLog3SGamut3Cine", "sonySLog3SGamut3"]);
 /**
  * The spaces a LUT can be said to expect or produce: the two working spaces, DaVinci
- * Intermediate first as the default, the Sony camera spaces, and the two display
- * encodings.
+ * Intermediate first as the default, the Sony camera spaces, and Rec.709-A, which is
+ * what everything is delivered in.
  */
 export const lutSpaces = offer([
   "daVinciIntermediate",
   "acesCct",
   "sonySLog3SGamut3Cine",
   "sonySLog3SGamut3",
-  "finishedRec709",
-  "srgbGraphic",
+  "rec709A",
 ]);
 
 /**

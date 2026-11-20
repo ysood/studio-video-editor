@@ -164,18 +164,25 @@ tagged 1-1-1. They differ in the curve the numbers are encoded for:
   display-referred signal, applied by `deliver` in `processor.py` after the OCIO output
   transform, so tables, the frame server and ProRes masters all carry it.
 
-Rec.709-A is the default: it is what the colour page sets up and lists first, since the
-work is watched on Macs, iPhones and iPads and in browsers on them. BT.1886 stays for
-broadcast, a client with a reference monitor, or a file going on to another grading
-tool. The player wears the same table as the file, so the preview on a Mac shows what
-QuickTime will show of the chosen delivery.
+Rec.709-A is the only delivery the colour page offers. The work is personal and for
+social media, watched on Macs, iPhones and iPads and in browsers on them, so there is no
+pipeline menu: setting up a chain makes the sequence Rec.709-A, and a sequence that is
+still legacy or BT.1886 shows one "Use Rec. 709-A" button. `aces20Rec709V1` stays in the
+core and in the agent tools, so a project that has it keeps it. The player wears the
+same table as the file, so the preview on a Mac shows what QuickTime will show.
+
+Rec.709-A is also a colour space of its own (`rec709A`, schema 17), so the output
+conversion node names it the way Resolve's colour space transform does: Output Color
+Space Rec.709, Output Gamma Rec.709-A. Its numbers are BT.1886's through the same
+power, so a node or LUT after it sees what the file will carry, and a chain ending in it
+delivers exactly what a chain ending in BT.1886 does.
 
 The default working space is DaVinci Wide Gamut with DaVinci Intermediate, the space
 Resolve's own colour-managed projects grade in, so a grade here behaves as it does
 there. Blackmagic publishes its primaries and curve in the DaVinci Wide Gamut
 Intermediate white paper, and OCIO's ACES 2.0 built-in configuration carries it as
 `DaVinci Intermediate WideGamut`. A new chain is an input conversion to it, a serial
-corrector, and an output conversion, and a new serial node's contrast pivot is 0.435,
+corrector, and an output conversion to Rec.709-A, and a new serial node's contrast pivot is 0.435,
 Resolve's default. ACEScct (ACES AP1 with the ACEScct curve, Academy S-2016-001) is
 still offered as an override. A chain with no conversion before its first corrector
 still grades in ACEScct, as it always has, so older grades do not move. One thing is
@@ -189,6 +196,6 @@ S-Gamut3.Cine and with S-Gamut3: the curve (Sony's S-Log3 constants, 420/1023 at
 grey and 95/1023 black) and the primaries are Sony's own from its Technical Summary for
 S-Gamut3.Cine/S-Log3 and S-Gamut3/S-Log3, as carried by OCIO's configuration. Graphics,
 titles and phone video are recognised from their files' tags and need no choice.
-DaVinci Wide Gamut linear, ACES linear and ARRI LogC4 stay in the core, so older
+BT.1886, sRGB, DaVinci Wide Gamut linear, ACES linear and ARRI LogC4 stay in the core, so older
 projects and agents still read and keep them, but are not offered; a node or source
 already set to one shows it rather than going blank.

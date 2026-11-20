@@ -257,6 +257,15 @@ def grade(scene, nodes, source="acesCct", histograms=None, clip_id=""):
 def lut_domain(scene, space, inverse):
     if space == "acesCg":
         return scene
+    if space == "rec709A":
+        # Rec.709-A is BT.1886 video re-encoded for a 1.961 decode, so its numbers are
+        # BT.1886's through one power, either way.
+        exponent = REFERENCE_GAMMA / MAC_VIDEO_GAMMA
+        if inverse:
+            video = np.clip(scene, 0, 1) ** (1 / exponent)
+            return convert(video, display_transform(inverse=True))
+        video = np.clip(convert(scene, display_transform()), 0, 1)
+        return video**exponent
     if space in ("finishedRec709", "srgbGraphic"):
         display = DISPLAY if space == "finishedRec709" else "sRGB - Display"
         return convert(scene, display_transform(inverse=inverse, display=display))

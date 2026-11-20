@@ -18,6 +18,7 @@ const spaces: { id: LutSpace; gamut: string; transfer: string }[] = [
   },
   { id: "sonySLog3SGamut3", gamut: "Sony S-Gamut3", transfer: "S-Log3" },
   { id: "arriLogC4", gamut: "ARRI Wide Gamut 4", transfer: "LogC4" },
+  { id: "rec709A", gamut: "Rec. 709", transfer: "Rec. 709-A" },
   { id: "finishedRec709", gamut: "Rec. 709", transfer: "BT.1886 · 100 nit" },
   { id: "srgbGraphic", gamut: "Rec. 709", transfer: "sRGB · 100 nit" },
 ];
@@ -26,8 +27,7 @@ const offered = new Set<LutSpace>([
   "acesCct",
   "sonySLog3SGamut3Cine",
   "sonySLog3SGamut3",
-  "finishedRec709",
-  "srgbGraphic",
+  "rec709A",
 ]);
 type Conversion = Extract<ColorOperation, { type: "conversion" }>;
 
@@ -53,7 +53,7 @@ export function ConversionInspector({
   disabled: boolean;
   commit: (op: Conversion) => void;
 }) {
-  // The two working spaces, Sony's two and the display encodings, plus whatever this
+  // The two working spaces, Sony's two and Rec.709-A, plus whatever this
   // node or what arrives already is, so an older choice still reads as itself.
   const shown = spaces.filter(
     (s) =>
@@ -124,7 +124,9 @@ export function ConversionInspector({
           onChange={(id) => set("output", id as LutSpace)}
         />
       </Field>
-      {(op.output === "finishedRec709" || op.output === "srgbGraphic") && (
+      {(op.output === "rec709A" ||
+        op.output === "finishedRec709" ||
+        op.output === "srgbGraphic") && (
         <p>ACES 2 SDR rendering · 100 cd/m²</p>
       )}
     </div>

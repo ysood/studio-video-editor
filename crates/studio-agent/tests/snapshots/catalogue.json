@@ -610,18 +610,27 @@
             "type": "object"
           },
           "LutSpace": {
-            "enum": [
-              "daVinciIntermediate",
-              "daVinciLinear",
-              "acesCg",
-              "srgbGraphic",
-              "acesCct",
-              "finishedRec709",
-              "arriLogC4",
-              "sonySLog3SGamut3",
-              "sonySLog3SGamut3Cine"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "daVinciIntermediate",
+                  "daVinciLinear",
+                  "acesCg",
+                  "srgbGraphic",
+                  "acesCct",
+                  "finishedRec709",
+                  "arriLogC4",
+                  "sonySLog3SGamut3",
+                  "sonySLog3SGamut3Cine"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "rec709A",
+                "description": "The finished Rec.709 picture encoded for how macOS decodes it (gamma 1.961):\nDaVinci Resolve's Rec.709-A.",
+                "type": "string"
+              }
+            ]
           },
           "Tone": {
             "additionalProperties": false,
@@ -4536,5 +4545,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.21.0"
+  "version": "2.22.0"
 }
