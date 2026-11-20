@@ -296,7 +296,11 @@ static ANSWERING: AtomicBool = AtomicBool::new(false);
 /// and anything the assistant does arrives as `chat://tool`, so the panel can show the
 /// work rather than only its result.
 #[tauri::command]
-pub async fn chat_send(app: AppHandle, message: String) -> ChatResult<TurnEnd> {
+pub async fn chat_send(
+    app: AppHandle,
+    message: String,
+    view: Option<turn::View>,
+) -> ChatResult<TurnEnd> {
     let message = message.trim().to_string();
     if message.is_empty() {
         return Ok(TurnEnd::Answered {
@@ -310,6 +314,7 @@ pub async fn chat_send(app: AppHandle, message: String) -> ChatResult<TurnEnd> {
             "The assistant is waiting to be told whether to go ahead.",
         ));
     }
+    turn::look(view);
     let token = access_token(&app).await?;
     let model = model(&app, &token).await?;
     turn::send(&app, &token, &model, &message).await

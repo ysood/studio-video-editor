@@ -11,6 +11,7 @@ import type { ChatStatus } from "../bindings/ChatStatus";
 import type { ChatToolRun } from "../bindings/ChatToolRun";
 import type { TurnEnd } from "../bindings/TurnEnd";
 import { ipc, isChatError } from "../ipc";
+import { useEditor } from "../store";
 
 /** One line of the transcript. */
 export type Entry =
@@ -152,7 +153,11 @@ export const useChat = create<ChatState>((set, get) => ({
       streaming: "",
       trouble: null,
     }));
-    await settle(set, () => ipc.chatSend(message));
+    // Read at the moment of speaking: what was on screen then is what was meant.
+    const { activeSequenceId, playhead, selection } = useEditor.getState();
+    await settle(set, () =>
+      ipc.chatSend(message, { sequenceId: activeSequenceId, playhead, selected: selection }),
+    );
   },
 
   decide: async (approved) => {

@@ -163,7 +163,12 @@ export const ipc = {
    * go ahead with something. The answer's text also arrives piece by piece as
    * `chat://delta`, and anything it does arrives as `chat://tool`, while this runs.
    */
-  chatSend: (message: string) => invoke<TurnEnd>("chat_send", { message }),
+  /**
+   * `view` is what the window has in front of the person: the open sequence, the
+   * playhead and the selection, which is what "here" and "this clip" mean.
+   */
+  chatSend: (message: string, view: { sequenceId: string | null; playhead: number; selected: string[] }) =>
+    invoke<TurnEnd>("chat_send", { message, view }),
   /** Say whether to go ahead. The turn carries on either way. */
   chatApprove: (approved: boolean) => invoke<TurnEnd>("chat_approve", { approved }),
   chatReset: () => invoke<void>("chat_reset"),

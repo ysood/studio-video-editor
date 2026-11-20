@@ -21,7 +21,7 @@
 
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use studio_agent::Tool;
 use tauri::{AppHandle, Emitter, Manager};
@@ -522,6 +522,60 @@ do not look for another way round it: say what you would have done and stop.
 When a tool refuses, read the remedy it gives you and act on it. A refusal usually means \
 you named something imprecisely, not that the thing cannot be done.";
 
+/// What the window had in front of the person when they last spoke.
+///
+/// The document says what exists. It does not say which sequence is on screen, where
+/// the playhead is or what is selected, and those are what "here" and "this clip" mean
+/// to somebody looking at a timeline. Without them the assistant acted on the first
+/// sequence whichever one was open.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    sequence_id: Option<String>,
+    playhead: i64,
+    #[serde(default)]
+    selected: Vec<String>,
+}
+
+/// The most clips a selection is spelled out for. Past this the count is what matters.
+const MAX_SELECTED: usize = 20;
+
+static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+/// Remember what the window was showing, for every step of the turn that follows.
+pub fn look(view: Option<View>) {
+    if let Ok(mut slot) = VIEW.lock() {
+        *slot = view;
+    }
+}
+
+/// The view in words, checked against the document: it comes from the webview, so an
+/// id that names nothing is left out and a frame past the end is brought inside.
+fn seen(project: &studio_core::Project, view: &View) -> Option<String> {
+    let id = studio_core::SequenceId::parse(view.sequence_id.as_deref()?)?;
+    let sequence = project.sequence(id)?;
+    let frame = view.playhead.clamp(0, sequence.duration());
+    let selected: Vec<String> = view
+        .selected
+        .iter()
+        .filter_map(|id| studio_core::ClipId::parse(id))
+        .filter_map(|id| studio_core::select::clip_address(sequence, id))
+        .collect();
+    let selection = match selected.len() {
+        0 => "Nothing is selected.".to_string(),
+        n if n > MAX_SELECTED => format!("{n} clips are selected."),
+        _ => format!("Selected: {}.", selected.join(", ")),
+    };
+    Some(format!(
+        "What the person is looking at: the sequence \"{}\" is open in the timeline, with \
+         the playhead at frame {frame} ({}). {selection} \"Here\" and \"now\" mean the \
+         playhead, and \"this clip\" means the selection. Work on this sequence, and name \
+         it in every call that takes a sequence, unless another is asked for.",
+        sequence.name,
+        studio_core::time::timecode(frame, sequence.format.frame_rate),
+    ))
+}
+
 /// The guidance plus what is open right now.
 ///
 /// Rebuilt every turn rather than once per conversation, so an answer is never given
@@ -533,9 +587,15 @@ fn instructions(app: &AppHandle) -> String {
     let Some(session) = slot.as_mut() else {
         return format!("{INSTRUCTIONS}\n\nNo project is open, so nothing can be read or changed.");
     };
+    let showing = VIEW
+        .lock()
+        .ok()
+        .and_then(|view| seen(session.editor.project(), view.as_ref()?))
+        .map(|text| format!("\n\n{text}"))
+        .unwrap_or_default();
     match studio_agent::queries::overview(&session.editor) {
         Ok(overview) => format!(
-            "{INSTRUCTIONS}\n\nThe open project:\n{}",
+            "{INSTRUCTIONS}\n\nThe open project:\n{}{showing}",
             serde_json::to_string_pretty(&overview).unwrap_or_default()
         ),
         Err(_) => format!("{INSTRUCTIONS}\n\nNo project is open."),
@@ -549,6 +609,36 @@ mod tests {
     /// What is offered before anybody has changed a setting.
     fn offered() -> Vec<Tool> {
         studio_agent::surface(&studio_agent::Policy::new(studio_agent::Surface::InApp))
+    }
+
+    #[test]
+    fn the_view_is_said_in_words_and_checked_against_the_document() {
+        let project = studio_core::testing::sample_edit();
+        let sequence = project.first_sequence();
+        let clip = sequence.tracks[0].clips[0].id;
+        let view = View {
+            sequence_id: Some(sequence.id.to_string()),
+            playhead: i64::MAX,
+            selected: vec![clip.to_string(), "not an id".into()],
+        };
+        let text = seen(&project, &view).expect("the sequence is in the project");
+        assert!(text.contains(&sequence.name), "{text}");
+        assert!(
+            text.contains(&format!("frame {}", sequence.duration())),
+            "a playhead past the end is brought inside: {text}"
+        );
+        let address = studio_core::select::clip_address(sequence, clip).unwrap();
+        assert!(text.contains(&format!("Selected: {address}.")), "{text}");
+
+        let nowhere = View {
+            sequence_id: Some(studio_core::SequenceId::new().to_string()),
+            ..View::default()
+        };
+        assert_eq!(
+            seen(&project, &nowhere),
+            None,
+            "a sequence that is not there"
+        );
     }
 
     #[test]
