@@ -261,7 +261,19 @@ pub(crate) fn destination(
         .project()
         .media
         .iter()
-        .any(|media| Path::new(&media.path) == path)
+        // The name it is written under on the way counts too: that file is written
+        // over without being asked about.
+        .any(|media| {
+            // Without regard to case, which is how the usual Mac disk reads a name:
+            // refusing a path that differs only in case costs nothing where it would
+            // have been another file, and saves the footage where it would not.
+            let same = |a: &Path, b: &Path| {
+                a.to_string_lossy()
+                    .eq_ignore_ascii_case(&b.to_string_lossy())
+            };
+            let source = Path::new(&media.path);
+            same(source, path) || same(source, &render::partial_path(path))
+        })
     {
         return refuse(
             format!("{written} is one of this project's own media files"),

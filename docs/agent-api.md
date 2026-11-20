@@ -210,7 +210,10 @@ folder and the person's home in the app, the folders given with `--export-dir` f
 MCP server), the extension the format produces, and no existing file unless `overwrite`
 is set. One thing `overwrite` never covers: a path that is one of the project's own
 media files is refused outright, because everything else an export writes can be made
-again and footage cannot. `export.copy` also writes a list and a few encoded parts
+again and footage cannot. The comparison is of the path as written, without regard to
+case, and of the name the file is written under on the way. It does not follow
+symlinks or know that `/tmp` is `/private/tmp`, so it catches a path copied from
+`query.media`, which is the mistake a model makes, and not a determined one. `export.copy` also writes a list and a few encoded parts
 beside its output and removes them afterwards; it refuses to start if any of those
 names is already taken. A render is refused before it starts when a lookup table or a
 subtitle file it needs is not there.

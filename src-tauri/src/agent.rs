@@ -335,6 +335,7 @@ pub fn run(
 ) -> Result<AgentReply, ToolError> {
     run_under(
         policy(app, state),
+        Source::Agent,
         name,
         arguments,
         expected_revision,
@@ -363,6 +364,9 @@ pub fn pane_call_tool(
         .collect();
     run_under(
         everything,
+        // The person's own doing, and said to be: the window already has the reply,
+        // and "the assistant did this" would be untrue.
+        Source::App,
         &name,
         arguments.unwrap_or(Value::Null),
         None,
@@ -373,6 +377,7 @@ pub fn pane_call_tool(
 
 fn run_under(
     policy: Policy,
+    source: Source,
     name: &str,
     arguments: Value,
     expected_revision: Option<u64>,
@@ -435,7 +440,7 @@ fn run_under(
     allow_media(app, session.editor.project());
     // The same path every other edit takes: snapshot, release the lock, then bring the
     // menu up to date and tell the window the document moved.
-    let snapshot = reply_as(app, slot, Source::Agent)
+    let snapshot = reply_as(app, slot, source)
         .map_err(|e| ToolError::new(ToolErrorCode::Host, e.message, 0))?;
     Ok(AgentReply {
         result: reply.result,

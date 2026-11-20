@@ -567,11 +567,13 @@ fn seen(project: &studio_core::Project, view: &View) -> Option<String> {
         _ => format!("Selected: {}.", selected.join(", ")),
     };
     Some(format!(
-        "What the person is looking at: the sequence \"{}\" is open in the timeline, with \
+        "What the person is looking at: the sequence {} is open in the timeline, with \
          the playhead at frame {frame} ({}). {selection} \"Here\" and \"now\" mean the \
          playhead, and \"this clip\" means the selection. Work on this sequence, and name \
          it in every call that takes a sequence, unless another is asked for.",
-        sequence.name,
+        // As a JSON string: a name can come from an imported file, and a quote or a
+        // line break in one must not be able to end the sentence it is said in.
+        serde_json::to_string(&sequence.name).unwrap_or_default(),
         studio_core::time::timecode(frame, sequence.format.frame_rate),
     ))
 }

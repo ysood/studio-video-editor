@@ -103,3 +103,21 @@ to a grade is seen as soon as its table is made.
   only when paused (ADR-0007).
 - A slider tells the document once, when it is let go, so the picture follows a drag
   on release and not during it.
+
+## What a review of the tables found, and what was done
+
+- A clip's transparency was lost in the table step. It is converted with its alpha now.
+- A still read its colour from the video table, so an image file held Rec. 1886 numbers
+  and was read as sRGB. A still has its own table, ending in sRGB as the frame server's
+  stills do. It is 8 bit, where the frame server's was 16.
+- A clip whose table could not be made went on wearing the last clip's. The table comes
+  off and the reason is returned.
+- A table was made when its clip came under the playhead, so for that long the clip
+  showed the last one's grade. A sequence's tables are all made when the first is asked
+  for.
+
+Still true, and to be settled by folding the older controls into the node chain: the
+`color`, `curves` and `lut` effects and a keyed colour on a clip in a managed sequence
+run as filters before the table, on the picture as the file encodes it. The frame
+server applies them in scene light instead, so a log clip that carries one is graded
+differently as H.264 than as a ProRes master.

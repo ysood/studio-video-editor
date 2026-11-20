@@ -586,13 +586,15 @@ fn build(
                     // In a managed sequence the clip's colour is one table, made from
                     // its nodes, and the graph only has to look it up.
                     let table = match managed.as_mut() {
-                        Some(frames) => managed::bake_for(media, clip)?.map(|(bake, decoding)| {
-                            let path = bake.path.clone();
-                            if !frames.bakes.iter().any(|known| known.path == path) {
-                                frames.bakes.push(bake);
-                            }
-                            (path, decoding)
-                        }),
+                        Some(frames) => {
+                            managed::bake_for(media, clip, frames.still)?.map(|(bake, decoding)| {
+                                let path = bake.path.clone();
+                                if !frames.bakes.iter().any(|known| known.path == path) {
+                                    frames.bakes.push(bake);
+                                }
+                                (path, decoding)
+                            })
+                        }
                         None => None,
                     };
                     video_chain(
@@ -1338,7 +1340,12 @@ fn draw_text(effect: &Effect, height: f64, font: Option<&Path>) -> String {
     let mut options = Vec::new();
     if let Some(family) = family {
         // By name, and found by FFmpeg's own font matching among what is installed.
-        options.push(format!("font={}", filter_value(family)));
+        // A hyphen in a font pattern starts a size, so one in a name is escaped for
+        // the matcher before the whole is escaped for the filter.
+        options.push(format!(
+            "font={}",
+            filter_value(&family.replace('-', "\\-"))
+        ));
     } else if let Some(font) = font {
         options.push(format!(
             "fontfile={}",
@@ -1856,7 +1863,8 @@ pub fn still_render_plan(
         "1",
     ]));
     args.extend(image);
-    if piped {
+    // Said in the file, so that what reads it reads it as what it is.
+    if managed.is_some() {
         args.extend(strings(&[
             "-color_primaries",
             "bt709",

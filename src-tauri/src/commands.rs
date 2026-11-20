@@ -813,11 +813,24 @@ pub fn viewer_table(
                 .clone()
         };
         match project.sequence(sequence_id) {
-            Some(sequence) => studio_core::export::managed::table_at(&project, sequence, frame)?,
-            None => None,
+            Some(sequence) => {
+                let table = studio_core::export::managed::table_at(&project, sequence, frame);
+                // The rest of the sequence's tables, so the next clip's is there by
+                // the time the playhead reaches it. Best effort: one that cannot be
+                // made says so when its clip is the one asked for.
+                let _ = studio_core::export::managed::prepare_tables(&project, sequence);
+                table
+            }
+            None => Ok(None),
         }
     } else {
-        None
+        Ok(None)
+    };
+    // A clip whose table cannot be made must not go on wearing the last clip's: the
+    // table comes off, and then the reason is given.
+    let (table, failed) = match table {
+        Ok(table) => (table, None),
+        Err(error) => (None, Some(error)),
     };
     let shown = table.is_some();
     #[cfg(target_os = "macos")]
@@ -839,7 +852,10 @@ pub fn viewer_table(
     });
     #[cfg(not(target_os = "macos"))]
     let _ = (&window, asked, &LAID);
-    Ok(shown)
+    match failed {
+        Some(error) => Err(error.into()),
+        None => Ok(shown),
+    }
 }
 
 /// The font families a title can be set in: what is installed on this machine.

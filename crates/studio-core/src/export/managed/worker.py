@@ -183,7 +183,11 @@ def bake(request):
     rgb = np.stack([red, green, blue], axis=-1).reshape(-1, 1, 3)
     scene = lut_domain(rgb, request["profile"], True)
     scene = grade(scene, request["nodes"], request["profile"])
-    out = np.clip(convert(scene, display_transform()), 0, 1).reshape(-1, 3)
+    # An image file is read as sRGB and video as Rec. 1886, as the frame server has it.
+    display = "sRGB - Display" if request.get("still") else DISPLAY
+    out = np.clip(convert(scene, display_transform(display=display)), 0, 1).reshape(
+        -1, 3
+    )
     path = Path(request["path"])
     # Written beside itself and moved, so a table is either whole or not there.
     partial = path.with_suffix(f".{os.getpid()}.partial")
