@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { runAction } from "./actions";
-import { events } from "./ipc";
+import { events, ipc } from "./ipc";
 import { useGlobalShortcuts } from "./keyboard";
 import { useEditor } from "./store";
 import { ChatDialogs } from "./panels/ChatPanel";
@@ -39,6 +39,22 @@ export function App() {
         else notify("error", `${what} failed: ${f.message ?? "unknown error"}`);
       }),
       events.onMenuAction((action) => runAction(action, "menu")),
+      // The assistant edits the document from Rust, where no reply comes back to
+      // this window. The event says only that it moved, so the picture of it is
+      // asked for when it is not the one already shown.
+      events.onDocumentChanged((change) => {
+        const { snapshot, setSnapshot, fail } = useEditor.getState();
+        if (change.source !== "agent" || snapshot?.history.revision === change.revision) return;
+        void ipc
+          .snapshot()
+          .then((next) => {
+            if (!next) return;
+            setSnapshot(next);
+            // Said, so that a timeline changing under the person watching it has a cause.
+            if (change.label) useEditor.getState().notify("info", `Assistant: ${change.label}`);
+          })
+          .catch(fail);
+      }),
     ];
     return () => {
       for (const s of subscriptions) void s.then((unlisten) => unlisten());
