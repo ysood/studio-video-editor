@@ -38,8 +38,10 @@ pub enum ColorOperation {
         wheels: [ColorWheel; 4],
         /// Highlights, shadows, whites and blacks, applied after contrast.
         tone: ToneRanges,
+        /// Lumetri's Creative section, applied after Basic Correction with the look.
+        creative: Box<Creative>,
         /// Master, red, green and blue control points in thousandths.
-        curves: [Vec<CurvePoint>; 4],
+        curves: Box<[Vec<CurvePoint>; 4]>,
         /// Hue and saturation curves, applied after the RGB curves.
         #[serde(rename = "hueCurves")]
         #[ts(rename = "hueCurves")]
@@ -196,6 +198,58 @@ fn valid_hue_curve(points: &[CurvePoint]) -> bool {
         && points.windows(2).all(|pair| pair[0].x < pair[1].x)
 }
 
+/// Lumetri's Creative section. Adobe publishes none of its maths, so each control is
+/// built from published parts, which `docs/adr/0008-serial-color-nodes.md` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Creative {
+    /// How much of the look the picture takes, thousandths from 0 to 1000.
+    pub intensity: u16,
+    /// A lifted, milky black, thousandths from 0 to 1000.
+    pub faded_film: u16,
+    /// Saturation that moves muted colours more than saturated ones, thousandths
+    /// from -1000 to 1000.
+    pub vibrance: i32,
+    /// A second saturation, as Lumetri has: thousandths, 1000 changing nothing, to 3000.
+    pub saturation: Milli,
+    /// The colour the shadows are tinted toward.
+    pub shadow_tint: ColorWheel,
+    /// The colour the highlights are tinted toward.
+    pub highlight_tint: ColorWheel,
+    /// Toward the highlights' tint (positive) or the shadows' (negative), thousandths
+    /// from -1000 to 1000.
+    pub tint_balance: i32,
+}
+
+impl Default for Creative {
+    fn default() -> Self {
+        Creative {
+            intensity: 1000,
+            faded_film: 0,
+            vibrance: 0,
+            saturation: 1000,
+            shadow_tint: ColorWheel::default(),
+            highlight_tint: ColorWheel::default(),
+            tint_balance: 0,
+        }
+    }
+}
+
+impl Creative {
+    fn valid(&self) -> bool {
+        self.intensity <= 1000
+            && self.faded_film <= 1000
+            && (-1000..=1000).contains(&self.vibrance)
+            && (0..=3000).contains(&self.saturation)
+            && [self.shadow_tint, self.highlight_tint]
+                .iter()
+                .all(|w| w.hue < 360 && w.strength <= 1000)
+            && (-1000..=1000).contains(&self.tint_balance)
+    }
+}
+
 /// A shadows, midtones or highlights wheel: its colour as hue in degrees and strength
 /// in thousandths, and its level in tenths from -1000 to 1000 (shown as -100 to 100).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -263,6 +317,7 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                 tone,
                 hue_curves,
                 range_wheels,
+                creative,
             } => {
                 (-16000..=16000).contains(exposure)
                     && crate::white_balance::KELVIN_RANGE.contains(temperature)
@@ -274,6 +329,7 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                     && tone.valid()
                     && hue_curves.all().iter().all(|p| valid_hue_curve(p))
                     && range_wheels.iter().all(RangeWheel::valid)
+                    && creative.valid()
                     && look.as_ref().is_none_or(FileLook::valid)
             }
             ColorOperation::Conversion { .. } => true,

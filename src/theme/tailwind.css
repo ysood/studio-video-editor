@@ -269,7 +269,11 @@
 */
 @utility grid-param {
   grid-template-columns:
-    var(--size-field-label) minmax(0, 1fr) var(--size-field-number) var(--size-control-small);
+    var(--size-field-label) minmax(0, var(--size-param-slider)) var(--size-field-number) var(--size-control-small);
+  /* The slider stops growing in a wide panel; the row sits in the middle of it rather
+     than leaving all the room on one side. Every row shares the template, so they
+     still line up. */
+  justify-content: center;
 }
 
 /*

@@ -275,3 +275,26 @@ point added to a hue curve brings neutral anchors either side, as Lumetri adds t
 The log primaries (offset, gamma and the four wheels) moved from before saturation to
 after the curves and the range wheels, so a grade from schema 18 that used them together
 with saturation or curves can look a little different; no setting was lost.
+
+## Lumetri's Creative section (schema 20)
+
+Creative comes after Basic Correction and before Curves, as Lumetri orders it, and the
+look moved there with it: a look used to be applied after everything else in the
+corrector, so a grade from schema 19 that used a look together with curves or wheels can
+look a little different. Adobe publishes none of Creative's maths, so every control is
+built from parts already here, and named for what it is:
+
+| Control | Built from |
+|---|---|
+| Look, Intensity | The LUT, blended with the picture before it in the LUT's own output encoding, 0 to 100% |
+| Faded Film | The black end of a master curve raised while 18% grey and the top half are held, the way a fade is made by hand: the RGB curves' monotone cubic on ACEScct values, through (0, f), (0.414, 0.414), (0.707, 0.707) and (1, 1), with f up to 0.25. At 100 it lifts black to about 12% of the Rec.709-A signal |
+| Vibrance | An OpenColorIO Sat vs Sat curve, s to s(1 + v(1 - s)): muted colours move more than saturated ones. Lumetri's also protects skin; this does not |
+| Saturation | ASC CDL v1.2, as in Basic Correction |
+| Shadow Tint, Highlight Tint | OpenColorIO's shadows and highlights tone ranges per channel, as the range wheels |
+| Tint Balance | Weighs the two tints against each other: positive fades the shadows' tint, negative the highlights' |
+
+Sharpen is not here. It needs the pixels around each pixel, so it cannot be part of a
+per-colour table; it belongs with the effects that work over the picture.
+
+The parameter rows' sliders stop growing at `size.paramSlider` and the rows sit in the
+middle of a wide panel, so a slider in a wide inspector is not a long reach.

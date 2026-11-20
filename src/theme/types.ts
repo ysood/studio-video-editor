@@ -221,6 +221,7 @@ export interface Theme {
     dialogWidth: number;
     fieldLabel: number;
     fieldNumber: number; // a number that sits beside a slider rather than filling the row
+    paramSlider: number; // the most a parameter row's slider grows to in a wide panel
     zoomSlider: number;
     timecodeMin: number;
     viewerPadding: number;

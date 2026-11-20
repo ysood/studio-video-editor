@@ -321,6 +321,10 @@
                 "additionalProperties": false,
                 "description": "A single corrector. Tools have a fixed processing order within each node.",
                 "properties": {
+                  "creative": {
+                    "$ref": "#/$defs/Creative",
+                    "description": "Lumetri's Creative section, applied after Basic Correction with the look."
+                  },
                   "curves": {
                     "description": "Master, red, green and blue control points in thousandths.",
                     "items": {
@@ -404,6 +408,7 @@
                   "grade",
                   "wheels",
                   "tone",
+                  "creative",
                   "curves",
                   "hueCurves",
                   "rangeWheels"
@@ -548,6 +553,59 @@
             "required": [
               "hue",
               "strength"
+            ],
+            "type": "object"
+          },
+          "Creative": {
+            "additionalProperties": false,
+            "description": "Lumetri's Creative section. Adobe publishes none of its maths, so each control is\nbuilt from published parts, which `docs/adr/0008-serial-color-nodes.md` names.",
+            "properties": {
+              "fadedFilm": {
+                "description": "A lifted, milky black, thousandths from 0 to 1000.",
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "highlightTint": {
+                "$ref": "#/$defs/ColorWheel",
+                "description": "The colour the highlights are tinted toward."
+              },
+              "intensity": {
+                "description": "How much of the look the picture takes, thousandths from 0 to 1000.",
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "saturation": {
+                "description": "A second saturation, as Lumetri has: thousandths, 1000 changing nothing, to 3000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "shadowTint": {
+                "$ref": "#/$defs/ColorWheel",
+                "description": "The colour the shadows are tinted toward."
+              },
+              "tintBalance": {
+                "description": "Toward the highlights' tint (positive) or the shadows' (negative), thousandths\nfrom -1000 to 1000.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "vibrance": {
+                "description": "Saturation that moves muted colours more than saturated ones, thousandths\nfrom -1000 to 1000.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "intensity",
+              "fadedFilm",
+              "vibrance",
+              "saturation",
+              "shadowTint",
+              "highlightTint",
+              "tintBalance"
             ],
             "type": "object"
           },
@@ -4669,5 +4727,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.24.0"
+  "version": "2.25.0"
 }

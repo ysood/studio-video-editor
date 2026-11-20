@@ -253,6 +253,28 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 19 {
+            // v20 gives the serial corrector Lumetri's Creative section. A look already
+            // chosen keeps its full strength, and nothing else is moved.
+            for_each_clip(value, |clip| {
+                let nodes = clip
+                    .get_mut("colorNodes")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten();
+                for node in nodes {
+                    let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) else {
+                        continue;
+                    };
+                    if op.get("type").and_then(Value::as_str) == Some("serial") {
+                        op.entry("creative").or_insert_with(|| {
+                            serde_json::to_value(crate::color::Creative::default())
+                                .expect("serializes")
+                        });
+                    }
+                }
+            });
+        }
         if version == 18 {
             // v19 gives the serial corrector Lumetri's tone ranges, hue and saturation
             // curves and range wheels. A corrector without them changes nothing there.

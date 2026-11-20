@@ -219,6 +219,9 @@ export const studioTheme: Theme = {
     dialogWidth: 520,
     fieldLabel: 124,
     fieldNumber: 60,
+    // A slider long enough for fine moves, and no longer: across a wide inspector a
+    // rail that spans it makes every small move a long reach. About Lumetri's length.
+    paramSlider: 200,
     // Short: it sits between a minus and a plus, which carry the meaning of its ends.
     zoomSlider: 88,
     timecodeMin: 96,
