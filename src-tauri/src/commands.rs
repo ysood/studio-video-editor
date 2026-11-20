@@ -665,6 +665,29 @@ pub struct ScopeTrace {
     histograms: std::collections::HashMap<String, Vec<Vec<u8>>>,
 }
 
+/// What else a paused frame is asked for besides the picture.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FrameOptions {
+    /// A clip to render with its grade switched off, to compare against.
+    bypass_clip: Option<studio_core::ClipId>,
+    /// Whether to measure the frame's scopes.
+    scopes: bool,
+    /// Whether to lay the frame over the picture. False when the player already shows
+    /// it and only the scopes are wanted.
+    show: bool,
+}
+
+impl Default for FrameOptions {
+    fn default() -> Self {
+        Self {
+            bypass_clip: None,
+            scopes: false,
+            show: true,
+        }
+    }
+}
+
 #[derive(serde::Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct ExactFrame {
@@ -685,14 +708,21 @@ pub fn viewer_exact_frame(
     sequence_id: Option<SequenceId>,
     frame: i64,
     token: u64,
-    bypass_clip: Option<studio_core::ClipId>,
-    scopes: Option<bool>,
+    options: Option<FrameOptions>,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<ExactFrame> {
+    let FrameOptions {
+        bypass_clip,
+        scopes,
+        show,
+    } = options.unwrap_or_default();
+    let scopes = Some(scopes);
+    // False when the frame is wanted for its scopes and the player already shows it.
+    let lay = show;
     use std::sync::atomic::Ordering;
     EXACT_FRAME.fetch_max(token, Ordering::SeqCst);
-    let show = |file: Option<tempfile::TempPath>| {
+    let put = |file: Option<tempfile::TempPath>| {
         #[cfg(target_os = "macos")]
         let _ = window.with_webview(move |webview| {
             // Asked again on the main thread: a newer request may have come in while
@@ -708,7 +738,7 @@ pub fn viewer_exact_frame(
         let _ = (&window, file);
     };
     let Some(sequence_id) = sequence_id else {
-        show(None);
+        put(None);
         return Ok(ExactFrame {
             shown: false,
             scopes: None,
@@ -793,7 +823,9 @@ pub fn viewer_exact_frame(
             let wanted = scopes == Some(true) && sequence_managed;
             wanted.then(|| scopes_of_image(&ffmpeg, &path)).flatten()
         });
-    show(Some(path));
+    if lay {
+        put(Some(path));
+    }
     Ok(ExactFrame {
         shown: true,
         scopes,

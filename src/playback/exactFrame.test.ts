@@ -56,3 +56,42 @@ describe("needsRender", () => {
     expect(needsRender(sequence([blurred], "video", false), 15)).toBe(false);
   });
 });
+
+describe("needsRender in a managed sequence", () => {
+  const managed = (tracks: Clip[][]): Sequence =>
+    ({
+      ...sequence([]),
+      managedColor: "aces20Rec709V1",
+      tracks: tracks.map((clips, i) => ({
+        id: `t${i}`,
+        kind: "video" as const,
+        name: `V${i + 1}`,
+        enabled: true,
+        locked: false,
+        clips,
+      })),
+    }) as Sequence;
+  const graded = clip({
+    colorNodes: [
+      { id: "n", name: "Grade", enabled: true, operation: { type: "lut", path: "/a.cube" } },
+    ],
+  });
+
+  it("is false where the player shows the grade by itself", () => {
+    // Colour alone is the player's own table: a still laid over it would change the
+    // picture a moment after the grade was set.
+    expect(needsRender(managed([[graded]]), 15)).toBe(false);
+    const colourEffect = { type: "color" as const, brightness: 100, contrast: 1000, saturation: 1000, gamma: 1000 };
+    expect(needsRender(managed([[{ ...graded, effects: [colourEffect] }]]), 15)).toBe(false);
+  });
+
+  it("is true for what a colour table cannot carry", () => {
+    const blur = { type: "blur" as const, radius: 2000 };
+    expect(needsRender(managed([[{ ...graded, effects: [blur] }]]), 15)).toBe(true);
+    expect(needsRender(managed([[{ ...graded, blend: "screen" }]]), 15)).toBe(true);
+  });
+
+  it("is true where more than one picture plays, which is a rendered review", () => {
+    expect(needsRender(managed([[graded], [clip({ id: "b" })]]), 15)).toBe(true);
+  });
+});

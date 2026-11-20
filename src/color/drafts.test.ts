@@ -32,15 +32,18 @@ describe("DraftQueue", () => {
     expect(io.sent).toEqual([1, 3]);
   });
 
-  it("sends nothing still waiting once the value is set", async () => {
+  it("ends on the value that is set, never on a position from before it", async () => {
+    // A drag to 5, then a double click that sets 0: 5 is waiting when 0 is pushed.
     const io = controlled();
     const queue = new DraftQueue(io.send);
     queue.push(1);
-    queue.push(2);
-    queue.settle();
+    queue.push(5);
+    queue.push(0);
     io.finish();
     await settled();
-    expect(io.sent).toEqual([1]);
+    io.finish();
+    await settled();
+    expect(io.sent).toEqual([1, 0]);
   });
 
   it("keeps going after a draft that could not be shown", async () => {

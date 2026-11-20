@@ -2,9 +2,10 @@
 //
 // A table takes tens of milliseconds and a drag reports far more often than that, so
 // only the newest position is ever sent, and the ones that arrive while one is being
-// made are dropped for it. Once the value is set, nothing still waiting is sent: it
-// could be a different value from the one set (a double click puts a slider back past
-// where the drag left it), and it would be shown after it.
+// made are dropped for it. The value that is finally set is pushed as the last one, so
+// the picture lands on it at once instead of waiting for the committed table, and a
+// position from before it (a double click puts a slider back past where the drag left
+// it) is never shown after it.
 
 export class DraftQueue<T> {
   private busy = false;
@@ -22,11 +23,6 @@ export class DraftQueue<T> {
     this.waiting = value;
     void this.pump();
     return starts;
-  }
-
-  /** The value has been set: drop whatever is still waiting to be shown. */
-  settle(): void {
-    this.waiting = null;
   }
 
   private async pump(): Promise<void> {

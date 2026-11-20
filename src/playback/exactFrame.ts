@@ -27,7 +27,14 @@ const REST_MS = 250;
  * something else.
  */
 export function needsRender(sequence: Sequence, frame: number): boolean {
-  if (sequence.managedColor) return true;
+  // A managed sequence the player shows graded by itself (one picture, wearing its
+  // clip's colour table) needs a rendered frame only for what a table cannot carry.
+  // Laying one over the player's own graded picture changed what was on screen a
+  // moment after a grade was set, because a still image and video are not shown
+  // through the same curve. Any other managed sequence plays a rendered review.
+  if (sequence.managedColor) {
+    return !playsGraded(sequence) || beyondColor(sequence, frame);
+  }
   return sequence.tracks.some(
     (track) =>
       track.kind === "video" &&
@@ -48,6 +55,26 @@ export function needsRender(sequence: Sequence, frame: number): boolean {
           (clip.dissolveIn && frame < clip.start + clip.fadeIn)
         );
       }),
+  );
+}
+
+/** Whether a clip under the frame does something besides its colour. */
+function beyondColor(sequence: Sequence, frame: number): boolean {
+  return sequence.tracks.some(
+    (track) =>
+      track.kind === "video" &&
+      track.enabled &&
+      track.clips.some(
+        (clip) =>
+          clip.enabled &&
+          frame >= clip.start &&
+          frame < clip.start + clip.duration &&
+          (clip.effects.some((e) => e.type !== "color" && e.type !== "curves") ||
+            clip.blend !== "normal" ||
+            clip.ramp !== 0 ||
+            (clip.keyframes[0]?.color ?? null) !== null ||
+            (clip.dissolveIn && frame < clip.start + clip.fadeIn)),
+      ),
   );
 }
 
@@ -80,13 +107,18 @@ export function useExactFrame(
   const playhead = useEditor((s) => s.playhead);
   // A new document is a new object, so its identity is the sign that something changed.
   const project = useEditor((s) => s.snapshot?.project ?? null);
+  // Laid over the picture when the player cannot show the frame truly, or to compare
+  // against the grade being switched off; otherwise rendered only for the scopes,
+  // and not shown.
+  const display =
+    sequence !== null && (needsRender(sequence, playhead) || bypassClip !== null);
   const wanted =
     !isBrowserPreview &&
     !playing &&
     !scrubbing &&
     !busy &&
     sequence !== null &&
-    needsRender(sequence, playhead);
+    (display || !!onScopes);
   const sequenceId = sequence?.id ?? null;
 
   const previous = useRef<{ frame: number; sequence: string | null } | null>(
@@ -111,7 +143,7 @@ export function useExactFrame(
     // Where the player shows the grade itself, the frame from before a change is
     // taken off at once: left on, it hides the new grade for as long as its
     // replacement takes to render.
-    if (!wanted || moved || playsGraded(sequence)) clearStill();
+    if (!wanted || !display || moved || playsGraded(sequence)) clearStill();
     if (!wanted || sequenceId === null) {
       onState?.("source");
       return;
@@ -128,6 +160,7 @@ export function useExactFrame(
           nextRequest(),
           bypassClip,
           !!onScopes,
+          display,
         )
         .then((result) => {
           if (current) {
@@ -143,5 +176,5 @@ export function useExactFrame(
       current = false;
       window.clearTimeout(timer);
     };
-  }, [wanted, sequenceId, playhead, project, bypassClip, onState, onScopes]);
+  }, [wanted, display, sequenceId, playhead, project, bypassClip, onState, onScopes]);
 }

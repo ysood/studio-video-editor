@@ -96,9 +96,18 @@ to a grade is seen as soon as its table is made.
   more than one clip under it no table is laid.
 - The table is asked for again when the clip under the playhead changes or the
   document does, not once a frame.
-- The paused frame is still rendered by FFmpeg and laid over the top, and is the
-  exact one. Measured through the same screen capture, the live picture and the exact
-  frame agree to within about 2 percent of full scale on grey bars.
+- Where the player shows the grade itself, the paused frame FFmpeg renders is not laid
+  over it. It was, and the picture changed about a second after a grade was set: a
+  still image and the player's video are not shown through the same curve, so even the
+  same numbers looked a few percent different. The frame is still rendered there, for
+  the scopes, and still laid over the picture where the player cannot show the frame
+  truly (blur, a mask, a title, a blend, a ramp, a dissolve, a keyed colour, more than
+  one picture) and for comparing against the grade switched off. What the player shows
+  is how macOS shows the exported Rec. 709 video, which is what the grade is for.
+- Letting go of a control shows its value at once as the last draft, rather than
+  waiting for the committed table, which is the same table. Measured in the app through
+  a screen capture, the picture at release and three seconds later differ by at most
+  1 in 255.
 - Blur, masks, titles and the other things the player does not draw are still seen
   only when paused (ADR-0007).
 - A slider or a wheel still tells the document once, when it is let go, so a drag is

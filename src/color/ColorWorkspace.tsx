@@ -154,7 +154,8 @@ export function ColorWorkspace() {
     ),
   );
   function update(next: ColorNode) {
-    drafts.current.settle();
+    // The set value is shown at once, the same table the commit is about to make.
+    preview(next);
     void write(nodes.map((n) => (n.id === next.id ? next : n)));
   }
   function preview(next: ColorNode) {

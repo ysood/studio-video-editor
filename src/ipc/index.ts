@@ -131,8 +131,14 @@ export const ipc = {
    * with no sequence take it away. `token` rises with every call; a frame overtaken by
    * a later call is never shown.
    */
-  viewerExactFrame: (sequenceId: string | null, frame: number, token: number, bypassClip: string | null = null, scopes = false) =>
-    invoke<import("../bindings/ExactFrame").ExactFrame>("viewer_exact_frame", { sequenceId, frame, token, bypassClip, scopes }),
+  /** `show` false renders the frame for its scopes without laying it over the picture. */
+  viewerExactFrame: (sequenceId: string | null, frame: number, token: number, bypassClip: string | null = null, scopes = false, show = true) =>
+    invoke<import("../bindings/ExactFrame").ExactFrame>("viewer_exact_frame", {
+      sequenceId,
+      frame,
+      token,
+      options: { bypassClip, scopes, show },
+    }),
   viewerPlay: () => invoke<void>("viewer_play"),
   viewerPause: () => invoke<void>("viewer_pause"),
   viewerSeek: (sequenceId: string, frame: number) =>
