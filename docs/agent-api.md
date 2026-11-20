@@ -330,6 +330,17 @@ spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dro
 a number where thousandths are wanted is refused rather than rounded, with a remedy
 that says what the unit is ("1.5 is written 1500").
 
+### What `destructiveHint` means here (decided)
+
+`destructiveHint` marks a tool that loses what was there with no way to name it back:
+a removal, a ripple. A setter that replaces a value in place, such as
+`clip.set_color_nodes`, is not marked. In the app it is one step of undo, and marking
+it would put an approval in front of every slider the assistant moves, which is the
+friction the in-app approval exists to avoid. The guardrail for a setter is the
+revision instead: every tool that writes takes `expectedRevision`, and a caller working
+from a document that has since changed is refused. An outside caller has no undo, so it
+should pass `expectedRevision` and read before it replaces a value it cares about.
+
 ### Measured against the Model Context Protocol, and what is still short of it
 
 A read of the layer against the 2025-11-25 specification and Anthropic's guidance on
@@ -360,11 +371,6 @@ Known and not yet done, so a caller can allow for them:
   that puts a `progressToken` in a request's `_meta` is sent `notifications/progress`
   once a second while that call's FFmpeg runs, counting seconds (an analysis does not
   know how far along it is); one that does not is sent none.
-- `destructiveHint` marks a tool that loses what was there with no way to name it back
-  (a removal, a ripple). A setter that replaces a value in place, such as
-  `clip.set_color_nodes`, is not marked, because in the app it is one step of undo. An
-  outside caller has no undo, so it should pass `expectedRevision` and read before it
-  replaces a value it cares about.
 - Revisions are within one process, so two programs on one project file would each
   save over the other. A program that opens a project claims it with a hidden file
   beside it (`.Name.studio.lock`, `persist::ProjectLock`): an operating system lock on
