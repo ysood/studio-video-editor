@@ -3507,6 +3507,25 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     }
     let each = again.elapsed() / 5;
     eprintln!("draft table: first {first:?}, then {each:?} each");
+    // A worker that has died is replaced on the next draft, which answers as before.
+    let draft = || {
+        studio_core::export::managed::draft_cube(
+            s.project(),
+            s.project().first_sequence(),
+            clip,
+            nodes.clone(),
+        )
+    };
+    let (_, before_crash) = draft().unwrap().expect("a graded clip has a table");
+    studio_core::export::managed::crash_draft_worker();
+    let (_, after_crash) = draft()
+        .expect("a dead worker is started again")
+        .expect("a graded clip has a table");
+    assert!(
+        after_crash == before_crash,
+        "the same grade, the same table"
+    );
+
     // Loose, so a slow machine does not fail it: what it catches is a worker started
     // afresh for every table, which costs the first table's time each time.
     assert!(

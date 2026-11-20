@@ -32,6 +32,7 @@ import {
   newCurves,
   operationNames,
 } from "./grade";
+import { DraftQueue } from "./drafts";
 import { NodeInspector } from "./NodeInspector";
 import "./color.css";
 
@@ -145,33 +146,26 @@ export function ColorWorkspace() {
     });
     if (report && focus) setSelected({ clip: clip.id, id: focus });
   }
-  const drafting = useRef<{ busy: boolean; next: ColorNode[] | null }>({ busy: false, next: null });
+  // A grade being dragged is shown on the player from a table of its own, the newest
+  // position only, and nothing still waiting once the value is set (see drafts.ts).
+  const drafts = useRef(
+    new DraftQueue((draft: { sequenceId: string; clipId: string; nodes: ColorNode[] }) =>
+      ipc.viewerDraftTable(draft.sequenceId, draft.clipId, draft.nodes),
+    ),
+  );
   function update(next: ColorNode) {
-    // The value is set: a drag position still waiting to be shown would be shown after
-    // it, and could be a different value (a double click puts a slider back, past
-    // where the drag left it).
-    drafting.current.next = null;
+    drafts.current.settle();
     void write(nodes.map((n) => (n.id === next.id ? next : n)));
   }
-  // A grade being dragged is shown on the player from a table of its own, one at a
-  // time and always the latest: a table takes a fifth of a second, a drag reports
-  // far more often than that, and the ones in between are not worth making.
   function preview(next: ColorNode) {
     if (!sequence || !clip || isBrowserPreview || !playsGraded(sequence)) return;
-    const draft = drafting.current;
-    if (!draft.busy && !draft.next) clearExactFrame();
-    draft.next = nodes.map((n) => (n.id === next.id ? next : n));
-    const [sequenceId, clipId] = [sequence.id, clip.id];
-    const pump = async () => {
-      if (draft.busy || !draft.next) return;
-      draft.busy = true;
-      const wanted = draft.next;
-      draft.next = null;
-      await ipc.viewerDraftTable(sequenceId, clipId, wanted).catch(() => {});
-      draft.busy = false;
-      void pump();
-    };
-    void pump();
+    const starts = drafts.current.push({
+      sequenceId: sequence.id,
+      clipId: clip.id,
+      nodes: nodes.map((n) => (n.id === next.id ? next : n)),
+    });
+    // The rendered still from before the drag would hide the drag's grade.
+    if (starts) clearExactFrame();
   }
   function insert(
     operation: ColorOperation,

@@ -15,6 +15,7 @@ pub mod model;
 pub mod persist;
 pub mod probe;
 pub mod query;
+pub mod scopes;
 pub mod select;
 pub mod time;
 pub mod validate;
