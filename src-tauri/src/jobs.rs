@@ -13,7 +13,7 @@ use crate::error::{CommandError, CommandResult, ErrorCode};
 use crate::state::{AppState, Job};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -86,9 +86,8 @@ pub fn start_render(
     let cleanup = plan.cleanup.clone();
     let plan = plan.retargeted(&partial);
 
-    let mut child = Command::new(ffmpeg)
-        .args(&plan.args)
-        .stdin(Stdio::null())
+    let mut child = plan
+        .command(&ffmpeg)?
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -215,7 +214,7 @@ pub fn cancel(state: &AppState) -> bool {
         return false;
     };
     job.cancel_requested.store(true, Ordering::SeqCst);
-    let _ = child.kill();
+    studio_core::export::managed::stop(child);
     true
 }
 

@@ -62,6 +62,20 @@ pub enum TrackChoice {
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 #[ts(export)]
 pub enum EditCommand {
+    /// Selects the sequence color pipeline. Omitting the configuration restores the original rendering.
+    SetSequenceColor {
+        /// The sequence whose output and working space change.
+        sequence_id: SequenceId,
+        /// The pinned rendering configuration, or null for legacy rendering.
+        configuration: Option<crate::color_management::ManagedColor>,
+    },
+    /// Assigns a camera or display profile to every use of a media asset. Clear it to restore its detected interpretation.
+    SetMediaInputProfile {
+        /// The asset in the media bin.
+        media_id: MediaId,
+        /// The source gamut and transfer function together, or null for automatic interpretation.
+        profile: Option<crate::color_management::InputProfile>,
+    },
     /// Renames the project. The name is trimmed and must be 1 to 256 characters.
     RenameProject {
         /// The new name, 1 to 256 characters.
@@ -416,6 +430,8 @@ impl EditCommand {
     /// added, rather than a new command quietly having no name to be called by.
     pub fn variant(&self) -> &'static str {
         match self {
+            EditCommand::SetSequenceColor { .. } => "SetSequenceColor",
+            EditCommand::SetMediaInputProfile { .. } => "SetMediaInputProfile",
             EditCommand::RenameProject { .. } => "RenameProject",
             EditCommand::SetSequenceFormat { .. } => "SetSequenceFormat",
             EditCommand::AddSequence { .. } => "AddSequence",
@@ -453,6 +469,8 @@ impl EditCommand {
     /// Short human label for undo history and logs.
     pub fn label(&self) -> &'static str {
         match self {
+            EditCommand::SetSequenceColor { .. } => "Change sequence color",
+            EditCommand::SetMediaInputProfile { .. } => "Assign input color profile",
             EditCommand::RenameProject { .. } => "Rename project",
             EditCommand::SetSequenceFormat { .. } => "Change sequence settings",
             EditCommand::AddSequence { .. } => "Add sequence",
@@ -555,6 +573,28 @@ pub fn apply(project: &Project, command: &EditCommand) -> Result<(Project, EditR
 fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, EditError> {
     let mut report = EditReport::default();
     match command {
+        EditCommand::SetSequenceColor {
+            sequence_id,
+            configuration,
+        } => {
+            p.sequence_mut(*sequence_id)
+                .ok_or_else(|| not_found("sequence", sequence_id))?
+                .managed_color = *configuration;
+        }
+        EditCommand::SetMediaInputProfile { media_id, profile } => {
+            let asset = p
+                .media
+                .iter_mut()
+                .find(|asset| asset.id == *media_id)
+                .ok_or_else(|| not_found("media", media_id))?;
+            let video = asset
+                .video
+                .as_mut()
+                .ok_or_else(|| invalid("a source color profile requires a video or still image"))?;
+            let mut color = video.color.unwrap_or_default();
+            color.input_override = *profile;
+            video.color = (color != Default::default()).then_some(color);
+        }
         EditCommand::RenameProject { name } => {
             p.name = checked_name(name)?;
         }

@@ -81,6 +81,8 @@ interface EditorState {
   selection: ClipId[];
   playhead: number;
   playing: boolean;
+  scrubbing: boolean;
+  reviewState: "source" | "building" | "ready" | "failed";
   zoom: number;
   scrollX: number;
   status: StatusMessage | null;
@@ -159,6 +161,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   selection: [],
   playhead: 0,
   playing: false,
+  scrubbing: false,
+  reviewState: "source",
   zoom: 4,
   scrollX: 0,
   status: null,

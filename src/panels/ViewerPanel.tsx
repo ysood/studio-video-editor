@@ -106,7 +106,7 @@ export function ViewerPanel() {
   return <PictureViewer />;
 }
 
-export function PictureViewer({ grading = false, bypassClip = null, onFrameState }: { grading?: boolean; bypassClip?: string | null; onFrameState?: (state: FrameState) => void }) {
+export function PictureViewer({ grading = false, bypassClip = null, onFrameState, onScopes }: { grading?: boolean; bypassClip?: string | null; onFrameState?: (state: FrameState) => void; onScopes?: (s: import("../bindings/ScopeTrace").ScopeTrace | null) => void }) {
   const snapshot = useEditor((s) => s.snapshot);
   const playhead = useEditor((s) => s.playhead);
   const playing = useEditor((s) => s.playing);
@@ -137,7 +137,7 @@ export function PictureViewer({ grading = false, bypassClip = null, onFrameState
   const framing = useFraming(stageRef, !grading);
   // While the playhead rests on a frame the player cannot show truly, the export's
   // own drawing of it is laid over the picture.
-  useExactFrame(framing.dragging, bypassClip, onFrameState);
+  useExactFrame(framing.dragging, bypassClip, onFrameState, onScopes);
 
   // Clock: advance the playhead from wall time while playing.
   //

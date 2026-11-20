@@ -530,8 +530,9 @@ pub fn viewer_set_rect(window: tauri::WebviewWindow, x: f64, y: f64, width: f64,
 ///
 /// A sequence that has since been deleted leaves the picture alone rather than clearing
 /// it, because the UI resyncs with the sequence it falls back to.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn viewer_sync(
+    review_key: Option<String>,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     sequence_id: SequenceId,
@@ -539,6 +540,9 @@ pub fn viewer_sync(
 ) {
     #[cfg(target_os = "macos")]
     {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SYNC: AtomicU64 = AtomicU64::new(0);
+        let generation = SYNC.fetch_add(1, Ordering::SeqCst) + 1;
         let Some((segments, canvas, at_us)) = ({
             let slot = state.session();
             slot.as_ref().and_then(|session| {
@@ -555,10 +559,25 @@ pub fn viewer_sync(
             return;
         };
         let app = window.app_handle().clone();
+        let review = review_key
+            .as_deref()
+            .and_then(|key| crate::review::path(&app, key));
         let pointer_app = app.clone();
+        let assets = if review.is_none() {
+            crate::viewer::prepare_assets(&segments)
+        } else {
+            Default::default()
+        };
         let _ = window.with_webview(move |webview| {
+            if SYNC.load(Ordering::SeqCst) != generation {
+                return;
+            }
             let ns_window = webview.ns_window();
-            crate::viewer::set_segments(ns_window, &segments, canvas, at_us);
+            if let Some(path) = review {
+                crate::viewer::set_review(ns_window, &path.to_string_lossy(), at_us);
+            } else {
+                crate::viewer::set_segments(ns_window, &assets, &segments, canvas, at_us);
+            }
             // The first sync installs the player clock. AVFoundation owns playback time;
             // the UI follows it rather than running a clock of its own.
             crate::viewer::observe_time(ns_window, move |micros| {
@@ -580,7 +599,7 @@ pub fn viewer_sync(
         });
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (window, state, sequence_id, frame);
+    let _ = (window, state, sequence_id, frame, review_key);
 }
 
 /// Where the viewer should draw the handles, in the surface's own coordinates with y
@@ -629,6 +648,21 @@ pub fn viewer_set_overlay(window: tauri::WebviewWindow, overlay: Option<ViewerOv
 /// newest request may put a frame on screen, or an old one would land on a new place.
 static EXACT_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ScopeTrace {
+    size: usize,
+    traces: Vec<Vec<u8>>,
+    histograms: std::collections::HashMap<String, Vec<Vec<u8>>>,
+}
+
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ExactFrame {
+    shown: bool,
+    scopes: Option<ScopeTrace>,
+}
+
 /// Show one frame of a sequence in the viewer exactly as the export would draw it, or
 /// with no sequence go back to the player's own picture.
 ///
@@ -643,10 +677,10 @@ pub fn viewer_exact_frame(
     frame: i64,
     token: u64,
     bypass_clip: Option<studio_core::ClipId>,
-    app: AppHandle,
+    scopes: Option<bool>,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
-) -> CommandResult<bool> {
+) -> CommandResult<ExactFrame> {
     use std::sync::atomic::Ordering;
     EXACT_FRAME.fetch_max(token, Ordering::SeqCst);
     let show = |file: Option<tempfile::TempPath>| {
@@ -666,7 +700,10 @@ pub fn viewer_exact_frame(
     };
     let Some(sequence_id) = sequence_id else {
         show(None);
-        return Ok(false);
+        return Ok(ExactFrame {
+            shown: false,
+            scopes: None,
+        });
     };
     // A copy, so the session is not held for as long as FFmpeg takes.
     let mut project = {
@@ -685,13 +722,19 @@ pub fn viewer_exact_frame(
             .flat_map(|t| &mut t.clips)
             .find(|c| c.id == clip_id)
         {
-            clip.color_nodes.clear();
+            clip.color_nodes.retain(|node| {
+                matches!(
+                    node.operation,
+                    studio_core::color::ColorOperation::Conversion { .. }
+                )
+            });
         }
     }
     let sequence = project.sequence(sequence_id).ok_or_else(|| {
         CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
     })?;
-    let folder = app
+    let folder = window
+        .app_handle()
         .path()
         .app_cache_dir()
         .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?;
@@ -701,23 +744,70 @@ pub fn viewer_exact_frame(
     // to, and a file being rewritten under it would be read half written.
     let path = tempfile::Builder::new()
         .prefix("viewer-frame-")
-        .suffix(".jpg")
+        .suffix(if sequence.managed_color.is_some() {
+            ".png"
+        } else {
+            ".jpg"
+        })
         .tempfile_in(folder)
         .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?
         .into_temp_path();
-    let plan = render::still_plan(&project, sequence, frame, &path)?;
+    let mut plan = render::still_render_plan(&project, sequence, frame, &path)?;
+    let scope_file = if scopes == Some(true) && plan.managed.is_some() {
+        Some(tempfile::NamedTempFile::new()?)
+    } else {
+        None
+    };
+    if let Some(frames) = plan.managed.as_mut() {
+        frames.scope = scope_file.as_ref().map(|f| f.path().to_owned());
+    }
     let ffmpeg = state
         .ffmpeg()
         .ok_or_else(|| CommandError::new(ErrorCode::Io, "ffmpeg was not found"))?;
-    let ran = studio_agent::host::run_bounded(
-        Command::new(ffmpeg).args(&plan),
+    let ran = studio_agent::host::run_current(
+        &mut plan.command(&ffmpeg)?,
         studio_agent::host::SHORT_JOB_LIMIT,
+        || EXACT_FRAME.load(Ordering::SeqCst) == token,
     );
     if !matches!(ran, Ok((true, _))) || EXACT_FRAME.load(Ordering::SeqCst) != token {
-        return Ok(false);
+        return Ok(ExactFrame {
+            shown: false,
+            scopes: None,
+        });
     }
     show(Some(path));
-    Ok(true)
+    let scopes = scope_file
+        .map(|file| {
+            serde_json::from_reader(file)
+                .map_err(|e| CommandError::new(ErrorCode::Tool, e.to_string()))
+        })
+        .transpose()?;
+    Ok(ExactFrame {
+        shown: true,
+        scopes,
+    })
+}
+
+/// Fingerprint a LUT selected by the file picker so relinking can verify its contents.
+#[tauri::command(async)]
+pub fn lut_digest(path: String) -> CommandResult<String> {
+    use sha2::{Digest, Sha256};
+    if !studio_core::effect::lut_path_ok(&path) || path.chars().any(char::is_control) {
+        return Err(CommandError::new(
+            ErrorCode::BadPath,
+            "choose a .cube or .3dl LUT file",
+        ));
+    }
+    let mut file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(CommandError::new(
+            ErrorCode::BadPath,
+            "choose a regular LUT file",
+        ));
+    }
+    let mut sha = Sha256::new();
+    std::io::copy(&mut file, &mut sha)?;
+    Ok(format!("{:x}", sha.finalize()))
 }
 
 /// What the mouse did over the picture, for the web layer to interpret.

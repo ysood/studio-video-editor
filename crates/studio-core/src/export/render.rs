@@ -18,6 +18,7 @@
 //! byte for byte as it used to, and the cost of a feature is paid only where it is
 //! used.
 
+use super::managed::{self, ManagedFrames};
 use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace, Tone};
 use crate::model::{
     units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MILLI,
@@ -198,6 +199,7 @@ impl RenderSettings {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderPlan {
+    pub managed: Option<ManagedFrames>,
     pub args: Vec<String>,
     pub duration_frames: Frame,
     /// Total output length, for turning FFmpeg's `out_time_us` into a fraction.
@@ -405,6 +407,7 @@ fn held_for(project: &Project, rate: Rational, clip: &Clip, next: Option<&Clip>)
 
 /// The inputs and the filter graph for the window, without an encoder.
 struct Graph {
+    managed: Option<ManagedFrames>,
     inputs: Vec<String>,
     filters: String,
     /// The label the finished picture is on.
@@ -418,6 +421,7 @@ fn build(
     sequence: &Sequence,
     window: Window,
     with_audio: bool,
+    review: bool,
 ) -> Result<Graph, RenderError> {
     let format = sequence.format;
     let rate = format.frame_rate;
@@ -427,6 +431,29 @@ fn build(
 
     let mut inputs = strings(&["-f", "lavfi", "-i"]);
     inputs.push(format!("color=c=black:s={w}x{h}:r={fps}:d={length_s}"));
+    let mut managed = sequence.managed_color.map(|_| ManagedFrames {
+        width: w,
+        height: h,
+        frames: window.len(),
+        still: !with_audio,
+        scope: None,
+        font: title_font(),
+        layers: Vec::new(),
+    });
+    if managed.is_some() {
+        inputs = strings(&[
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgb48le",
+            "-video_size",
+            &format!("{w}x{h}"),
+            "-framerate",
+            &fps,
+            "-i",
+            "pipe:0",
+        ]);
+    }
     let mut audio = Vec::new();
     let mut input = 1usize;
     if with_audio {
@@ -457,6 +484,7 @@ fn build(
             }
             let (source_start, source_length) = piece.source();
             let still = media.kind == MediaKind::Image;
+            let input_start = inputs.len();
             if still {
                 inputs.extend(strings(&["-loop", "1", "-framerate", &fps]));
                 inputs.extend(strings(&["-t", &seconds(rate, piece.length), "-i"]));
@@ -465,6 +493,80 @@ fn build(
                 inputs.extend(strings(&["-t", &seconds(rate, source_length), "-i"]));
             }
             inputs.push(format!("file:{}", media.path));
+
+            if let Some(frames) = managed.as_mut().filter(|_| track.kind == TrackKind::Video) {
+                let mut decode = common_args();
+                decode.push("-noautorotate".into());
+                decode.extend(inputs.drain(input_start..));
+                let (profile, decoding) = managed::interpretation(media, clip)?;
+                let mut filters = Vec::new();
+                if clip.effect(EffectKind::ColorSpace).is_some()
+                    || clip.effect(EffectKind::Lut).is_some()
+                {
+                    return Err(invalid(format!("{}: replace the legacy input conversion or LUT with a source profile or a LUT with declared spaces", clip.name)));
+                }
+                if clip.effect(EffectKind::Deinterlace).is_some() {
+                    filters.push("yadif".into());
+                }
+                retime(&mut filters, &piece, still, &fps, rate);
+                for effect in &clip.effects {
+                    match effect {
+                        Effect::Denoise { strength } => {
+                            let spatial = units(*strength) * 8.0;
+                            filters.push(format!(
+                                "hqdn3d={spatial:.3}:{:.3}:{:.3}:{:.3}",
+                                spatial * 0.75,
+                                spatial * 1.5,
+                                spatial * 1.125
+                            ));
+                        }
+                        Effect::Stabilize => filters.push("deshake".into()),
+                        _ => {}
+                    }
+                }
+                let info = media.video.as_ref().expect("video track has video media");
+                let rotation = info.rotation.unwrap_or(0);
+                let swapped = rotation.rem_euclid(180) == 90;
+                let (fw, fh) = if swapped { (h, w) } else { (w, h) };
+                // Decode at the fitted size for review. The float compositor fits originals in linear light for masters.
+                let ratio = if review {
+                    (f64::from(fw) / f64::from(info.width))
+                        .min(f64::from(fh) / f64::from(info.height))
+                        .min(1.0)
+                } else {
+                    1.0
+                };
+                let dw = (f64::from(info.width) * ratio).round().max(1.0) as u32;
+                let dh = (f64::from(info.height) * ratio).round().max(1.0) as u32;
+                filters.push(format!("scale={dw}:{dh}:{decoding},format=gbrapf32le"));
+                decode.extend(strings(&[
+                    "-map",
+                    "0:V:0",
+                    "-an",
+                    "-vf",
+                    &filters.join(","),
+                    "-frames:v",
+                    &piece.length.to_string(),
+                    "-pix_fmt",
+                    "gbrapf32le",
+                    "-f",
+                    "rawvideo",
+                    "pipe:1",
+                ]));
+                frames.layers.push(managed::Layer {
+                    decode,
+                    width: dw,
+                    height: dh,
+                    rotation,
+                    at: piece.at,
+                    into: piece.into,
+                    length: piece.length,
+                    held: piece.held,
+                    profile,
+                    clip: clip.clone(),
+                });
+                continue;
+            }
 
             match track.kind {
                 TrackKind::Video => {
@@ -519,6 +621,7 @@ fn build(
     }
 
     Ok(Graph {
+        managed,
         inputs,
         filters,
         video,
@@ -700,6 +803,46 @@ fn blended(filters: &mut String, layer: Layer<'_>, mode: &str, (x, y): (&str, &s
     );
 }
 
+fn retime(chain: &mut Vec<String>, piece: &Piece<'_>, still: bool, fps: &str, rate: Rational) {
+    let clip = piece.clip;
+    // A still is one frame held for as long as it is asked for; it has no speed.
+    if clip.ramp != 0 && !still {
+        // A speed that changes across the clip. Each frame of the media is put at
+        // the moment of the timeline it is due, which is the clip's own rule for what
+        // is showing when (`Clip::source_frame_at`) turned round: a share `v` of the
+        // media has been covered after a share `u` of the clip where v = u + r(u² - u),
+        // so u = (sqrt(q² + 4rv) - q) / 2r with q = 1 - r. The frame rate conform that
+        // follows then picks, for every frame of the timeline, the frame of media
+        // that had been reached by then.
+        let r = units(clip.ramp);
+        let q = 1.0 - r;
+        let covered =
+            rate.frames_to_seconds(clip.source_frame_at(piece.into) - clip.source.source_start());
+        let whole = rate.frames_to_seconds(clip.source_duration().max(1));
+        let length = rate.frames_to_seconds(clip.duration);
+        let before = rate.frames_to_seconds(piece.into);
+        chain.push(format!(
+            "setpts=((sqrt({qq:.9}+{four_r:.9}*((PTS-STARTPTS)*TB+{covered:.6})/{whole:.6})-{q:.9})/{two_r:.9}*{length:.6}-{before:.6})/TB",
+            qq = q * q,
+            four_r = 4.0 * r,
+            two_r = 2.0 * r,
+        ));
+    } else if clip.speed != MILLI && !still {
+        chain.push(format!(
+            "setpts=(PTS-STARTPTS)*{:.6}",
+            1.0 / units(clip.speed)
+        ));
+    }
+    chain.push(format!("fps={fps}"));
+    if (clip.speed != MILLI || clip.ramp != 0) && !still {
+        // A retimed stretch reads its media rounded up to a whole frame, and slowed
+        // down that one extra frame is several on the timeline: at a tenth of the
+        // speed, ten. Cut to the length the clip has, so nothing of it runs on into the
+        // gap or the clip after it.
+        chain.push(format!("trim=end_frame={}", piece.length));
+    }
+}
+
 /// Everything done to one stretch of picture, up to but not including the overlay.
 ///
 /// The order is the order things have to happen in. Interlacing is undone before
@@ -737,42 +880,7 @@ fn video_chain(
     if clip.effect(EffectKind::Deinterlace).is_some() {
         chain.push("yadif".into());
     }
-    // A still is one frame held for as long as it is asked for; it has no speed.
-    if clip.ramp != 0 && !still {
-        // A speed that changes across the clip. Each frame of the media is put at
-        // the moment of the timeline it is due, which is the clip's own rule for what
-        // is showing when (`Clip::source_frame_at`) turned round: a share `v` of the
-        // media has been covered after a share `u` of the clip where v = u + r(u² - u),
-        // so u = (sqrt(q² + 4rv) - q) / 2r with q = 1 - r. The frame rate conform that
-        // follows then picks, for every frame of the timeline, the frame of media
-        // that had been reached by then.
-        let r = units(clip.ramp);
-        let q = 1.0 - r;
-        let covered =
-            rate.frames_to_seconds(clip.source_frame_at(piece.into) - clip.source.source_start());
-        let whole = rate.frames_to_seconds(clip.source_duration().max(1));
-        let length = rate.frames_to_seconds(clip.duration);
-        let before = rate.frames_to_seconds(piece.into);
-        chain.push(format!(
-            "setpts=((sqrt({qq:.9}+{four_r:.9}*((PTS-STARTPTS)*TB+{covered:.6})/{whole:.6})-{q:.9})/{two_r:.9}*{length:.6}-{before:.6})/TB",
-            qq = q * q,
-            four_r = 4.0 * r,
-            two_r = 2.0 * r,
-        ));
-    } else if clip.speed != MILLI && !still {
-        chain.push(format!(
-            "setpts=(PTS-STARTPTS)*{:.6}",
-            1.0 / units(clip.speed)
-        ));
-    }
-    chain.push(format!("fps={fps}"));
-    if (clip.speed != MILLI || clip.ramp != 0) && !still {
-        // A retimed stretch reads its media rounded up to a whole frame, and slowed
-        // down that one extra frame is several on the timeline: at a tenth of the
-        // speed, ten. Cut to the length the clip has, so nothing of it runs on into the
-        // gap or the clip after it.
-        chain.push(format!("trim=end_frame={}", piece.length));
-    }
+    retime(&mut chain, piece, still, fps, rate);
     for effect in &clip.effects {
         match effect {
             Effect::Denoise { strength } => {
@@ -1474,6 +1582,7 @@ pub fn proxy_plan(
     ]));
     args.push(format!("file:{}", output.display()));
     Ok(RenderPlan {
+        managed: None,
         args,
         duration_frames: rate.micros_to_frames_floor(duration_us),
         duration_us,
@@ -1491,6 +1600,16 @@ pub fn plan(
     settings: &RenderSettings,
     output: &Path,
 ) -> Result<RenderPlan, RenderError> {
+    plan_picture(project, sequence, settings, output, false)
+}
+
+pub fn plan_picture(
+    project: &Project,
+    sequence: &Sequence,
+    settings: &RenderSettings,
+    output: &Path,
+    review: bool,
+) -> Result<RenderPlan, RenderError> {
     let window = window_of(sequence, settings.range)?;
     if !output.is_absolute() {
         return Err(RenderError::RelativePath(output.display().to_string()));
@@ -1505,8 +1624,9 @@ pub fn plan(
         mut inputs,
         mut filters,
         mut video,
+        managed,
         audio,
-    } = build(project, sequence, window, true)?;
+    } = build(project, sequence, window, true, review)?;
 
     let subtitles = match &settings.subtitles {
         Some(subtitles) if !subtitle_path_ok(&subtitles.path) => {
@@ -1547,7 +1667,11 @@ pub fn plan(
     } else {
         "yuv420p"
     };
-    let _ = write!(filters, "[{video}]format={pix_fmt}[vout];");
+    if managed.is_some() {
+        let _ = write!(filters, "[{video}]scale=out_color_matrix=bt709:in_range=pc:out_range=tv,format={pix_fmt}[vout];");
+    } else {
+        let _ = write!(filters, "[{video}]format={pix_fmt}[vout];");
+    }
     let mix_inputs: String = audio.iter().map(|l| format!("[{l}]")).collect();
     let _ = write!(
         filters,
@@ -1573,9 +1697,28 @@ pub fn plan(
     args.extend(strings(&["-r", &fps, "-t", &length_s]));
     args.extend(encode);
     args.extend(tags);
+    if managed.is_some() {
+        if settings.codec.is_prores() {
+            args.extend(strings(&[
+                "-bsf:v",
+                "prores_metadata=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+            ]));
+        }
+        args.extend(strings(&[
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
+            "-color_range",
+            "tv",
+        ]));
+    }
     args.push(format!("file:{}", output.display()));
 
     Ok(RenderPlan {
+        managed,
         args,
         duration_frames: window.len(),
         duration_us: (rate.frames_to_seconds(window.len()) * 1_000_000.0).round() as Micros,
@@ -1594,6 +1737,19 @@ pub fn still_plan(
     frame: Frame,
     output: &Path,
 ) -> Result<Vec<String>, RenderError> {
+    let plan = still_render_plan(project, sequence, frame, output)?;
+    if plan.managed.is_some() {
+        return Err(invalid("managed stills require the color renderer"));
+    }
+    Ok(plan.args)
+}
+
+pub fn still_render_plan(
+    project: &Project,
+    sequence: &Sequence,
+    frame: Frame,
+    output: &Path,
+) -> Result<RenderPlan, RenderError> {
     let total = sequence.duration();
     if total == 0 {
         return Err(RenderError::EmptyTimeline);
@@ -1622,11 +1778,17 @@ pub fn still_plan(
         inputs,
         mut filters,
         video,
+        managed,
         ..
-    } = build(project, sequence, window, false)?;
+    } = build(project, sequence, window, false, false)?;
     // Flattened onto the black canvas already, so the alpha is spent and plain RGB is
     // what an image file wants.
-    let _ = write!(filters, "[{video}]format=rgb24[vout]");
+    let precision = if managed.is_some() && extension == "png" {
+        "rgb48be"
+    } else {
+        "rgb24"
+    };
+    let _ = write!(filters, "[{video}]format={precision}[vout]");
 
     let mut args = common_args();
     args.extend(inputs);
@@ -1640,8 +1802,22 @@ pub fn still_plan(
         "1",
     ]));
     args.extend(image);
+    if managed.is_some() {
+        args.extend(strings(&[
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "iec61966-2-1",
+        ]));
+    }
     args.push(format!("file:{}", output.display()));
-    Ok(args)
+    Ok(RenderPlan {
+        managed,
+        args,
+        duration_frames: 1,
+        duration_us: sequence.format.frame_rate.frames_to_micros(1),
+        cleanup: vec![],
+    })
 }
 
 /// The encoder and its settings for one codec, quality and encoder choice.

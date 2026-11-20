@@ -73,6 +73,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   // The drawing area's own height, which the rows are centred in.
   const [areaHeight, setAreaHeight] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
+  useEffect(() => () => useEditor.setState({scrubbing: false}), []);
   const [drop, setDrop] = useState<DropPreview | null>(null);
   const [snap, setSnap] = useState(true);
   const [menuOnClip, setMenuOnClip] = useState(false);
@@ -217,6 +218,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     const hit = hitTest(rows, view, x, y, metrics);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (hit.type === "ruler") {
+      useEditor.setState({ playing: false, scrubbing: true });
       setPlayhead(xToFrame(x, view));
       setDrag({ kind: "scrub" });
       return;
@@ -294,6 +296,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   const onPointerUp = () => {
     if (!project || !sequence || !drag) return;
     setDrag(null);
+    if (drag.kind === "scrub") useEditor.setState({scrubbing: false});
     if (drag.kind === "move" && drag.active) {
       const found = findClip(sequence, drag.clipId);
       if (found && (found.clip.start !== drag.start || found.track.id !== drag.trackId)) {
@@ -550,7 +553,8 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
-                onPointerCancel={() => setDrag(null)}
+                onLostPointerCapture={() => useEditor.setState({scrubbing: false})}
+                onPointerCancel={() => { setDrag(null); useEditor.setState({scrubbing: false}); }}
               />
             </ContextMenu>
           </div>

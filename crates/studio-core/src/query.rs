@@ -32,6 +32,9 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SequenceSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub managed_color: Option<crate::color_management::ManagedColor>,
     pub id: SequenceId,
     pub name: String,
     pub format: SequenceFormat,
@@ -163,6 +166,7 @@ pub fn sequence_summary(sequence: &Sequence) -> SequenceSummary {
     let rate = sequence.format.frame_rate;
     let duration = sequence.duration();
     SequenceSummary {
+        managed_color: sequence.managed_color,
         id: sequence.id,
         name: sequence.name.clone(),
         format: sequence.format,
@@ -339,6 +343,9 @@ pub fn clips_at(project: &Project, sequence: &Sequence, frame: Frame) -> Stack {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MediaSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub color: Option<crate::color_management::SourceColor>,
     pub id: MediaId,
     pub name: String,
     pub path: String,
@@ -388,6 +395,7 @@ pub fn media(project: &Project, offline: &[MediaId]) -> Vec<MediaSummary> {
         .media
         .iter()
         .map(|m| MediaSummary {
+            color: m.video.as_ref().and_then(|video| video.color),
             id: m.id,
             name: m.name.clone(),
             path: m.path.clone(),

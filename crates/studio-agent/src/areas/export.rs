@@ -488,9 +488,9 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             let sequence = sequence_of(session, Some(&args.sequence))?;
             let frame = studio_core::select::time(sequence, &args.at.as_text())
                 .map_err(|e| ToolError::from_select(e, revision))?;
-            let plan = render::still_plan(session.project(), sequence, frame, &output)
+            let plan = render::still_render_plan(session.project(), sequence, frame, &output)
                 .map_err(|e| render_refusal(e, revision))?;
-            ctx.host.ffmpeg(&plan)?;
+            ctx.host.render_still(&plan)?;
             Ok(json!({
                 "written": output.display().to_string(),
                 "frame": frame,

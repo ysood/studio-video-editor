@@ -15,6 +15,8 @@ pub fn media_with_av(seconds: i64) -> MediaAsset {
         kind: MediaKind::Video,
         duration_us: Some(seconds * 1_000_000),
         video: Some(VideoInfo {
+            rotation: None,
+            color: None,
             width: 1920,
             height: 1080,
             frame_rate: Rational::new(24, 1),

@@ -5,6 +5,7 @@
 
 pub mod copy;
 pub mod fcp7;
+pub mod managed;
 pub mod otio;
 pub mod package;
 pub mod render;

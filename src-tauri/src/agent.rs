@@ -215,6 +215,23 @@ impl Host for Shell<'_> {
         jobs::cancel(self.state)
     }
 
+    fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
+        let ffmpeg = self
+            .state
+            .ffmpeg()
+            .ok_or_else(|| ToolError::host("ffmpeg was not found", 0))?;
+        let mut command = plan
+            .command(&ffmpeg)
+            .map_err(|e| ToolError::host(e.to_string(), 0))?;
+        let (ok, text) =
+            studio_agent::host::run_prepared(&mut command, studio_agent::host::SHORT_JOB_LIMIT)
+                .map_err(|e| ToolError::host(e.to_string(), 0))?;
+        if !ok {
+            return Err(ToolError::host(format!("still render failed: {text}"), 0));
+        }
+        Ok(())
+    }
+
     fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
         let ffmpeg = self.state.ffmpeg().ok_or_else(|| {
             ToolError::host(

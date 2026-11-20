@@ -3717,6 +3717,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
+ "dispatch2",
  "jsonwebtoken",
  "objc2",
  "objc2-app-kit",
@@ -3746,6 +3747,7 @@ dependencies = [
 name = "studio-core"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "schemars 1.2.3",
  "serde",
  "serde_json",

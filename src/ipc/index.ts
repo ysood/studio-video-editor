@@ -63,6 +63,7 @@ export function errorMessage(error: unknown): string {
 }
 
 export const ipc = {
+  lutDigest: (path: string) => invoke<string>("lut_digest", { path }),
   /** Null until a project is made or opened. */
   snapshot: () => invoke<Snapshot | null>("session_snapshot"),
   toolsStatus: () => invoke<ToolsStatus>("tools_status"),
@@ -103,8 +104,9 @@ export const ipc = {
   // Native preview surface (ADR-0003). No-ops off macOS.
   viewerSetRect: (x: number, y: number, width: number, height: number) =>
     invoke<void>("viewer_set_rect", { x, y, width, height }),
-  viewerSync: (sequenceId: string, frame: number) =>
-    invoke<void>("viewer_sync", { sequenceId, frame }),
+  viewerReview: (sequenceId: string | null, token: number) => invoke<string | null>("viewer_review", {sequenceId, token}),
+  viewerSync: (sequenceId: string, frame: number, reviewKey: string | null = null) =>
+    invoke<void>("viewer_sync", {sequenceId, frame, reviewKey}),
   viewerSetHidden: (hidden: boolean) => invoke<void>("viewer_set_hidden", { hidden }),
   /** Where to draw the handles, or null to take them away (ADR-0006). */
   viewerSetOverlay: (overlay: ViewerOverlay | null) =>
@@ -114,8 +116,8 @@ export const ipc = {
    * with no sequence take it away. `token` rises with every call; a frame overtaken by
    * a later call is never shown.
    */
-  viewerExactFrame: (sequenceId: string | null, frame: number, token: number, bypassClip: string | null = null) =>
-    invoke<boolean>("viewer_exact_frame", { sequenceId, frame, token, bypassClip }),
+  viewerExactFrame: (sequenceId: string | null, frame: number, token: number, bypassClip: string | null = null, scopes = false) =>
+    invoke<import("../bindings/ExactFrame").ExactFrame>("viewer_exact_frame", { sequenceId, frame, token, bypassClip, scopes }),
   viewerPlay: () => invoke<void>("viewer_play"),
   viewerPause: () => invoke<void>("viewer_pause"),
   viewerSeek: (sequenceId: string, frame: number) =>

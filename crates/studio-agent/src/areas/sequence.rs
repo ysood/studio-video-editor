@@ -6,6 +6,15 @@ use crate::tool::{Annotations, Area};
 /// The commands in this area that are tools.
 pub(crate) const SPECS: &[Spec] = &[
     Spec {
+        variant: "SetSequenceColor",
+        name: "sequence.set_color",
+        area: Area::Sequence,
+        title: "Choose sequence color management",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("sequenceId", Names::Sequence)],
+    },
+    Spec {
         variant: "SetSequenceFormat",
         name: "sequence.set_format",
         area: Area::Sequence,

@@ -161,6 +161,9 @@ pub fn track_to_copy<'a>(
     project: &'a Project,
     sequence: &'a Sequence,
 ) -> Result<(&'a Track, bool), RenderError> {
+    if sequence.managed_color.is_some() {
+        return refuse("managed color requires rendering the output transform");
+    }
     let with_clips = |kind| {
         sequence
             .tracks
@@ -554,6 +557,7 @@ pub fn plan(
         list,
         list_path,
         plan: RenderPlan {
+            managed: None,
             args,
             duration_frames,
             duration_us: rate.frames_to_micros(duration_frames),

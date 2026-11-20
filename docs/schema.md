@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **13**
+Current `SCHEMA_VERSION`: **14**
 
 ## Shape
 
@@ -15,11 +15,11 @@ Project
 ├── schemaVersion, id, name
 ├── media: MediaAsset[]          (the bin)
 │     id, name, path, kind (video | audio | image), durationUs,
-│     video? { width, height, frameRate, codec },
+│     video? { width, height, rotation?, frameRate, codec, color? },
 │     audio? { sampleRate, channels, codec },
 │     fingerprint { sizeBytes, modifiedUnixMs }
 └── sequences: Sequence[]      (at least one; shown in the bin)
-      id, name,
+      id, name, managedColor?,
       format { width, height, frameRate: Rational, sampleRate },
       tracks: Track[]
             id, kind (video | audio), name, enabled, locked,
@@ -117,6 +117,12 @@ A piece of a ramp is a ramp, so an edit that cuts a clip down (`retimed_within`)
 each piece the speed and the ramp that play its stretch as the whole did, to within
 the one frame that rounding a speed to a thousandth can cost. Linked clips share a
 ramp as they share a speed. A still has none.
+
+## Managed color
+
+Version 14 adds optional sequence `managedColor` and media `video.color`. Migrated sequences use their previous renderer. Selecting `aces20Rec709V1` opts into the pinned ACES 2 SDR pipeline. Source primaries, transfer, matrix and range retain missing or unsupported tags. An explicit `inputOverride` applies to every use of the asset. Untagged images default to sRGB and untagged video to finished Rec.709. Untagged camera footage needs its recorded profile assigned. Tagged unsupported HDR requires interpretation before rendering.
+
+A managed `conversion` stores an optional input and a required output encoding. A `serial` corrector stores exposure, warmth, tint, contrast pivot, grade, four wheels and master/R/G/B curves. Curve coordinates are thousandths, with two to 32 points, increasing x and fixed endpoint x values of 0 and 1000. The optional `look` in a Serial node stores the file path, SHA-256 and both encoding domains. These operations require a managed sequence. See [the rendering and node semantics](adr/0008-serial-color-nodes.md).
 
 ## Serial color nodes
 

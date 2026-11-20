@@ -41,6 +41,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Loudness normalisation (`loudnorm`) | Yes | `clip.set_effect` (`loudness`) |
 | Colour: brightness, contrast, saturation, gamma (`eq`) | Yes | `clip.set_effect` (`color`) |
 | Serial color nodes (ordered correction, tonal color balance, master/RGB curves and LUT) | Yes, including bypass and repeated operations | `clip.set_color_nodes` |
+| ACES 2 managed SDR, float camera decode, serial primaries, wheels, curves, scoped LUTs and 10-bit ProRes output | Yes, pinned OCIO CPU renderer and FFmpeg | `sequence.set_color`, `media.set_input_profile`, `clip.set_color_nodes`, `export.still`, `export.render` |
 | Lookup table (`lut3d`) | Yes | `clip.set_effect` (`lut`) |
 | Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
@@ -54,6 +55,8 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Keyframed transform: position, size, rotation, anchor and opacity changing over a clip (`perspective` with per-frame expressions; `geq` for a changing opacity) | Yes, each leg at a steady rate or eased (smooth in and out). Colour (brightness, contrast, saturation, gamma) can be keyed too, through `eq` evaluated per frame. The other effects take one number from FFmpeg and so have one value per clip. Speed that changes within a clip is its own row, below | `clip.set_keyframe`, `clip.remove_keyframes` |
 | Tone curve: shadows, midtones and highlights, for all channels and for red, green and blue separately (`curves`) | Yes, through three points a channel | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
+
+Managed sequences play rendered review media. The following describes the legacy renderer.
 
 Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). While playing,
 the native preview shows speed, fades and level but not picture effects. Paused, it

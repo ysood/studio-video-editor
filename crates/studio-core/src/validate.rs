@@ -186,7 +186,16 @@ impl Project {
                 if !timing_ok(clip, track.kind) {
                     return Err(ValidationError::InvalidTiming { clip: clip.id });
                 }
-                if !effects_ok(clip, track.kind) {
+                let managed_node = clip.color_nodes.iter().any(|n| {
+                    matches!(
+                        n.operation,
+                        crate::color::ColorOperation::Conversion { .. }
+                            | crate::color::ColorOperation::Serial { .. }
+                    )
+                });
+                if !effects_ok(clip, track.kind)
+                    || (managed_node && sequence.managed_color.is_none())
+                {
                     return Err(ValidationError::InvalidEffects { clip: clip.id });
                 }
             }

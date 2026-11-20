@@ -9,6 +9,7 @@ mod jobs;
 mod menu;
 mod peaks;
 mod recents;
+mod review;
 mod state;
 mod tools;
 #[cfg(target_os = "macos")]
@@ -21,6 +22,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
         .setup(|app| {
+            use tauri::Manager;
+            studio_core::export::managed::set_bundled_worker(&app.path().resource_dir()?);
             if menu::wanted() {
                 menu::install(app.handle())?;
             }
@@ -47,9 +50,11 @@ pub fn run() {
             commands::render_cancel,
             commands::media_make_proxy,
             commands::viewer_exact_frame,
+            commands::lut_digest,
             commands::native_menu_active,
             commands::viewer_set_rect,
             commands::viewer_sync,
+            review::viewer_review,
             commands::viewer_set_hidden,
             commands::viewer_set_overlay,
             commands::viewer_play,

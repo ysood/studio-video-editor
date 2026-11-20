@@ -14,8 +14,12 @@ import { useOverlaysOpen } from "../ui/overlay";
 import { useActiveSequence, useEditor } from "../store";
 import { sequenceEnd } from "./resolve";
 
+let reviewToken = 0;
+const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
+
 export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   const snapshot = useEditor((s) => s.snapshot);
+  const reviewState = useEditor(s => s.reviewState);
   const playing = useEditor((s) => s.playing);
   const playhead = useEditor((s) => s.playhead);
   const lastRect = useRef("");
@@ -111,8 +115,30 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   // timeline instead of the frame you are on.
   useEffect(() => {
     if (isBrowserPreview || !sequenceId) return;
+    const managed = !!sequence?.managedColor && end > 0;
+    const token = nextReview();
+    let current = true;
+    useEditor.setState({ reviewState: managed ? "building" : "source" });
     void ipc.viewerSync(sequenceId, useEditor.getState().playhead);
-  }, [snapshot, sequenceId]);
+    const timer = window.setTimeout(() => {
+      if (!managed) return;
+      void ipc.viewerReview(sequenceId, token).then(async key => {
+        if (!key || !current) return;
+        await ipc.viewerSync(sequenceId, useEditor.getState().playhead, key);
+        if (current) useEditor.setState({reviewState: "ready"});
+      }).catch(error => {
+        if (current) {
+          useEditor.setState({reviewState:"failed", playing:false});
+          useEditor.getState().fail(error);
+        }
+      });
+    }, 350);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      if (managed) void ipc.viewerReview(null, nextReview());
+    };
+  }, [snapshot?.project, sequenceId, sequence, end]);
 
   // Follow the player's clock while it runs, and stop when it reaches the end.
   useEffect(() => {
@@ -140,19 +166,25 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
 
   useEffect(() => {
     if (isBrowserPreview) return;
-    if (!playing || !sequenceId) {
+    if (!playing || !sequenceId || (sequence?.managedColor && reviewState !== "ready")) {
       void ipc.viewerPause();
       return;
     }
     // Start from where the playhead is, then hand timing to AVFoundation.
-    void ipc.viewerSeek(sequenceId, useEditor.getState().playhead).then(() => ipc.viewerPlay());
-  }, [playing, sequenceId]);
+    let current = true;
+    void ipc.viewerSeek(sequenceId, useEditor.getState().playhead).then(() => {
+      if (current) return ipc.viewerPlay();
+    });
+    return () => { current = false; };
+  }, [playing, sequenceId, sequence?.managedColor, reviewState]);
 
   // Scrubbing only. During playback the player is the clock, and a seek per reported
   // frame would flush the decoder.
   useEffect(() => {
     if (isBrowserPreview || playing || !sequenceId) return;
-    if (fromPlayer.current === playhead) return;
+    const reported = fromPlayer.current;
+    fromPlayer.current = null;
+    if (reported === playhead) return;
     void ipc.viewerSeek(sequenceId, playhead);
   }, [playhead, playing, sequenceId]);
 }

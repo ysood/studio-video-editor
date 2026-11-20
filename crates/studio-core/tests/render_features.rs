@@ -3173,3 +3173,102 @@ fn serial_grade_order_bypass_and_still_match_the_exported_picture() {
     let red = sample(vec![warm, black], "warm.mp4");
     assert!(i32::from(red[0]) - i32::from(red[2]) > 25, "{red:?}");
 }
+
+/// An 8-bit intermediate collapses this ramp to about 220 luma values even if the
+/// master is subsequently tagged as 10-bit. Check the actual decoded samples.
+#[test]
+fn managed_prores_preserves_a_ten_bit_legal_ramp() {
+    require_ffmpeg!();
+    let dev_python =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.toolchain/color/bin/python");
+    if std::env::var_os("STUDIO_COLOR_PYTHON").is_none() && !dev_python.is_file() {
+        eprintln!("skipping managed render without the color runtime");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (width, height): (u16, u16) = (878, 32);
+    let mut planes = Vec::new();
+    for _ in 0..height {
+        for x in 0..width {
+            planes.extend_from_slice(&u16::min(940, 64 + x).to_le_bytes());
+        }
+    }
+    for _ in 0..u32::from(width) * u32::from(height) {
+        planes.extend_from_slice(&512u16.to_le_bytes());
+    }
+    let raw = dir.path().join("ramp.yuv");
+    std::fs::write(&raw, planes).unwrap();
+    let source = dir.path().join("ramp.mkv");
+    run(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "yuv422p10le",
+            "-s",
+            "878x32",
+            "-r",
+            "24",
+            "-i",
+            raw.to_str().unwrap(),
+            "-c:v",
+            "ffv1",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
+            "-color_range",
+            "tv",
+            source.to_str().unwrap(),
+        ],
+    );
+    let mut s = scene();
+    s.apply(EditCommand::SetSequenceFormat {
+        sequence_id: s.sequence,
+        format: SequenceFormat {
+            width: width.into(),
+            height: height.into(),
+            ..SequenceFormat::default()
+        },
+    });
+    let media = s.import(&source);
+    s.picture(media, s.v1, 0, 1);
+    s.apply(EditCommand::SetSequenceColor {
+        sequence_id: s.sequence,
+        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+    });
+    let output = dir.path().join("master.mov");
+    let planned = plan(
+        s.project(),
+        s.project().first_sequence(),
+        &RenderSettings::new(VideoCodec::ProRes422Hq),
+        &output,
+    )
+    .unwrap();
+    let result = planned
+        .command(Path::new("ffmpeg"))
+        .unwrap()
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let decoded = frame_bytes(&output, 0.0, "null", "yuv422p10le");
+    for (x, pixel) in decoded[..usize::from(width) * 2]
+        .chunks_exact(2)
+        .enumerate()
+    {
+        assert_eq!(
+            u16::from_le_bytes([pixel[0], pixel[1]]),
+            u16::min(940, 64 + x as u16),
+            "column {x}"
+        );
+    }
+}

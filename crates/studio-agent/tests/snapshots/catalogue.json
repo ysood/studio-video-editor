@@ -319,6 +319,104 @@
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "A single corrector. Tools have a fixed processing order within each node.",
+                "properties": {
+                  "curves": {
+                    "description": "Master, red, green and blue control points in thousandths.",
+                    "items": {
+                      "items": {
+                        "$ref": "#/$defs/CurvePoint"
+                      },
+                      "type": "array"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "exposure": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "grade": {
+                    "$ref": "#/$defs/Grade"
+                  },
+                  "look": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/FileLook"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pivot": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "tint": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "serial",
+                    "type": "string"
+                  },
+                  "warmth": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "wheels": {
+                    "items": {
+                      "$ref": "#/$defs/ColorWheel"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "type",
+                  "exposure",
+                  "warmth",
+                  "tint",
+                  "pivot",
+                  "grade",
+                  "wheels",
+                  "curves"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "An omitted input follows the upstream signal. An explicit input assigns an encoding.",
+                "properties": {
+                  "input": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LutSpace"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "output": {
+                    "$ref": "#/$defs/LutSpace"
+                  },
+                  "type": {
+                    "const": "conversion",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "output"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "properties": {
                   "highlights": {
                     "$ref": "#/$defs/ColorWheel"
@@ -430,6 +528,54 @@
             ],
             "type": "object"
           },
+          "CurvePoint": {
+            "additionalProperties": false,
+            "description": "Ordered coordinates of an editable custom curve.",
+            "properties": {
+              "x": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "FileLook": {
+            "additionalProperties": false,
+            "description": "The two encoded domains and content identity of a creative lookup table.",
+            "properties": {
+              "input": {
+                "$ref": "#/$defs/LutSpace"
+              },
+              "output": {
+                "$ref": "#/$defs/LutSpace"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "input",
+              "output",
+              "sha256"
+            ],
+            "type": "object"
+          },
           "Grade": {
             "additionalProperties": false,
             "description": "A grade as numbers alone: what a colour effect is set to, without being one. A\nkeyframe holds one of these when a clip's colour changes over it.",
@@ -462,6 +608,20 @@
               "gamma"
             ],
             "type": "object"
+          },
+          "LutSpace": {
+            "enum": [
+              "daVinciIntermediate",
+              "daVinciLinear",
+              "acesCg",
+              "srgbGraphic",
+              "acesCct",
+              "finishedRec709",
+              "arriLogC4",
+              "sonySLog3SGamut3",
+              "sonySLog3SGamut3Cine"
+            ],
+            "type": "string"
           },
           "Tone": {
             "additionalProperties": false,
@@ -3053,6 +3213,66 @@
         "readOnly": false
       },
       "default": false,
+      "description": "Assigns a camera or display profile to every use of a media asset. Clear it to restore its detected interpretation.",
+      "inputSchema": {
+        "$defs": {
+          "InputProfile": {
+            "enum": [
+              "finishedRec709",
+              "srgbGraphic",
+              "arriLogC4",
+              "sonySLog3SGamut3",
+              "sonySLog3SGamut3Cine"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Assigns a camera or display profile to every use of a media asset. Clear it to restore its detected interpretation.",
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaId": {
+            "description": "The asset in the media bin. Media in the bin, by id.",
+            "type": [
+              "string"
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/InputProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source gamut and transfer function together, or null for automatic interpretation."
+          }
+        },
+        "required": [
+          "mediaId"
+        ],
+        "type": "object"
+      },
+      "name": "media.set_input_profile",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Assign a source color profile"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
       "description": "Names a smaller copy of a media file for the viewer to play in place of the\noriginal, or with no path takes it away. Changes nothing about what is\nexported: a render always reads the original.",
       "inputSchema": {
         "additionalProperties": false,
@@ -3693,6 +3913,66 @@
     },
     {
       "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Selects the sequence color pipeline. Omitting the configuration restores the original rendering.",
+      "inputSchema": {
+        "$defs": {
+          "ManagedColor": {
+            "description": "Identifies the complete rendering configuration. Changing transforms requires a new variant.",
+            "oneOf": [
+              {
+                "const": "aces20Rec709V1",
+                "description": "OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "Selects the sequence color pipeline. Omitting the configuration restores the original rendering.",
+        "properties": {
+          "configuration": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ManagedColor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pinned rendering configuration, or null for legacy rendering."
+          },
+          "expectedRevision": {
+            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sequenceId": {
+            "description": "The sequence whose output and working space change. A sequence, by id or by name.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sequenceId"
+        ],
+        "type": "object"
+      },
+      "name": "sequence.set_color",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Choose sequence color management"
+    },
+    {
+      "annotations": {
         "destructive": true,
         "idempotent": true,
         "openWorld": false,
@@ -4244,5 +4524,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.18.0"
+  "version": "2.19.0"
 }

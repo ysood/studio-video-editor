@@ -15,6 +15,8 @@ fn sample_project() -> Project {
         kind: MediaKind::Video,
         duration_us: Some(20_000_000),
         video: Some(VideoInfo {
+            rotation: None,
+            color: None,
             width: 3840,
             height: 2160,
             frame_rate: Rational::new(24, 1),

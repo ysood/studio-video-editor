@@ -1,3 +1,5 @@
+import { SerialInspector } from "./SerialInspector";
+import { ConversionInspector } from "./ConversionInspector";
 import type { ColorNode } from "../bindings/ColorNode";
 import type { Grade } from "../bindings/Grade";
 import { Button, Field, NumberInput, Switch, TextInput } from "../ui";
@@ -15,11 +17,15 @@ const limits: Record<keyof Grade, [number, number]> = {
 };
 export function NodeInspector({
   node,
+  histogram,
   disabled,
   update,
   chooseLut,
+  upstream,
 }: {
   node: ColorNode;
+  histogram?: number[][];
+  upstream: import("../bindings/LutSpace").LutSpace | null;
   disabled: boolean;
   update: (node: ColorNode) => void;
   chooseLut: () => void;
@@ -44,6 +50,23 @@ export function NodeInspector({
           onCommit={(v) => update({ ...node, name: v.trim() })}
         />
       </Field>
+      {op.type === "serial" && (
+        <SerialInspector
+          histogram={histogram}
+          chooseLut={chooseLut}
+          op={op}
+          disabled={disabled}
+          commit={(operation) => update({ ...node, operation })}
+        />
+      )}
+      {op.type === "conversion" && (
+        <ConversionInspector
+          upstream={upstream}
+          op={op}
+          disabled={disabled}
+          commit={(operation) => update({ ...node, operation })}
+        />
+      )}
       {op.type === "balance" && (
         <div className="balance-wheels">
           {bands.map((band) => (
@@ -52,7 +75,9 @@ export function NodeInspector({
               label={band}
               value={op[band]}
               disabled={disabled}
-              onCommit={(wheel) => update({ ...node, operation: { ...op, [band]: wheel } })}
+              onCommit={(wheel) =>
+                update({ ...node, operation: { ...op, [band]: wheel } })
+              }
             />
           ))}
         </div>
@@ -69,7 +94,13 @@ export function NodeInspector({
           {(Object.keys(limits) as (keyof Grade)[]).map((key) => {
             const [min, max] = limits[key];
             const commit = (n: number) =>
-              update({ ...node, operation: { ...op, grade: { ...op.grade, [key]: Math.round(n * 1000) } } });
+              update({
+                ...node,
+                operation: {
+                  ...op,
+                  grade: { ...op.grade, [key]: Math.round(n * 1000) },
+                },
+              });
             return (
               <div className="primary-control" key={key}>
                 <label>

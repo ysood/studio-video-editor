@@ -17,7 +17,7 @@
 // rest of the shell, and all of studio-core, stay safe.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
 use block2::RcBlock;
@@ -290,7 +290,36 @@ fn time(us: i64) -> CMTime {
     }
 }
 
+/// AVPlayer cancels the previous decode on every seek. Retain only the latest
+/// destination while a frame is decoding, then let the decoder start the next.
+#[derive(Default)]
+struct SeekQueue {
+    generation: u64,
+    active: Option<i64>,
+    next: Option<i64>,
+}
+
+impl SeekQueue {
+    fn request(&mut self, target: i64) -> bool {
+        if let Some(active) = self.active {
+            self.next = (active != target).then_some(target);
+            return false;
+        }
+        self.active = Some(target);
+        true
+    }
+
+    fn replace_item(&mut self) {
+        self.generation += 1;
+        self.active = None;
+        self.next = None;
+    }
+}
+
 struct Surface {
+    source_item: RefCell<Option<(Vec<Segment>, Canvas)>>,
+    seek: RefCell<SeekQueue>,
+    play_after_seek: Cell<bool>,
     view: Retained<NSView>,
     player: Retained<AVPlayer>,
     /// The picture. A sublayer rather than the view's own layer, so the handles have
@@ -339,12 +368,52 @@ impl Surface {
         Some(Self {
             view,
             player,
+            source_item: RefCell::default(),
+            seek: RefCell::default(),
+            play_after_seek: Cell::new(false),
             picture,
             still,
             overlay,
             observer: RefCell::new(None),
             pointer: RefCell::new(None),
         })
+    }
+
+    fn seek(&self, target: i64) {
+        if !self.seek.borrow_mut().request(target) {
+            return;
+        }
+        let generation = self.seek.borrow().generation;
+        let completed = RcBlock::new(move |finished: objc2::runtime::Bool| {
+            let finished = finished.as_bool();
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                SURFACE.with(|slot| {
+                    let slot = slot.borrow();
+                    let Some(surface) = slot.as_ref() else { return };
+                    let mut queue = surface.seek.borrow_mut();
+                    if queue.generation != generation {
+                        return;
+                    }
+                    queue.active = None;
+                    let next = queue.next.take();
+                    drop(queue);
+                    if let Some(target) = next {
+                        surface.seek(target);
+                    } else if finished && surface.play_after_seek.replace(false) {
+                        unsafe { surface.player.play() };
+                    }
+                });
+            });
+        });
+        unsafe {
+            self.player
+                .seekToTime_toleranceBefore_toleranceAfter_completionHandler(
+                    time(target),
+                    EXACT,
+                    EXACT,
+                    &completed,
+                )
+        };
     }
 
     /// Position the surface. The rect arrives in CSS pixels with a top left origin, which
@@ -509,11 +578,22 @@ impl Surface {
 
     fn set_segments(
         &self,
+        assets: &PreparedAssets,
         segments: &[Segment],
         canvas: Canvas,
         at_us: i64,
         mtm: MainThreadMarker,
     ) {
+        if self
+            .source_item
+            .borrow()
+            .as_ref()
+            .is_some_and(|(previous, size)| previous == segments && *size == canvas)
+        {
+            self.seek(at_us);
+            return;
+        }
+        self.source_item.replace(Some((segments.to_vec(), canvas)));
         let composition = unsafe { AVMutableComposition::composition() };
 
         // A composition track per lane that has something on it. Only the lanes the
@@ -551,12 +631,11 @@ impl Surface {
             };
             // Cloned so the lane can be written to below; a `Retained` clone is a
             // retain, not a copy of the track.
-            let (Some(track), Some(asset)) = (lanes[at].track.clone(), asset(&segment.path)) else {
+            let (Some(track), Some(asset)) = (lanes[at].track.clone(), assets.get(&segment.path))
+            else {
                 continue;
             };
-            // Deprecated in favour of loadTracksWithMediaType:completionHandler:, which
-            // is asynchronous. These are local files, so the synchronous read does not
-            // block on IO, and staying synchronous keeps this a single main thread hop.
+            // The asset was loaded off the AppKit thread before this item was scheduled.
             #[allow(deprecated)]
             let source = unsafe { asset.tracksWithMediaType(media_type(segment.audio)) };
             let Some(source) = source.firstObject() else {
@@ -635,13 +714,11 @@ impl Surface {
         if let Some(mix) = mix_of(&mut audio) {
             unsafe { item.setAudioMix(Some(&mix)) };
         }
+        self.seek.borrow_mut().replace_item();
         unsafe { self.player.replaceCurrentItemWithPlayerItem(Some(&item)) };
         // Replacing the item rewinds the player to zero. Put it back under the playhead,
         // here rather than from the UI, so the seek cannot race the swap.
-        unsafe {
-            self.player
-                .seekToTime_toleranceBefore_toleranceAfter(time(at_us), EXACT, EXACT)
-        };
+        self.seek(at_us);
     }
 }
 
@@ -1126,9 +1203,44 @@ pub fn set_hidden(ns_window: *mut c_void, hidden: bool) {
     with_surface(ns_window, |surface, _| surface.view.setHidden(hidden));
 }
 
-pub fn set_segments(ns_window: *mut c_void, segments: &[Segment], canvas: Canvas, at_us: i64) {
+pub fn set_review(ns_window: *mut c_void, path: &str, at_us: i64) {
     with_surface(ns_window, |surface, mtm| {
-        surface.set_segments(segments, canvas, at_us, mtm)
+        if let Some(asset) = asset(path) {
+            let item = unsafe { AVPlayerItem::playerItemWithAsset(&asset, mtm) };
+            surface.source_item.replace(None);
+            surface.seek.borrow_mut().replace_item();
+            unsafe { surface.player.replaceCurrentItemWithPlayerItem(Some(&item)) };
+            surface.seek(at_us);
+        }
+    });
+}
+
+pub type PreparedAssets = std::collections::HashMap<String, Retained<AVURLAsset>>;
+
+pub fn prepare_assets(segments: &[Segment]) -> PreparedAssets {
+    let mut assets = PreparedAssets::new();
+    for segment in segments {
+        if !assets.contains_key(&segment.path) {
+            if let Some(asset) = asset(&segment.path) {
+                // File access, container metadata and track discovery may block for local media too.
+                #[allow(deprecated)]
+                let _ = unsafe { asset.tracks() };
+                assets.insert(segment.path.clone(), asset);
+            }
+        }
+    }
+    assets
+}
+
+pub fn set_segments(
+    ns_window: *mut c_void,
+    assets: &PreparedAssets,
+    segments: &[Segment],
+    canvas: Canvas,
+    at_us: i64,
+) {
+    with_surface(ns_window, |surface, mtm| {
+        surface.set_segments(assets, segments, canvas, at_us, mtm)
     });
 }
 
@@ -1153,22 +1265,27 @@ pub fn observe_time(ns_window: *mut c_void, on_time: impl Fn(i64) + 'static) {
 }
 
 pub fn play(ns_window: *mut c_void) {
-    with_surface(ns_window, |surface, _| unsafe { surface.player.play() });
+    with_surface(ns_window, |surface, _| {
+        if surface.seek.borrow().active.is_some() {
+            surface.play_after_seek.set(true);
+        } else {
+            unsafe { surface.player.play() };
+        }
+    });
 }
 
 pub fn pause(ns_window: *mut c_void) {
-    with_surface(ns_window, |surface, _| unsafe { surface.player.pause() });
+    with_surface(ns_window, |surface, _| {
+        surface.play_after_seek.set(false);
+        unsafe { surface.player.pause() };
+    });
 }
 
 /// Seeking with zero tolerance costs more than the default, which is free to land on the
 /// nearest keyframe. On long GOP footage that default is seconds away from the frame
 /// asked for, which showed up as playback resuming before where it was paused.
 pub fn seek(ns_window: *mut c_void, us: i64) {
-    with_surface(ns_window, |surface, _| unsafe {
-        surface
-            .player
-            .seekToTime_toleranceBefore_toleranceAfter(time(us), EXACT, EXACT)
-    });
+    with_surface(ns_window, |surface, _| surface.seek(us));
 }
 
 #[cfg(test)]
@@ -1176,6 +1293,22 @@ mod tests {
     use super::*;
     use studio_core::model::{Clip, ClipSource, Offset, Scale, Track, Transform, MILLI};
     use studio_core::testing::sample_edit;
+
+    #[test]
+    fn scrub_coalesces_to_the_latest_frame_and_forgets_replaced_items() {
+        let mut queue = SeekQueue::default();
+        assert!(queue.request(10));
+        assert!(!queue.request(20));
+        assert!(!queue.request(30));
+        assert_eq!(queue.next, Some(30));
+        assert!(!queue.request(10));
+        assert_eq!(queue.next, None);
+        assert!(!queue.request(40));
+        queue.replace_item();
+        assert_eq!(queue.generation, 1);
+        assert!(queue.request(40));
+        assert_eq!(queue.next, None);
+    }
 
     /// `sample_edit` puts linked clips at frames 12..60 (source from 6) and 100..124 at
     /// 24 fps, so the expected microseconds are exact.

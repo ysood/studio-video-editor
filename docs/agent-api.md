@@ -15,6 +15,8 @@ Read a clip's ordered `colorNodes` from its full summary and send the edited lis
 `clip.set_color_nodes`. Supplying `expected` with the chain that was read rejects
 concurrent changes to that clip's grade. The command makes one undo step.
 
+For managed SDR, use `sequence.set_color` with `aces20Rec709V1` and `media.set_input_profile` for camera log footage. The sequence and media summaries expose the configuration and source color tags. A `conversion` with null input follows the upstream signal. A `serial` provides primaries, wheels and custom curves in one node. `export.still` and `export.render` use the same managed renderer. Refer to [the document schema](schema.md) for parameter units and allowed ranges.
+
 ## One way in
 
 ```rust

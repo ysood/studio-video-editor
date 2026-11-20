@@ -4,6 +4,9 @@
 //! into typed values with every field optional, and anything the editor cannot use is
 //! rejected here rather than discovered later during playback or render.
 
+use crate::color_management::{
+    ColorMatrix, ColorPrimaries, ColorRange, ColorTransfer, SourceColor,
+};
 use crate::ids::MediaId;
 use crate::model::{AudioInfo, Fingerprint, MediaAsset, MediaKind, VideoInfo};
 use crate::time::{Micros, Rational};
@@ -43,6 +46,12 @@ struct Output {
 #[derive(Debug, Deserialize)]
 struct Stream {
     codec_type: Option<String>,
+    #[serde(default)]
+    side_data_list: Vec<SideData>,
+    color_primaries: Option<String>,
+    color_transfer: Option<String>,
+    color_space: Option<String>,
+    color_range: Option<String>,
     codec_name: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
@@ -53,6 +62,11 @@ struct Stream {
     duration: Option<String>,
     #[serde(default)]
     disposition: Disposition,
+}
+
+#[derive(Debug, Deserialize)]
+struct SideData {
+    rotation: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -153,7 +167,21 @@ fn video_info(s: &Stream) -> Option<VideoInfo> {
         .filter(|r| r.as_f64() <= 1000.0)
         .or_else(|| s.r_frame_rate.as_deref().and_then(Rational::parse_ratio))
         .unwrap_or(Rational::new(25, 1));
+    let color = SourceColor {
+        primaries: ColorPrimaries::from_probe(s.color_primaries.as_deref()),
+        transfer: ColorTransfer::from_probe(s.color_transfer.as_deref()),
+        matrix: ColorMatrix::from_probe(s.color_space.as_deref()),
+        range: ColorRange::from_probe(s.color_range.as_deref()),
+        input_override: None,
+    };
     Some(VideoInfo {
+        rotation: s
+            .side_data_list
+            .iter()
+            .find_map(|d| d.rotation)
+            .map(|r| r.rem_euclid(360))
+            .filter(|r| *r != 0),
+        color: (color != SourceColor::default()).then_some(color),
         width,
         height,
         frame_rate,

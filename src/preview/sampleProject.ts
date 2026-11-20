@@ -136,7 +136,7 @@ export function sampleSnapshot(): Snapshot {
   ];
   return {
     project: {
-      schemaVersion: 13,
+      schemaVersion: 14,
       id: id(),
       name: "Sydney tour recap",
       media,

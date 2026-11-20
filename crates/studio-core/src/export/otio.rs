@@ -17,7 +17,7 @@ pub fn export(project: &Project, sequence: &Sequence) -> String {
     let tracks: Vec<Value> = ordered_tracks(sequence)
         .map(|track| track_json(project, sequence, track, rate))
         .collect();
-    let timeline = json!({
+    let mut timeline = json!({
         "OTIO_SCHEMA": "Timeline.1",
         "name": sequence.name,
         "global_start_time": null,
@@ -43,6 +43,9 @@ pub fn export(project: &Project, sequence: &Sequence) -> String {
             "children": tracks,
         }
     });
+    if let Some(configuration) = sequence.managed_color {
+        timeline["metadata"]["studio"]["managedColor"] = json!(configuration);
+    }
     serde_json::to_string_pretty(&timeline).expect("json values always serialize")
 }
 
@@ -102,6 +105,10 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
     let available = media
         .frames_at(sequence.format.frame_rate)
         .map_or(Value::Null, |total| range(0, total, rate));
+    let mut metadata = studio_metadata(clip, media.id);
+    if let Some(source) = media.video.as_ref().and_then(|video| video.color) {
+        metadata["sourceColor"] = json!(source);
+    }
     json!({
         "OTIO_SCHEMA": "Clip.2",
         "name": clip.name,
@@ -123,7 +130,7 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
         "effects": time_warp(clip),
         "markers": [],
         "enabled": clip.enabled,
-        "metadata": { "studio": studio_metadata(clip, media.id) },
+        "metadata": { "studio": metadata },
     })
 }
 

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -194,6 +194,13 @@ impl MediaAsset {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct VideoInfo {
+    /// Counter-clockwise display rotation from the stream's display matrix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rotation: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub color: Option<crate::color_management::SourceColor>,
     pub width: u32,
     pub height: u32,
     pub frame_rate: Rational,
@@ -226,6 +233,9 @@ pub struct Fingerprint {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Sequence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub managed_color: Option<crate::color_management::ManagedColor>,
     pub id: SequenceId,
     pub name: String,
     pub format: SequenceFormat,
@@ -239,6 +249,7 @@ impl Sequence {
     pub fn new(name: impl Into<String>, format: SequenceFormat) -> Self {
         Self {
             id: SequenceId::new(),
+            managed_color: None,
             name: name.into(),
             format,
             tracks: vec![

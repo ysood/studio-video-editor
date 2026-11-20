@@ -174,6 +174,20 @@ impl Host for FileHost {
         })
     }
 
+    fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
+        let ffmpeg = tool("ffmpeg");
+        let mut command = plan
+            .command(&ffmpeg)
+            .map_err(|e| ToolError::host(e.to_string(), 0))?;
+        let (ok, text) =
+            studio_agent::host::run_prepared(&mut command, studio_agent::host::SHORT_JOB_LIMIT)
+                .map_err(|e| ToolError::host(e.to_string(), 0))?;
+        if !ok {
+            return Err(ToolError::host(format!("still render failed: {text}"), 0));
+        }
+        Ok(())
+    }
+
     fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
         // Bounded, because this server answers one message at a time: an FFmpeg that
         // never finished would leave it unable to hear anything else, cancel included.
@@ -205,9 +219,9 @@ impl Host for FileHost {
         let partial = render::partial_path(output);
         let cleanup = plan.cleanup.clone();
         let plan = plan.retargeted(&partial);
-        let mut child = Command::new(tool("ffmpeg"))
-            .args(&plan.args)
-            .stdin(Stdio::null())
+        let mut child = plan
+            .command(&tool("ffmpeg"))
+            .map_err(|e| missing("color renderer", e))?
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -326,7 +340,7 @@ impl Host for FileHost {
         match child.as_mut() {
             Some(child) => {
                 self.job.0.cancel_requested.store(true, Ordering::SeqCst);
-                let _ = child.kill();
+                studio_core::export::managed::stop(child);
                 true
             }
             None => false,

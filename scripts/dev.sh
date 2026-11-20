@@ -119,6 +119,10 @@ main() {
   esac
   install_rust
   use_bundled_ffmpeg
+  if [[ -z "${STUDIO_COLOR_PYTHON:-}" ]]; then
+    "$ROOT/scripts/setup-color.sh"
+    export STUDIO_COLOR_PYTHON="$TC/color/bin/python"
+  fi
   if [[ "$mode" == "--setup" ]]; then
     log "Toolchain ready in .toolchain/. Run ./scripts/dev.sh to start Studio."
     return

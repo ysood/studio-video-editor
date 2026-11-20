@@ -6,6 +6,15 @@ use crate::tool::{Annotations, Area};
 /// The commands in this area that are tools.
 pub(crate) const SPECS: &[Spec] = &[
     Spec {
+        variant: "SetMediaInputProfile",
+        name: "media.set_input_profile",
+        area: Area::Media,
+        title: "Assign a source color profile",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("mediaId", Names::Media)],
+    },
+    Spec {
         variant: "SetMediaProxy",
         name: "media.set_proxy",
         area: Area::Media,

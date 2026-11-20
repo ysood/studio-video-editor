@@ -2,6 +2,7 @@
 
 use crate::effect::{lut_path_ok, Grade, Tone};
 use crate::ids::ColorNodeId;
+use crate::Milli;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;
@@ -22,6 +23,25 @@ pub struct ColorNode {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub enum ColorOperation {
+    /// A single corrector. Tools have a fixed processing order within each node.
+    Serial {
+        exposure: Milli,
+        warmth: Milli,
+        tint: Milli,
+        pivot: Milli,
+        grade: Grade,
+        wheels: [ColorWheel; 4],
+        /// Master, red, green and blue control points in thousandths.
+        curves: [Vec<CurvePoint>; 4],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        look: Option<FileLook>,
+    },
+    /// An omitted input follows the upstream signal. An explicit input assigns an encoding.
+    Conversion {
+        input: Option<LutSpace>,
+        output: LutSpace,
+    },
     Balance {
         shadows: ColorWheel,
         midtones: ColorWheel,
@@ -39,6 +59,64 @@ pub enum ColorOperation {
     Lut {
         path: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LutSpace {
+    DaVinciIntermediate,
+    DaVinciLinear,
+    AcesCg,
+    SrgbGraphic,
+    AcesCct,
+    FinishedRec709,
+    ArriLogC4,
+    SonySLog3SGamut3,
+    SonySLog3SGamut3Cine,
+}
+
+/// The two encoded domains and content identity of a creative lookup table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct FileLook {
+    pub path: String,
+    pub input: LutSpace,
+    pub output: LutSpace,
+    pub sha256: String,
+}
+
+impl FileLook {
+    fn valid(&self) -> bool {
+        lut_path_ok(&self.path)
+            && !self.path.chars().any(char::is_control)
+            && self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    }
+}
+
+/// Ordered coordinates of an editable custom curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CurvePoint {
+    pub x: u16,
+    pub y: u16,
+}
+
+fn valid_curve(points: &[CurvePoint]) -> bool {
+    (2..=32).contains(&points.len())
+        && points.first().is_some_and(|p| p.x == 0)
+        && points.last().is_some_and(|p| p.x == 1000)
+        && points.iter().all(|p| p.y <= 1000)
+        && points.windows(2).all(|pair| pair[0].x < pair[1].x)
 }
 
 /// Hue in degrees around the wheel and strength in thousandths from its center.
@@ -78,6 +156,26 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
             return Err("a color node name needs 1 to 64 printable characters");
         }
         let valid = match &node.operation {
+            ColorOperation::Serial {
+                exposure,
+                warmth,
+                tint,
+                pivot,
+                grade,
+                wheels,
+                curves,
+                look,
+            } => {
+                (-16000..=16000).contains(exposure)
+                    && (-2000..=2000).contains(warmth)
+                    && (-2000..=2000).contains(tint)
+                    && (0..=1000).contains(pivot)
+                    && *grade == grade.clamped()
+                    && wheels.iter().all(|w| w.hue < 360 && w.strength <= 1000)
+                    && curves.iter().all(|p| valid_curve(p))
+                    && look.as_ref().is_none_or(FileLook::valid)
+            }
+            ColorOperation::Conversion { .. } => true,
             ColorOperation::Balance {
                 shadows,
                 midtones,

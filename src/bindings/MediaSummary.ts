@@ -2,11 +2,12 @@
 import type { MediaId } from "./MediaId";
 import type { MediaKind } from "./MediaKind";
 import type { Rational } from "./Rational";
+import type { SourceColor } from "./SourceColor";
 
 /**
  * One asset in the bin, with the things asked about it.
  */
-export type MediaSummary = { id: MediaId, name: string, path: string, kind: MediaKind, durationUs: number | null, width: number | null, height: number | null, frameRate: Rational | null, hasVideo: boolean, hasAudio: boolean, 
+export type MediaSummary = { color?: SourceColor, id: MediaId, name: string, path: string, kind: MediaKind, durationUs: number | null, width: number | null, height: number | null, frameRate: Rational | null, hasVideo: boolean, hasAudio: boolean, 
 /**
  * As told by the caller: only the shell knows whether the file is still there.
  */

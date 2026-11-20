@@ -150,6 +150,16 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 13 {
+            // A sequence created before colour management must use the original renderer.
+            if let Some(sequences) = value["sequences"].as_array_mut() {
+                for sequence in sequences {
+                    if let Some(sequence) = sequence.as_object_mut() {
+                        sequence.remove("managedColor");
+                    }
+                }
+            }
+        }
         if version == 12 {
             for_each_clip(value, |clip| {
                 clip.entry("colorNodes")

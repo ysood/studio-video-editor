@@ -21,3 +21,6 @@ src-tauri/gen/schemas/
 
 # Project-local toolchain (scripts/dev.sh)
 /.toolchain/
+
+# Host-specific frozen OCIO frame server staged by the desktop bundle step.
+/src-tauri/resources/color/studio-color/

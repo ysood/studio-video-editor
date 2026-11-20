@@ -122,6 +122,13 @@ pub trait Host {
         false
     }
 
+    fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
+        if plan.managed.is_some() {
+            return Err(unsupported("managed color rendering"));
+        }
+        self.ffmpeg(&plan.args).map(|_| ())
+    }
+
     /// Run FFmpeg to completion with these arguments and hand back what it printed.
     ///
     /// For the short jobs: an analysis pass over one file, or writing one still. The
@@ -146,8 +153,22 @@ pub const SHORT_JOB_LIMIT: Duration = Duration::from_secs(600);
 /// killed rather than waited on for ever. Standard error comes first in what is
 /// returned, because that is where FFmpeg reports.
 pub fn run_bounded(command: &mut Command, limit: Duration) -> std::io::Result<(bool, String)> {
+    command.stdin(Stdio::null());
+    run_prepared(command, limit)
+}
+
+/// A planned render may already have its frame-server request attached to stdin.
+pub fn run_prepared(command: &mut Command, limit: Duration) -> std::io::Result<(bool, String)> {
+    run_current(command, limit, || true)
+}
+
+pub fn run_current(
+    command: &mut Command,
+    limit: Duration,
+    current: impl Fn() -> bool,
+) -> std::io::Result<(bool, String)> {
+    studio_core::export::managed::isolated(command);
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -178,8 +199,8 @@ pub fn run_bounded(command: &mut Command, limit: Duration) -> std::io::Result<(b
         if let Some(status) = child.try_wait()? {
             break Some(status);
         }
-        if started.elapsed() >= limit {
-            let _ = child.kill();
+        if started.elapsed() >= limit || !current() {
+            studio_core::export::managed::stop(&mut child);
             let _ = child.wait();
             break None;
         }
