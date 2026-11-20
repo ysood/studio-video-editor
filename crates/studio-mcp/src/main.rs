@@ -196,8 +196,8 @@ fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
     let mut roots = options.export_dirs.clone();
     roots.extend(path.parent().map(Path::to_path_buf));
     let inflight = Arc::new(Inflight::default());
-    let host = FileHost::new(roots, Arc::clone(&inflight));
     let out = Arc::new(Mutex::new(std::io::stdout()));
+    let host = FileHost::new(roots, Arc::clone(&inflight), Arc::clone(&out));
     let (sender, receiver) = mpsc::channel();
     {
         let (inflight, out) = (Arc::clone(&inflight), Arc::clone(&out));
@@ -215,9 +215,12 @@ fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
                 }
                 let before = Session::revision(&editor);
                 host.look_at(editor.project());
-                host.working_on(id.as_ref());
+                // A caller that wants to hear how a long call is going says so with a
+                // token, and every notice about it carries that token back.
+                let progress = message.pointer("/params/_meta/progressToken");
+                host.working_on(id.as_ref(), progress);
                 let mut reply = mcp::handle(&mut editor, &host, policy, &message);
-                host.working_on(None);
+                host.working_on(None, None);
                 // Saved after every call that changed something, so the file is never
                 // more than one call behind and a client that goes away loses nothing.
                 if Session::revision(&editor) != before {

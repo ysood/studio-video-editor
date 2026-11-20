@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -107,6 +108,10 @@ pub struct FileHost {
     inflight: Arc<Inflight>,
     /// The request being worked on, so a long child can be stopped when it is cancelled.
     current: RefCell<Option<serde_json::Value>>,
+    /// The token the caller gave to hear how that request is getting on, if it gave one.
+    progress: RefCell<Option<serde_json::Value>>,
+    /// Where messages to the caller are written, one line at a time.
+    out: Arc<std::sync::Mutex<std::io::Stdout>>,
     /// Media whose file was missing the last time the document was looked at.
     offline: RefCell<Vec<MediaId>>,
     /// The folders a caller may have files written in.
@@ -116,11 +121,17 @@ pub struct FileHost {
 impl FileHost {
     /// A host that writes only inside `roots`: the project's own folder, and whatever
     /// else was named when the server was started.
-    pub fn new(roots: Vec<PathBuf>, inflight: Arc<Inflight>) -> Self {
+    pub fn new(
+        roots: Vec<PathBuf>,
+        inflight: Arc<Inflight>,
+        out: Arc<std::sync::Mutex<std::io::Stdout>>,
+    ) -> Self {
         Self {
             job: JobState::default(),
             inflight,
             current: RefCell::new(None),
+            progress: RefCell::new(None),
+            out,
             offline: RefCell::new(Vec::new()),
             roots,
         }
@@ -147,8 +158,30 @@ fn busy() -> ToolError {
 
 impl FileHost {
     /// Say which request is about to be handled, or that none is.
-    pub fn working_on(&self, id: Option<&serde_json::Value>) {
+    pub fn working_on(&self, id: Option<&serde_json::Value>, progress: Option<&serde_json::Value>) {
         *self.current.borrow_mut() = id.cloned();
+        *self.progress.borrow_mut() = progress.cloned();
+    }
+
+    /// Tell a caller that asked to hear how its request is getting on that it is still
+    /// going. Seconds so far is the measure: an analysis does not say how far along it
+    /// is, and a count that keeps rising is what tells a waiting client it is alive.
+    fn report(&self, seconds: u64) {
+        let Some(token) = self.progress.borrow().clone() else {
+            return;
+        };
+        let message = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/progress",
+            "params": {
+                "progressToken": token,
+                "progress": seconds,
+                "message": format!("FFmpeg has been working for {seconds} s"),
+            },
+        });
+        let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = writeln!(out, "{message}");
+        let _ = out.flush();
     }
 
     fn cancelled(&self) -> bool {
@@ -161,7 +194,18 @@ impl FileHost {
     /// Run a short child, stopping it if the request that wanted it is cancelled.
     fn run(&self, command: &mut Command, prepared: bool) -> Result<(bool, String), ToolError> {
         let limit = studio_agent::host::SHORT_JOB_LIMIT;
-        let still_wanted = || !self.cancelled();
+        // Asked many times a second while the child runs: a progress notice goes out
+        // once a second, the first after a second, so a quick call sends none.
+        let started = std::time::Instant::now();
+        let reported = std::cell::Cell::new(0u64);
+        let still_wanted = || {
+            let seconds = started.elapsed().as_secs();
+            if seconds > reported.get() {
+                reported.set(seconds);
+                self.report(seconds);
+            }
+            !self.cancelled()
+        };
         // A prepared plan may carry a frame-server request on stdin; anything else
         // reads nothing.
         if !prepared {

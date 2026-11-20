@@ -45,9 +45,14 @@ impl Server {
 
     fn send(&mut self, line: &str) -> Value {
         self.write(line);
-        let mut reply = String::new();
-        self.stdout.read_line(&mut reply).unwrap();
-        serde_json::from_str(&reply).unwrap()
+        self.read()
+    }
+
+    /// The next line the server writes, whatever it is.
+    fn read(&mut self) -> Value {
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
     }
 
     fn rpc(&mut self, method: &str, params: Value) -> Value {
@@ -233,6 +238,48 @@ fn a_cancelled_call_stops_its_child_and_is_not_answered() {
     assert!(
         started.elapsed() < std::time::Duration::from_secs(20),
         "the sleeping child was not stopped"
+    );
+}
+
+#[test]
+fn a_long_call_that_asked_for_progress_hears_how_it_is_going() {
+    // MCP lets a caller put a progressToken in a request's _meta and then be told, as
+    // notifications carrying that token, that the request is still being worked on.
+    let (_dir, mut server) = server_with_a_slow_ffmpeg();
+    let call = json!({ "jsonrpc": "2.0", "id": 200, "method": "tools/call",
+        "params": { "name": "media.find_silence", "arguments": { "clip": "A1#1" },
+                    "_meta": { "progressToken": "p-200" } } });
+    server.write(&call.to_string());
+    let first = server.read();
+    assert_eq!(first["method"], "notifications/progress", "{first}");
+    assert_eq!(first["params"]["progressToken"], "p-200");
+    assert_eq!(first["params"]["progress"], 1);
+    let second = server.read();
+    assert_eq!(second["params"]["progress"], 2, "the count rises each time");
+    // Done with it: cancelled, and the server serves on.
+    server.write(
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":200}}"#,
+    );
+    let mut next = server.send(r#"{"jsonrpc":"2.0","id":201,"method":"ping"}"#);
+    // A notice already on its way when the cancel landed may come first.
+    while next["method"] == "notifications/progress" {
+        next = server.read();
+    }
+    assert_eq!(next["id"], 201);
+}
+
+#[test]
+fn a_call_that_did_not_ask_for_progress_is_sent_none() {
+    let (_dir, mut server) = server_with_a_slow_ffmpeg();
+    server.write(&silence_call(300));
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    server.write(
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":300}}"#,
+    );
+    let pong = server.send(r#"{"jsonrpc":"2.0","id":301,"method":"ping"}"#);
+    assert_eq!(
+        pong["id"], 301,
+        "no progress notice came before the pong: {pong}"
     );
 }
 
