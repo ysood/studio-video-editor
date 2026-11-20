@@ -1024,10 +1024,11 @@ fn video_chain(
     match table {
         // To RGB by the file's own matrix and range and at sixteen bits, because a
         // log picture squeezed into eight has lost what the grade is about to
-        // stretch; through the table; and back to the video the rest of the graph
-        // expects, as Rec. 709.
+        // stretch; with its alpha kept, since a picture with holes in it has to still
+        // have them afterwards; through the table; and back to the video the rest of
+        // the graph expects, as Rec. 709.
         Some((path, decoding)) => chain.push(format!(
-            "scale={decoding},format=gbrp16le,lut3d=file='{}':interp=tetrahedral,\
+            "scale={decoding},format=gbrap16le,lut3d=file='{}':interp=tetrahedral,\
              scale=out_color_matrix=bt709:out_range=tv",
             path.display()
         )),

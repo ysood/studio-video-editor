@@ -3437,6 +3437,11 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     assert_eq!(frames.bakes.len(), 1);
     assert!(frames.bakes[0].path.is_file(), "the table was made");
     assert!(graded.args.iter().any(|a| a.contains("lut3d")));
+    // With an alpha plane: a picture with holes in it keeps them through its grade.
+    assert!(graded
+        .args
+        .iter()
+        .any(|a| a.contains("format=gbrap16le,lut3d")));
     assert!(
         after > before + 15,
         "a stop of exposure should show: {before} then {after}"
