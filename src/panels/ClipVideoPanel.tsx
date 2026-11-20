@@ -483,6 +483,7 @@ function MaskSection({ clip, ids, locked }: Selected) {
     mask && (
       <Param
         label={label}
+        unit="%"
         value={asTenths(mask[key])}
         min={key === "width" || key === "height" ? 1 : 0}
         max={max}
@@ -577,11 +578,11 @@ function MaskSection({ clip, ids, locked }: Selected) {
             </>
           ) : (
             <>
-              {row("Across %", "x", 100, 50)}
-              {row("Down %", "y", 100, 50)}
-              {row("Width %", "width", 200, 50)}
-              {row("Height %", "height", 200, 50)}
-              {row("Feather %", "feather", 100, 0)}
+              {row("Across", "x", 100, 50)}
+              {row("Down", "y", 100, 50)}
+              {row("Width", "width", 200, 50)}
+              {row("Height", "height", 200, 50)}
+              {row("Feather", "feather", 100, 0)}
             </>
           )}
           <Field label="Invert">

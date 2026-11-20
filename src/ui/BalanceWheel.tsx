@@ -3,6 +3,9 @@ import type { ColorWheel } from "../bindings/ColorWheel";
 import { NumberInput } from "./Field";
 import { IconButton } from "./Button";
 
+/** A number that reads as text until it is pointed at or typed in. */
+const READOUT = "border-transparent px-1 text-center hover:border-edge-strong focus:border-edge-strong";
+
 export function BalanceWheel({
   label,
   value,
@@ -72,31 +75,38 @@ export function BalanceWheel({
           }}
         />
       </div>
-      <label>
-        Hue °
-        <NumberInput
-          ariaLabel={label + " hue"}
-          value={shown.hue}
-          disabled={disabled}
-          min={0}
-          max={359}
-          step={1}
-          onCommit={(hue) => onCommit({ ...value, hue })}
-        />
-      </label>
-      <label>
-        Amount %
-        <NumberInput
-          ariaLabel={label + " amount"}
-          value={shown.strength / 10}
-          disabled={disabled}
-          min={0}
-          max={100}
-          step={0.5}
-          precision={1}
-          onCommit={(n) => onCommit({ ...value, strength: Math.round(n * 10) })}
-        />
-      </label>
+      {/* The two numbers under the wheel, side by side and unboxed until they are
+          pointed at, as the slider rows' numbers are: the wheel is what is read, and
+          these are for the exact value. Units are said on hover, not in the name. */}
+      <div className="wheel-readout">
+        <label title="Hue, in degrees">
+          Hue
+          <NumberInput
+            ariaLabel={label + " hue, in degrees"}
+            className={READOUT}
+            value={shown.hue}
+            disabled={disabled}
+            min={0}
+            max={359}
+            step={1}
+            onCommit={(hue) => onCommit({ ...value, hue })}
+          />
+        </label>
+        <label title="Amount, in percent">
+          Amount
+          <NumberInput
+            ariaLabel={label + " amount, in percent"}
+            className={READOUT}
+            value={shown.strength / 10}
+            disabled={disabled}
+            min={0}
+            max={100}
+            step={0.5}
+            precision={1}
+            onCommit={(n) => onCommit({ ...value, strength: Math.round(n * 10) })}
+          />
+        </label>
+      </div>
     </div>
   );
 }
