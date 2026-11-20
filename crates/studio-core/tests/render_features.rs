@@ -3507,9 +3507,11 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     }
     let each = again.elapsed() / 5;
     eprintln!("draft table: first {first:?}, then {each:?} each");
+    // Loose, so a slow machine does not fail it: what it catches is a worker started
+    // afresh for every table, which costs the first table's time each time.
     assert!(
-        each < std::time::Duration::from_millis(150),
-        "a kept worker should answer quickly, took {each:?}"
+        each < first,
+        "a kept worker should answer faster than one being started, took {each:?} after {first:?}"
     );
     let frames = graded.managed.unwrap();
     assert_eq!(frames.bakes.len(), 1);

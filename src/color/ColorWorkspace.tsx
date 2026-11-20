@@ -147,6 +147,10 @@ export function ColorWorkspace() {
   }
   const drafting = useRef<{ busy: boolean; next: ColorNode[] | null }>({ busy: false, next: null });
   function update(next: ColorNode) {
+    // The value is set: a drag position still waiting to be shown would be shown after
+    // it, and could be a different value (a double click puts a slider back, past
+    // where the drag left it).
+    drafting.current.next = null;
     void write(nodes.map((n) => (n.id === next.id ? next : n)));
   }
   // A grade being dragged is shown on the player from a table of its own, one at a

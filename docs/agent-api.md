@@ -361,9 +361,12 @@ Known and not yet done, so a caller can allow for them:
   replaces a value it cares about.
 - Revisions are within one process, so two programs on one project file would each
   save over the other. A program that opens a project claims it with a hidden file
-  beside it (`.Name.studio.lock`, `persist::ProjectLock`) naming its process; the app
-  and the MCP server each refuse a project the other has open, saying which has it, and
-  a claim left by a process that has gone is taken over.
+  beside it (`.Name.studio.lock`, `persist::ProjectLock`): an operating system lock on
+  that file, which the system lets go however the program ends, so there is never a
+  stale claim. The app and the MCP server each refuse a project the other has open,
+  saying which has it. The hidden file stays beside the project after it is closed:
+  removing it while another program has it open would let that one lock a file nobody
+  else can see.
 - `outputSchema` promises only `revision`. The rest of each answer is described in the
   tool's description, not typed.
 - The footage guard compares paths as written (see Export and history).

@@ -39,12 +39,22 @@ pub enum PersistError {
 ///
 /// The app and the MCP server each keep their own copy of a document in memory and save
 /// it whole, so two of them on one file each overwrite the other's work without either
-/// knowing. A hidden file beside the project names the process that has it; a second
-/// program is refused, and one left behind by a process that has gone is taken over.
+/// knowing. The claim is an operating system lock on a hidden file beside the project:
+/// the system arbitrates two programs that ask at once, and lets go when a program
+/// ends however it ends, so there is no stale claim to guess about. The file also
+/// names the holder, for the refusal to say who has it.
+///
+/// One process may open the same project more than once (opening it again from the
+/// recent list): its claims are counted, and the lock is let go with the last.
 #[derive(Debug)]
 pub struct ProjectLock {
     path: std::path::PathBuf,
 }
+
+/// Claims this process holds: the lock file, its open handle (the lock lives as long
+/// as it does), and how many `ProjectLock`s share it.
+static HELD: std::sync::Mutex<Vec<(std::path::PathBuf, std::fs::File, usize)>> =
+    std::sync::Mutex::new(Vec::new());
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct LockRecord {
@@ -64,90 +74,65 @@ impl ProjectLock {
 
     /// Claim `project` for this process, which calls itself `holder`.
     pub fn acquire(project: &Path, holder: &str) -> Result<Self, PersistError> {
-        use std::io::Write;
+        use std::io::{Read, Seek, Write};
         let path = Self::path_for(project);
-        let me = std::process::id();
-        let record = serde_json::to_vec(&LockRecord {
-            pid: me,
-            holder: holder.to_string(),
-        })?;
-        // Twice at most: once as it is, and once more after taking away a claim whose
-        // process has gone.
-        for _ in 0..2 {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(mut file) => {
-                    file.write_all(&record)?;
-                    return Ok(Self { path });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let held: Option<LockRecord> = std::fs::read(&path)
-                        .ok()
-                        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-                    match held {
-                        // This process already has it: opened again.
-                        Some(held) if held.pid == me => {
-                            std::fs::write(&path, &record)?;
-                            return Ok(Self { path });
-                        }
-                        Some(held) if alive(held.pid) => {
-                            return Err(PersistError::Locked {
-                                holder: held.holder,
-                                pid: held.pid,
-                            })
-                        }
-                        // Gone, or not a claim at all: taken away and tried again.
-                        _ => {
-                            let _ = std::fs::remove_file(&path);
-                        }
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            }
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = held.iter_mut().find(|(p, _, _)| *p == path) {
+            entry.2 += 1;
+            return Ok(Self { path });
         }
-        Err(PersistError::Io(std::io::Error::other(
-            "could not claim the project file",
-        )))
+        // Not truncated on opening: the holder's record is what a refusal reads.
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)?;
+        match file.try_lock() {
+            Ok(()) => {
+                let record = serde_json::to_vec(&LockRecord {
+                    pid: std::process::id(),
+                    holder: holder.to_string(),
+                })?;
+                file.set_len(0)?;
+                file.rewind()?;
+                file.write_all(&record)?;
+                held.push((path.clone(), file, 1));
+                Ok(Self { path })
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                let mut text = String::new();
+                let _ = file.read_to_string(&mut text);
+                let record: Option<LockRecord> = serde_json::from_str(&text).ok();
+                Err(match record {
+                    Some(record) => PersistError::Locked {
+                        holder: record.holder,
+                        pid: record.pid,
+                    },
+                    // Caught between the other program locking and writing its name.
+                    None => PersistError::Locked {
+                        holder: "another program".into(),
+                        pid: 0,
+                    },
+                })
+            }
+            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+        }
     }
 }
 
 impl Drop for ProjectLock {
     fn drop(&mut self) {
-        // Only a claim that is still this process's own is taken away.
-        let ours = std::fs::read(&self.path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok())
-            .is_some_and(|held| held.pid == std::process::id());
-        if ours {
-            let _ = std::fs::remove_file(&self.path);
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = held.iter().position(|(p, _, _)| *p == self.path) {
+            held[index].2 -= 1;
+            // The last claim closes the file, which lets the lock go. The file itself
+            // stays: taking it away while another program has it open would let that
+            // one lock a file nobody else can see.
+            if held[index].2 == 0 {
+                held.remove(index);
+            }
         }
-    }
-}
-
-/// Whether a process is still running. Where that cannot be asked, a claim is taken to
-/// be held, which refuses rather than risks two writers.
-fn alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        let Some(pid) = i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-        else {
-            return false;
-        };
-        // A process that exists and belongs to someone else answers "not permitted".
-        match rustix::process::test_kill_process(pid) {
-            Ok(()) => true,
-            Err(error) => error == rustix::io::Errno::PERM,
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        true
     }
 }
 
@@ -417,69 +402,60 @@ fn temp_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    /// The claim another program would hold: the same file, opened and locked apart
+    /// from this process's own claims.
+    fn foreign_claim(project: &Path, holder: &str) -> std::fs::File {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(ProjectLock::path_for(project))
+            .unwrap();
+        file.try_lock().expect("nobody holds it yet");
+        write!(file, r#"{{"pid":4242,"holder":"{holder}"}}"#).unwrap();
+        file
+    }
+
     #[test]
-    fn a_project_open_in_one_program_is_refused_to_a_second_and_freed_when_closed() {
+    fn a_project_another_program_has_open_is_refused_and_freed_when_it_lets_go() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Cut.studio");
-        let first = ProjectLock::acquire(&project, "Studio").unwrap();
-        assert!(ProjectLock::path_for(&project).is_file());
-        // The same process opening it again is not a second writer.
-        let again = ProjectLock::acquire(&project, "Studio").unwrap();
-        drop(again);
-        let first = {
-            drop(first);
-            ProjectLock::acquire(&project, "Studio").unwrap()
-        };
-        // A claim from another living process: this test's parent is one.
-        let parent = rustix_parent();
-        std::fs::write(
-            ProjectLock::path_for(&project),
-            serde_json::to_vec(&serde_json::json!({ "pid": parent, "holder": "studio-mcp" }))
-                .unwrap(),
-        )
-        .unwrap();
+        let other = foreign_claim(&project, "studio-mcp");
         match ProjectLock::acquire(&project, "Studio") {
             Err(PersistError::Locked { holder, pid }) => {
                 assert_eq!(holder, "studio-mcp");
-                assert_eq!(pid, parent);
+                assert_eq!(pid, 4242);
             }
             other => panic!("should be refused, got {other:?}"),
         }
-        // Dropping a claim that is no longer ours leaves the other program's alone.
-        drop(first);
-        assert!(ProjectLock::path_for(&project).is_file());
+        // Closing it is letting go, as a program that ends does, however it ends.
+        drop(other);
+        let lock = ProjectLock::acquire(&project, "Studio").expect("free once let go");
+        drop(lock);
     }
 
     #[test]
-    fn a_claim_left_by_a_process_that_has_gone_is_taken_over() {
+    fn opening_the_same_project_again_in_one_program_keeps_it_claimed() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Cut.studio");
-        // Far past any process id a system hands out.
-        std::fs::write(
-            ProjectLock::path_for(&project),
-            br#"{"pid":4000000000,"holder":"studio-mcp"}"#,
-        )
-        .unwrap();
-        let lock = ProjectLock::acquire(&project, "Studio").expect("a dead claim is taken over");
-        drop(lock);
+        let first = ProjectLock::acquire(&project, "Studio").unwrap();
+        let again = ProjectLock::acquire(&project, "Studio").unwrap();
+        // The first session going, as it does when a project is opened again, must not
+        // let the claim go while the second still has it.
+        drop(first);
+        let probe = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(ProjectLock::path_for(&project))
+            .unwrap();
         assert!(
-            !ProjectLock::path_for(&project).exists(),
-            "and given up on close"
+            matches!(probe.try_lock(), Err(std::fs::TryLockError::WouldBlock)),
+            "still held by the second claim"
         );
-        // Something that is not a claim at all is not one either.
-        std::fs::write(ProjectLock::path_for(&project), b"not json").unwrap();
-        assert!(ProjectLock::acquire(&project, "Studio").is_ok());
-    }
-
-    fn rustix_parent() -> u32 {
-        #[cfg(unix)]
-        {
-            rustix::process::getppid().map_or(1, |pid| pid.as_raw_nonzero().get() as u32)
-        }
-        #[cfg(not(unix))]
-        {
-            1
-        }
+        drop(again);
+        assert!(probe.try_lock().is_ok(), "let go with the last claim");
     }
 
     use super::*;

@@ -889,9 +889,17 @@ static TABLE_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 static TABLE_LAID: std::sync::Mutex<Option<Option<std::path::PathBuf>>> =
     std::sync::Mutex::new(None);
 
-/// Put a table on the player, or with None take it off, unless a newer request has
-/// been made since this one was numbered.
-fn lay_table(window: &tauri::WebviewWindow, asked: u64, table: Option<std::path::PathBuf>) {
+/// What to put on the player: a table file (or none, to take one off), or a table
+/// as numbers for a grade still being dragged.
+enum Table {
+    File(Option<std::path::PathBuf>),
+    Draft { size: usize, values: Vec<f32> },
+}
+
+/// Put a table on the player unless a newer request has been made since this one was
+/// numbered. A file the player already wears is not laid again; a draft always is,
+/// and leaves the record unknown, so the next file is laid whatever it is.
+fn lay_table(window: &tauri::WebviewWindow, asked: u64, table: Table) {
     #[cfg(target_os = "macos")]
     let _ = window.with_webview(move |webview| {
         if TABLE_ASKED.load(std::sync::atomic::Ordering::SeqCst) != asked {
@@ -900,14 +908,22 @@ fn lay_table(window: &tauri::WebviewWindow, asked: u64, table: Option<std::path:
         let Ok(mut laid) = TABLE_LAID.lock() else {
             return;
         };
-        if laid.as_ref() == Some(&table) {
-            return;
+        match table {
+            Table::File(file) => {
+                if laid.as_ref() == Some(&file) {
+                    return;
+                }
+                crate::viewer::set_table(
+                    webview.ns_window(),
+                    file.as_ref().map(|path| path.display().to_string()),
+                );
+                *laid = Some(file);
+            }
+            Table::Draft { size, values } => {
+                crate::viewer::set_table_values(webview.ns_window(), size, values);
+                *laid = None;
+            }
         }
-        crate::viewer::set_table(
-            webview.ns_window(),
-            table.as_ref().map(|path| path.display().to_string()),
-        );
-        *laid = Some(table);
     });
     #[cfg(not(target_os = "macos"))]
     let _ = (window, asked, table, &TABLE_LAID);
@@ -936,27 +952,17 @@ pub fn viewer_draft_table(
     let Some(sequence) = project.sequence(sequence_id) else {
         return Ok(false);
     };
-    let Some((size, values)) =
-        studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)?
-    else {
-        lay_table(&window, asked, None);
-        return Ok(false);
-    };
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        if TABLE_ASKED.load(std::sync::atomic::Ordering::SeqCst) != asked {
-            return;
+    match studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)? {
+        Some((size, values)) => {
+            let size = size as usize;
+            lay_table(&window, asked, Table::Draft { size, values });
+            Ok(true)
         }
-        let Ok(mut laid) = TABLE_LAID.lock() else {
-            return;
-        };
-        crate::viewer::set_table_values(webview.ns_window(), size as usize, values);
-        *laid = None;
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (&window, size, values);
-    let shown = true;
-    Ok(shown)
+        None => {
+            lay_table(&window, asked, Table::File(None));
+            Ok(false)
+        }
+    }
 }
 
 /// Lay the colour table of the clip under a frame over the player's picture, so a
@@ -1008,7 +1014,7 @@ pub fn viewer_table(
         Err(error) => (None, Some(error)),
     };
     let shown = table.is_some();
-    lay_table(&window, asked, table);
+    lay_table(&window, asked, Table::File(table));
     match failed {
         Some(error) => Err(error.into()),
         None => Ok(shown),

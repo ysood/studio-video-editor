@@ -170,8 +170,11 @@ fn read_input(
                 Route::Forward(message) => {
                     // Known before it is queued, so a cancel that arrives while it
                     // waits its turn is not lost.
+                    // `initialize` may not be cancelled: a client that tried would get no
+                    // answer to the one request everything else waits on.
+                    let method = message.get("method").and_then(Value::as_str);
                     if let Some(id) = message.get("id").filter(|id| !id.is_null()) {
-                        if message.get("method").is_some() {
+                        if method.is_some_and(|m| m != "initialize") {
                             inflight.begin(id);
                         }
                     }

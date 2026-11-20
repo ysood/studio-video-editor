@@ -67,9 +67,6 @@ fn fnv(bytes: &[u8]) -> u64 {
     })
 }
 
-/// The table a clip in a managed sequence reads its colour from, and how its file is
-/// to be decoded on the way in. None when there is nothing to do: finished Rec. 709
-/// with no node switched on is already the picture.
 /// The effects a clip's table carries: its colour and its tone curve, which are the
 /// same sum for every pixel. Everything else an effect does is about where a pixel is
 /// or what is around it, and stays a filter.
@@ -86,6 +83,9 @@ pub(super) fn baked_effects(clip: &Clip) -> Vec<crate::effect::Effect> {
         .collect()
 }
 
+/// The table a clip in a managed sequence reads its colour from, and how its file is
+/// to be decoded on the way in. None when there is nothing to do: finished Rec. 709
+/// with no node switched on and no colour effect is already the picture.
 pub(super) fn bake_for(
     media: &MediaAsset,
     clip: &Clip,
@@ -337,11 +337,30 @@ impl Drafts {
         line.push(b'\n');
         self.send.write_all(&line)?;
         self.send.flush()?;
-        let mut head = [0u8; 5];
-        self.answers.read_exact(&mut head)?;
-        let length = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
-        let mut payload = vec![0u8; length];
-        self.answers.read_exact(&mut payload)?;
+        // A worker that does not answer in time is stopped, which ends the read below
+        // with an error instead of holding every later draft behind this one.
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        watchdog(self.child.id(), std::sync::Arc::clone(&done));
+        let answered = (|| {
+            let mut head = [0u8; 5];
+            self.answers.read_exact(&mut head)?;
+            let length = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+            // No answer is larger than a table, or than a sentence about why there is
+            // none; a length past that is a stream that has gone wrong, not a request
+            // for that much memory.
+            let size = bake.size as usize;
+            if length > (size * size * size * 3 * 4).max(1 << 16) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the draft worker's answer was not one",
+                ));
+            }
+            let mut payload = vec![0u8; length];
+            self.answers.read_exact(&mut payload)?;
+            Ok((head, payload))
+        })();
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (head, payload) = answered?;
         if head[0] != b'+' {
             return Err(io::Error::other(
                 String::from_utf8_lossy(&payload).into_owned(),
@@ -360,10 +379,35 @@ impl Drafts {
     }
 }
 
+/// How long a draft table may take before its worker is taken to be stuck. A table
+/// takes tens of milliseconds; the first, with the colour library loading, well under a
+/// second.
+const DRAFT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Stop the worker `pid` if `done` is not set within the limit.
+fn watchdog(pid: u32, done: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(DRAFT_LIMIT);
+        if done.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        #[cfg(unix)]
+        if let Some(pid) = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        #[cfg(not(unix))]
+        let _ = pid;
+    });
+}
+
 /// Start the kept worker if it is not running, without waiting for it, so the first
-/// drag of a grade does not wait for Python to start and its library to load.
+/// drag of a grade does not wait for Python to start and its library to load. Never
+/// waits for a draft that is being made: if the worker is busy, it is running.
 pub fn warm_drafts() {
-    if let Ok(mut slot) = DRAFTS.lock() {
+    if let Ok(mut slot) = DRAFTS.try_lock() {
         if slot.is_none() {
             *slot = Drafts::start().ok();
         }
@@ -517,8 +561,21 @@ fn forget_old_tables(folder: &Path, wanted: &[Bake]) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
+    let entries: Vec<_> = entries.flatten().collect();
+    // Half written by a worker that was stopped: never finished, so never wanted.
+    let a_while_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    for entry in &entries {
+        let partial = entry.path().extension().is_some_and(|e| e == "partial");
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at < a_while_ago);
+        if partial && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     let mut tables: Vec<_> = entries
-        .flatten()
+        .into_iter()
         .filter(|entry| entry.path().extension().is_some_and(|e| e == "cube"))
         .filter(|entry| !wanted.iter().any(|bake| bake.path == entry.path()))
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
