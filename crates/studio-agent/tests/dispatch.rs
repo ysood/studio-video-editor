@@ -563,6 +563,8 @@ fn undo_says_what_it_took_back() {
 /// A host that records what it was asked to do and does none of it.
 #[derive(Default)]
 struct Recorder {
+    /// Files moved into place, and parts taken away (no destination).
+    settled: RefCell<Vec<(PathBuf, Option<PathBuf>)>>,
     renders: RefCell<Vec<(RenderPlan, PathBuf)>>,
     texts: RefCell<Vec<(PathBuf, String)>>,
     packages: RefCell<Vec<PackagePlan>>,
@@ -571,6 +573,12 @@ struct Recorder {
 }
 
 impl Host for Recorder {
+    fn settle(&self, partial: &Path, destination: Option<&Path>) -> Result<(), ToolError> {
+        self.settled
+            .borrow_mut()
+            .push((partial.to_path_buf(), destination.map(Path::to_path_buf)));
+        Ok(())
+    }
     fn exists(&self, path: &Path) -> bool {
         self.existing.iter().any(|p| p == path)
     }
@@ -732,7 +740,13 @@ fn an_interchange_file_is_written_whole_in_the_format_asked_for() {
         .unwrap();
         let texts = host.texts.borrow();
         let (written, contents) = texts.last().unwrap();
-        assert_eq!(written, &PathBuf::from(path));
+        // Beside the destination, then moved there once it is whole.
+        let partial = studio_core::export::render::partial_path(Path::new(path));
+        assert_eq!(written, &partial);
+        assert_eq!(
+            host.settled.borrow().last().unwrap(),
+            &(partial, Some(PathBuf::from(path)))
+        );
         assert!(contents.contains(marker), "{format} did not write {marker}");
     }
 }
@@ -740,7 +754,14 @@ fn an_interchange_file_is_written_whole_in_the_format_asked_for() {
 #[test]
 fn a_host_that_cannot_export_says_so_by_name() {
     let mut session = session();
-    let error = call(&mut session, &NoHost, &everything(), "export.interchange",
+    // A host that can look and finds nothing there, and cannot write.
+    struct Blind;
+    impl Host for Blind {
+        fn exists(&self, _path: &Path) -> bool {
+            false
+        }
+    }
+    let error = call(&mut session, &Blind, &everything(), "export.interchange",
         json!({ "sequence": "Sequence 1", "format": "otio", "path": "/out/cut.otio", "overwrite": true })).unwrap_err();
     assert_eq!(error.code, ToolErrorCode::NotAvailable);
 }
@@ -977,4 +998,88 @@ fn reading_on_always_gets_somewhere_even_when_clips_lie_across_the_join() {
         }
     }
     panic!("never reached the end: {places:?}");
+}
+
+#[test]
+fn a_message_that_is_not_one_request_is_answered_and_not_ignored() {
+    // A batch, a bare value and a message with no version used to get no answer at
+    // all, which leaves a client waiting for good.
+    let mut session = session();
+    for message in [
+        json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }]),
+        json!(7),
+        json!({ "method": "ping" }),
+        json!({ "jsonrpc": "2.0", "id": null }),
+    ] {
+        let out =
+            rpc(&mut session, message.clone()).unwrap_or_else(|| panic!("{message} got no answer"));
+        assert_eq!(out["error"]["code"], json!(-32600), "{message}");
+        assert_eq!(out["id"], Value::Null, "{message}");
+    }
+    // A notification is still answered with nothing, and so is an answer.
+    assert!(rpc(
+        &mut session,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+    )
+    .is_none());
+    assert!(rpc(
+        &mut session,
+        json!({ "jsonrpc": "2.0", "id": 9, "result": {} })
+    )
+    .is_none());
+}
+
+#[test]
+fn an_export_is_refused_where_its_working_name_is_already_taken() {
+    let mut session = session();
+    let host = Recorder {
+        existing: vec![PathBuf::from("/out/cut.partial.otio")],
+        ..Recorder::default()
+    };
+    let error = call(
+        &mut session,
+        &host,
+        &everything(),
+        "export.interchange",
+        json!({ "sequence": "Sequence 1", "format": "otio", "path": "/out/cut.otio" }),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ToolErrorCode::InvalidArgument);
+    assert!(
+        error.message.contains("cut.partial.otio"),
+        "{}",
+        error.message
+    );
+    assert!(host.texts.borrow().is_empty(), "nothing was written");
+}
+
+#[test]
+fn cancelling_says_what_is_running_when_it_could_not_stop_it() {
+    let mut session = session();
+    let idle = call(
+        &mut session,
+        &Recorder::default(),
+        &everything(),
+        "export.cancel",
+        json!({}),
+    )
+    .unwrap()
+    .result;
+    assert_eq!(idle["cancelled"], json!(false));
+    assert_eq!(idle["note"], json!("nothing was running"));
+    let busy = Recorder {
+        running: true,
+        ..Recorder::default()
+    };
+    let out = call(
+        &mut session,
+        &busy,
+        &everything(),
+        "export.cancel",
+        json!({}),
+    )
+    .unwrap()
+    .result;
+    assert_eq!(out["job"]["state"], json!("running"));
+    assert_eq!(out["note"], json!("the job is still running"));
 }

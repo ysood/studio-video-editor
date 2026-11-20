@@ -115,10 +115,19 @@ fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
                 let reply = mcp::handle(&mut editor, &host, policy, &message);
                 // Saved after every call that changed something, so the file is never
                 // more than one call behind and a client that goes away loses nothing.
+                let mut reply = reply;
                 if Session::revision(&editor) != before {
                     match persist::save(editor.project(), path) {
                         Ok(()) => editor.mark_saved(),
-                        Err(error) => eprintln!("studio-mcp: could not save: {error}"),
+                        Err(error) => {
+                            eprintln!("studio-mcp: could not save: {error}");
+                            // The edit happened in memory and is not on disk. Said as
+                            // a failure of the call, so a caller does not go on as if
+                            // its work were kept.
+                            if let Some(result) = reply.as_mut().and_then(|r| r.get_mut("result")) {
+                                mcp::unsaved(result, &error.to_string());
+                            }
+                        }
                     }
                 }
                 reply

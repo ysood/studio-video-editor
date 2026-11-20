@@ -205,8 +205,8 @@ and a batch cannot reach a tool that is switched off.
 the same checks. The split is always the same: the catalogue builds
 a plan (FFmpeg arguments, files to copy, the text of an interchange file) and a `Host`
 does the writing. A destination from a caller is checked harder than one from the window:
-absolute, no `..`, inside a folder the host allows (`Host::writable`: the project's
-folder and the person's home in the app, the folders given with `--export-dir` for the
+absolute, no `..`, inside a folder the host allows (`Host::writable`: the person's home,
+`/Volumes` and the temporary folder in the app, the folders given with `--export-dir` for the
 MCP server), the extension the format produces, and no existing file unless `overwrite`
 is set. One thing `overwrite` never covers: a path that is one of the project's own
 media files is refused outright, because everything else an export writes can be made
@@ -325,6 +325,42 @@ At run time `call` adds: an argument the schema does not name is refused with th
 spelling it probably meant (`clip_id` -> "it is spelled clipId") rather than dropped, and
 a number where thousandths are wanted is refused rather than rounded, with a remedy
 that says what the unit is ("1.5 is written 1500").
+
+### Measured against the Model Context Protocol, and what is still short of it
+
+A read of the layer against the 2025-11-25 specification and Anthropic's guidance on
+tools for agents found the shape sound: version negotiation, closed input schemas,
+explicit hints, tool failures as `isError` results with text beside the structured
+answer, no answer to a notification, and a policy no outside caller can get round.
+What it found short, and what was done:
+
+- A message that is not one request (a batch, a bare value, one without `jsonrpc`) was
+  met with silence. It is answered with -32600 and a null id.
+- A change the MCP server could not save was reported as a success. The answer is now
+  an `isError` result saying the change is in memory and not on disk.
+- An export wrote over a file of the caller's that happened to have its working name
+  (`name.partial.ext`). That name has to be free now. An interchange file is written
+  whole or not at all, as a render is.
+- `export.cancel` answered only `cancelled: false` for a package it could not stop. It
+  says what is running and why.
+
+Known and not yet done, so a caller can allow for them:
+
+- The MCP server reads one message at a time, so a long analysis or still (up to ten
+  minutes) cannot be interrupted by `notifications/cancelled`, and no
+  `notifications/progress` is sent. Renders, copies and packages are jobs and are not
+  affected: `export.cancel` stops a render at once.
+- `destructiveHint` marks a tool that loses what was there with no way to name it back
+  (a removal, a ripple). A setter that replaces a value in place, such as
+  `clip.set_color_nodes`, is not marked, because in the app it is one step of undo. An
+  outside caller has no undo, so it should pass `expectedRevision` and read before it
+  replaces a value it cares about.
+- Revisions are within one process. The app and the MCP server opened on the same
+  project file do not see each other's changes, and the last to save wins. Do not have
+  both open on one file.
+- `outputSchema` promises only `revision`. The rest of each answer is described in the
+  tool's description, not typed.
+- The footage guard compares paths as written (see Export and history).
 
 ## Evaluating the tools
 

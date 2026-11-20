@@ -293,6 +293,19 @@ pub(crate) fn destination(
                 "end the path with the extension the format produces",
             );
         }
+        // The name a file is written under while it is being made: written over without
+        // being asked about, and taken away if the job fails, so nothing of the
+        // caller's may already be there.
+        let partial = render::partial_path(path);
+        if ctx.host.exists(&partial) {
+            return refuse(
+                format!(
+                    "this writes {} while it works, and there is already a file there",
+                    partial.display()
+                ),
+                "move or remove that file, which is usually left from an export that was stopped",
+            );
+        }
         if !overwrite && ctx.host.exists(path) {
             return refuse(
                 format!("there is already a file at {written}"),
@@ -558,7 +571,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 Interchange::Otio => otio::export(session.project(), sequence),
                 Interchange::Fcp7Xml => fcp7::export(session.project(), sequence),
             };
-            ctx.host.write_text(&output, &text)?;
+            written_whole(ctx, &output, |partial| ctx.host.write_text(partial, &text))?;
             Ok(json!({
                 "written": output.display().to_string(),
                 "bytes": text.len(),
@@ -581,7 +594,25 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             }))
         }
         "export.status" => crate::to_value(ctx.host.job()),
-        "export.cancel" => Ok(json!({ "cancelled": ctx.host.cancel_job() })),
+        "export.cancel" => {
+            let cancelled = ctx.host.cancel_job();
+            let job = ctx.host.job();
+            // A package is files being copied with nothing to stop part way, and "not
+            // cancelled" alone would read as "nothing was running".
+            let note = match &job {
+                JobStatus::Running { kind, .. } if kind == "package" => {
+                    Some("a package cannot be stopped part way; export.status says when it is done")
+                }
+                JobStatus::Running { .. } if !cancelled => Some("the job is still running"),
+                _ if !cancelled => Some("nothing was running"),
+                _ => None,
+            };
+            let mut answer = json!({ "cancelled": cancelled, "job": job });
+            if let Some(note) = note {
+                answer["note"] = json!(note);
+            }
+            Ok(answer)
+        }
         _ => Err(ToolError::unknown_tool(name, revision)),
     }
 }

@@ -123,6 +123,20 @@ fn failure(id: &Value, code: i64, message: impl Into<String>) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
 }
 
+/// Mark a tool's answer as failed because the change it made could not be written to
+/// disk, keeping what it said so the caller knows what was attempted.
+pub fn unsaved(result: &mut Value, why: &str) {
+    result["isError"] = json!(true);
+    let note = format!(
+        "the change was made but could not be saved, so it is not in the project file: {why}. \
+         Free some space or fix the folder's permissions; the next change that saves will \
+         write this one too"
+    );
+    if let Some(content) = result.get_mut("content").and_then(Value::as_array_mut) {
+        content.insert(0, json!({ "type": "text", "text": note }));
+    }
+}
+
 /// Answer for a line that was not JSON at all.
 pub fn parse_failure() -> Value {
     failure(&Value::Null, PARSE_ERROR, "the message was not valid JSON")
@@ -144,7 +158,15 @@ pub fn handle(
         if message.get("result").is_some() || message.get("error").is_some() {
             return None;
         }
-        return id.map(|id| failure(id, INVALID_REQUEST, "not a JSON-RPC 2.0 request"));
+        // Answered even without an id, as JSON-RPC asks (with a null one): a batch, a
+        // bare value or a message missing its version would otherwise be met with
+        // silence, and a client waiting on it would wait for good.
+        let id = id.cloned().unwrap_or(Value::Null);
+        return Some(failure(
+            &id,
+            INVALID_REQUEST,
+            "not a JSON-RPC 2.0 request; send one object per line",
+        ));
     };
     // No id means a notification: act on it if it means something, and say nothing.
     let id = id?;

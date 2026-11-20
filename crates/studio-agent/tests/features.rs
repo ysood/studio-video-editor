@@ -1705,10 +1705,22 @@ fn a_still_of_an_empty_timeline_says_what_to_do() {
 #[test]
 fn a_still_is_refused_where_nothing_can_run_ffmpeg() {
     let mut session = session();
-    // NoHost also says a file exists, so overwrite is what gets this far.
-    let mut args = still("/out/frame.png", json!(20));
-    args["overwrite"] = json!(true);
-    let error = refused(&mut session, "export.still", args);
+    // A host that can look, finds nothing in the way, and cannot run FFmpeg. One that
+    // cannot look says every file is there, and is refused for that before this.
+    struct Blind;
+    impl Host for Blind {
+        fn exists(&self, _path: &Path) -> bool {
+            false
+        }
+    }
+    let error = call(
+        &mut session,
+        &Blind,
+        &everything(),
+        "export.still",
+        still("/out/frame.png", json!(20)),
+    )
+    .expect_err("nothing can render it");
     assert_eq!(error.code, ToolErrorCode::NotAvailable);
 }
 
