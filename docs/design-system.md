@@ -319,6 +319,13 @@ Studio's row is a quarter larger all round, which is its own control height, and
 that the parts are in Resolve's proportions to within a few percent. The one part that
 was not, the field filling its row, is the one that was changed.
 
+A row reads towards its slider. The name is set against the slider's start and the
+number against its end, with no box round the number until the pointer is on it or it
+is being typed in, which is how Premiere's Lumetri rows are built. Units are not part
+of a name: `Param` takes a `unit` and says it on hover and to a screen reader. Rows sit
+`space.5` in from their section's title, so the titles of a panel share one edge and
+each one's rows are seen to belong to it.
+
 ### Workspaces
 
 The bar along the bottom of the window is `size.statusbar`, the same height as every

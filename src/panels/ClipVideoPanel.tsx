@@ -191,7 +191,8 @@ function TransformSection({ clip, clips, locked }: Selected) {
         </Field>
       )}
       <Param
-        label={uniform ? "Zoom %" : "Zoom X %"}
+        label={uniform ? "Scale" : "Scale X"}
+        unit="%"
         value={asPercent(t.scale.x)}
         min={1}
         max={10000}
@@ -205,7 +206,8 @@ function TransformSection({ clip, clips, locked }: Selected) {
       />
       {!uniform && (
         <Param
-          label="Zoom Y %"
+          label="Scale Y"
+          unit="%"
           value={asPercent(t.scale.y)}
           min={1}
           max={10000}
@@ -217,7 +219,7 @@ function TransformSection({ clip, clips, locked }: Selected) {
           onCommit={(y) => scaleTo(t.scale.x, fromPercent(y))}
         />
       )}
-      <Field label="Link zoom">
+      <Field label="Link scale">
         <Checkbox
           checked={uniform}
           disabled={locked}
@@ -247,7 +249,8 @@ function TransformSection({ clip, clips, locked }: Selected) {
         </div>
       </Field>
       <Param
-        label="Rotation °"
+        label="Rotation"
+        unit="°"
         value={units(t.rotation)}
         min={-360}
         max={360}
@@ -289,7 +292,8 @@ function CompositeSection({ clip, ids, clips, locked }: Selected) {
   return (
     <Section title="Composite">
       <Param
-        label="Opacity %"
+        label="Opacity"
+        unit="%"
         value={asPercent(opacity)}
         min={0}
         max={100}
@@ -367,7 +371,8 @@ function ColorSection({ clip, ids, locked }: Selected) {
         onCommit={(v) => change({ brightness: fromPercent(v) })}
       />
       <Param
-        label="Contrast %"
+        label="Contrast"
+        unit="%"
         value={asPercent(color.contrast)}
         min={0}
         max={300}
@@ -378,7 +383,8 @@ function ColorSection({ clip, ids, locked }: Selected) {
         onCommit={(v) => change({ contrast: fromPercent(v) })}
       />
       <Param
-        label="Saturation %"
+        label="Saturation"
+        unit="%"
         value={asPercent(color.saturation)}
         min={0}
         max={300}
@@ -577,7 +583,8 @@ function DetailSection({ clip, ids, locked }: Selected) {
       }
     >
       <Param
-        label="Blur px"
+        label="Blur"
+        unit="px"
         value={units(blur)}
         min={0}
         max={100}
@@ -601,7 +608,8 @@ function DetailSection({ clip, ids, locked }: Selected) {
         onCommit={(v) => void edit(setEffect(ids, { type: "sharpen", amount: milli(v) }))}
       />
       <Param
-        label="Denoise %"
+        label="Denoise"
+        unit="%"
         value={asPercent(denoise)}
         min={0}
         max={100}
@@ -654,7 +662,8 @@ function KeySection({ clip, ids, locked }: Selected) {
             />
           </Field>
           <Param
-            label="Reach %"
+            label="Reach"
+            unit="%"
             value={asPercent(key.similarity)}
             min={1}
             max={100}
@@ -665,7 +674,8 @@ function KeySection({ clip, ids, locked }: Selected) {
             onCommit={(v) => change({ similarity: fromPercent(v) })}
           />
           <Param
-            label="Edge %"
+            label="Edge"
+            unit="%"
             value={asPercent(key.blend)}
             min={0}
             max={100}
@@ -725,7 +735,8 @@ function TextSection({ clip, ids, locked }: Selected) {
             <TextArea value={text.text} disabled={locked} ariaLabel="Words" onCommit={(words) => change({ text: words })} />
           </Field>
           <Param
-            label="Size %"
+            label="Size"
+            unit="%"
             value={asTenths(text.size)}
             min={1}
             max={50}
@@ -737,7 +748,8 @@ function TextSection({ clip, ids, locked }: Selected) {
             onCommit={(v) => change({ size: fromTenths(v) })}
           />
           <Param
-            label="Across %"
+            label="Across"
+            unit="%"
             value={asTenths(text.x)}
             min={0}
             max={100}
@@ -747,7 +759,8 @@ function TextSection({ clip, ids, locked }: Selected) {
             onCommit={(v) => change({ x: fromTenths(v) })}
           />
           <Param
-            label="Down %"
+            label="Down"
+            unit="%"
             value={asTenths(text.y)}
             min={0}
             max={100}
@@ -767,7 +780,8 @@ function TextSection({ clip, ids, locked }: Selected) {
             />
           </Field>
           <Param
-            label="Plate %"
+            label="Plate"
+            unit="%"
             value={asTenths(text.plate)}
             min={0}
             max={100}

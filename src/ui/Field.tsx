@@ -591,8 +591,13 @@ export function Switch({ checked, onChange, disabled, ariaLabel }: {
  * `value` and everything else here is in the unit the person reads, a percentage or
  * decibels or pixels. The document's thousandths are the caller's to convert.
  */
-export function Param({ label, value, min, max, step, precision = 0, resetTo, onCommit, disabled, sliderMin, sliderMax }: {
+export function Param({ label, unit, value, min, max, step, precision = 0, resetTo, onCommit, disabled, sliderMin, sliderMax }: {
   label: string;
+  /**
+   * What the number is counted in, such as % or dB. Kept out of the label, where it
+   * made every name end in a symbol, and said on hover and to a screen reader instead.
+   */
+  unit?: string;
   value: number;
   min: number;
   max: number;
@@ -612,8 +617,10 @@ export function Param({ label, value, min, max, step, precision = 0, resetTo, on
 }) {
   const changed = value !== resetTo;
   return (
-    <div className="grid-param grid min-h-control items-center gap-4 text-label">
-      <span className="truncate text-fg-muted">{label}</span>
+    <div className="grid-param grid min-h-control items-center gap-4 text-label" title={unit ? `${label}, in ${unit}` : undefined}>
+      {/* The name ends where the slider starts and the number starts where it ends, so
+          the three read as one thing and the eye does not cross the panel between them. */}
+      <span className="truncate text-end text-fg-muted">{label}</span>
       <Slider
         value={value}
         min={sliderMin ?? min}
@@ -625,14 +632,16 @@ export function Param({ label, value, min, max, step, precision = 0, resetTo, on
         onCommit={onCommit}
       />
       <NumberInput
-        className="px-2 text-end"
+        // A number, not a box: the outline comes back under the pointer and while it
+        // is being typed in, which is when it matters that it is a field.
+        className="border-transparent px-1 text-start hover:border-edge-strong focus:border-edge-strong"
         value={value}
         min={min}
         max={max}
         precision={precision}
         step={step}
         disabled={disabled}
-        ariaLabel={`${label} value`}
+        ariaLabel={unit ? `${label} value, in ${unit}` : `${label} value`}
         onCommit={onCommit}
       />
       <IconButton

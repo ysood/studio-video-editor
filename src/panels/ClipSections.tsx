@@ -45,7 +45,8 @@ export function SpeedSection({ clip, ids, locked }: Selected) {
       }
     >
       <Param
-        label="Speed %"
+        label="Speed"
+        unit="%"
         value={Math.round(units(clip.speed) * 100)}
         min={SPEED_RANGE.min / 10}
         max={SPEED_RANGE.max / 10}
@@ -61,7 +62,8 @@ export function SpeedSection({ clip, ids, locked }: Selected) {
           it starts slower than the speed above and ends faster, to the left the other
           way. The clip stays the same length and shows the same media either way. */}
       <Param
-        label="Ramp %"
+        label="Ramp"
+        unit="%"
         value={Math.round(units(clip.ramp) * 100)}
         min={-RAMP_LIMIT / 10}
         max={RAMP_LIMIT / 10}

@@ -72,7 +72,8 @@ function LevelSection({ clip, ids, locked }: Selected) {
       }
     >
       <Param
-        label="Gain dB"
+        label="Gain"
+        unit="dB"
         value={units(clip.gain)}
         min={units(GAIN_RANGE.min)}
         max={units(GAIN_RANGE.max)}
@@ -123,7 +124,8 @@ function LoudnessSection({ clip, ids, locked }: Selected) {
     >
       {loudness && (
         <Param
-          label="Target LUFS"
+          label="Target"
+          unit="LUFS"
           value={units(loudness.targetLufs)}
           min={-70}
           max={-5}

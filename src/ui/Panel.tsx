@@ -160,7 +160,12 @@ export function Section({ title, children, surface, lead, action }: {
         <h2 className="min-w-0 flex-1 truncate text-heading text-fg-heading">{title}</h2>
         {action}
       </div>
-      {children}
+      {/* Rows sit a step in from their title, so the titles of a panel share one edge
+          and what belongs to each is seen to belong to it. Names end against their
+          controls, which is what lets a column of them be read down. */}
+      {children && (
+        <div className="ps-5 [&_.grid-field>span:first-child]:text-end">{children}</div>
+      )}
     </section>
   );
 }
