@@ -3,8 +3,11 @@ import type { ColorWheel } from "./ColorWheel";
 import type { CurvePoint } from "./CurvePoint";
 import type { FileLook } from "./FileLook";
 import type { Grade } from "./Grade";
+import type { HueCurves } from "./HueCurves";
 import type { LutSpace } from "./LutSpace";
+import type { RangeWheel } from "./RangeWheel";
 import type { Tone } from "./Tone";
+import type { ToneRanges } from "./ToneRanges";
 
 export type ColorOperation = { "type": "serial", 
 /**
@@ -22,6 +25,18 @@ temperature: number,
  */
 tint: number, pivot: number, grade: Grade, wheels: [ColorWheel, ColorWheel, ColorWheel, ColorWheel], 
 /**
+ * Highlights, shadows, whites and blacks, applied after contrast.
+ */
+tone: ToneRanges, 
+/**
  * Master, red, green and blue control points in thousandths.
  */
-curves: [Array<CurvePoint>, Array<CurvePoint>, Array<CurvePoint>, Array<CurvePoint>], look?: FileLook, } | { "type": "conversion", input: LutSpace | null, output: LutSpace, } | { "type": "balance", shadows: ColorWheel, midtones: ColorWheel, highlights: ColorWheel, } | { "type": "correction", grade: Grade, } | { "type": "curves", master: Tone, red: Tone, green: Tone, blue: Tone, } | { "type": "lut", path: string, };
+curves: [Array<CurvePoint>, Array<CurvePoint>, Array<CurvePoint>, Array<CurvePoint>], 
+/**
+ * Hue and saturation curves, applied after the RGB curves.
+ */
+hueCurves: HueCurves, 
+/**
+ * Shadows, midtones and highlights wheels, applied after the curves.
+ */
+rangeWheels: [RangeWheel, RangeWheel, RangeWheel], look?: FileLook, } | { "type": "conversion", input: LutSpace | null, output: LutSpace, } | { "type": "balance", shadows: ColorWheel, midtones: ColorWheel, highlights: ColorWheel, } | { "type": "correction", grade: Grade, } | { "type": "curves", master: Tone, red: Tone, green: Tone, blue: Tone, } | { "type": "lut", path: string, };

@@ -197,68 +197,195 @@ def white_balance(kelvin, tint):
     return (XYZ_TO_AP1 @ adapt @ AP1_TO_XYZ).astype(np.float32)
 
 
+# Lumetri's tone ranges, hue curves and range wheels are OpenColorIO's grading
+# transforms in their log style, which is made for ACEScct values: applied there
+# whatever the working space, so a slider means the same in every one.
+TONE_RANGE = 0.8  # OpenColorIO allows each range 0.2 to 1.8 about 1.
+
+
+def tone_value(tenths):
+    # -100 to 100 shown, -1000 to 1000 stored, spanning OpenColorIO's whole range.
+    return 1 + TONE_RANGE * tenths / 1000
+
+
+@lru_cache(maxsize=256)
+def tone_processor(ranges):
+    # ranges: ((name, (red, green, blue, master)), ...) for the ranges that move.
+    value = ocio.GradingTone(ocio.GRADING_LOG)
+    for name, (red, green, blue, master) in ranges:
+        current = getattr(value, name)
+        current.red, current.green, current.blue, current.master = red, green, blue, master
+        setattr(value, name, current)
+    value.validate()
+    transform = ocio.GradingToneTransform(value, ocio.GRADING_LOG)
+    return CONFIG.getProcessor(transform).getDefaultCPUProcessor()
+
+
+HUE_CURVES = (
+    ("hue_sat", "hueSat", ocio.HUE_SAT),
+    ("hue_hue", "hueHue", ocio.HUE_HUE),
+    ("hue_lum", "hueLum", ocio.HUE_LUM),
+    ("lum_sat", "lumSat", ocio.LUM_SAT),
+    ("sat_sat", "satSat", ocio.SAT_SAT),
+)
+
+
+PERIODIC = ("hueSat", "hueHue", "hueLum")
+NEUTRAL = 500
+
+
+def held_flat(points):
+    # Around the hue circle OpenColorIO's spline overshoots across a long stretch
+    # between two points, so a bend at red would reach into green and blue. Where two
+    # neighbouring points both change nothing, neutral points every sixth of a turn
+    # keep the stretch between them flat, as it is drawn.
+    points = sorted(points, key=lambda p: p["x"])
+    held = []
+    for i, a in enumerate(points):
+        held.append(a)
+        b = points[(i + 1) % len(points)]
+        gap = (b["x"] - a["x"]) % 1000 or 1000
+        if a["y"] == NEUTRAL and b["y"] == NEUTRAL and gap > 1000 / 6:
+            steps = int(np.ceil(gap / (1000 / 6)))
+            for k in range(1, steps):
+                held.append({"x": (a["x"] + gap * k / steps) % 1000, "y": NEUTRAL})
+    return sorted(held, key=lambda p: p["x"])
+
+
+def hue_curve_points(key, points):
+    # Stored: 0 to 1000 across, 0 to 1000 up with 500 changing nothing. OpenColorIO's
+    # own: a gain for the saturation and luma curves, an absolute hue for hue against
+    # hue, an absolute saturation for saturation against saturation.
+    if key in PERIODIC:
+        points = held_flat(points)
+    flat = []
+    for p in points:
+        x, up = p["x"] / 1000, p["y"] / 1000
+        if key == "hueHue":
+            y = x + (up - 0.5)
+        elif key == "satSat":
+            y = x * up * 2
+        else:
+            y = up * 2
+        flat += [x, y]
+    return flat
+
+
+@lru_cache(maxsize=128)
+def hue_curve_processor(curves):
+    value = ocio.GradingHueCurve(ocio.GRADING_LOG)
+    for name, key, kind in HUE_CURVES:
+        points = dict(curves).get(key)
+        if points:
+            flat = hue_curve_points(key, [{"x": x, "y": y} for x, y in points])
+            setattr(value, name, ocio.GradingBSplineCurve(flat, kind))
+    value.validate()
+    transform = ocio.GradingHueCurveTransform(value, ocio.GRADING_LOG)
+    return CONFIG.getProcessor(transform).getDefaultCPUProcessor()
+
+
+def wheel_channels(hue, strength):
+    # A wheel's colour as gains on red, green and blue about 1: strength along the hue,
+    # each channel by the cosine of its angle from it. This mapping is the app's own,
+    # as every grading tool's wheel mapping is its own.
+    angle = np.deg2rad(hue - np.array([0, 120, 240]))
+    return tuple(float(v) for v in 1 + TONE_RANGE * strength / 1000 * np.cos(angle))
+
+
+def in_acescct(scene, apply):
+    log = convert(scene, conversion("ACEScg", "ACEScct"))
+    apply(log)
+    return convert(log, conversion("ACEScct", "ACEScg"))
+
+
 def serial_correct(scene, space, op, histograms=None, key=None):
-    # In scene-linear light, where a stop and a light's colour mean what they say:
-    # exposure, then white balance.
+    # In Lumetri's order, top down: Basic Correction, Curves, Color Wheels, then the
+    # log primaries Lumetri does not have.
+    # Basic: in scene-linear light, where a stop and a light's colour mean what they
+    # say, exposure, then white balance.
     if op["exposure"]:
         scene *= np.float32(np.exp2(op["exposure"] / 1000))
     if op["temperature"] != REFERENCE_KELVIN or op["tint"]:
         scene = scene @ white_balance(op["temperature"], op["tint"]).T
     g = op["grade"]
-    active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
-    if (
-        g["contrast"] == g["gamma"] == g["saturation"] == 1000
-        and not g["brightness"]
-        and not any(w["strength"] for w in op["wheels"])
-        and not any(active_curves)
-    ):
-        if histograms is not None:
-            record_histogram(
-                lut_domain(sample_pixels(scene), space, False), histograms, key
-            )
-        return scene
-    # The rest in the working space's log encoding, as grading tools apply primaries.
-    rgb = lut_domain(scene, space, False)
-    # Contrast about the pivot, then the ASC CDL offset ("brightness" in the document),
-    # then gamma with black and white held: out = in ^ (1 / gamma), as Nuke's Grade.
-    pivot = op["pivot"] / 1000
-    rgb = (rgb - pivot) * (g["contrast"] / 1000) + pivot + g["brightness"] / 1000
-    if g["gamma"] != 1000:
-        rgb = np.sign(rgb) * np.abs(rgb) ** (1000 / g["gamma"])
-    for index, wheel in enumerate(op["wheels"]):
-        if not wheel["strength"]:
-            continue
-        delta = (
-            wheel["strength"]
-            / 1000
-            * np.cos(np.deg2rad(wheel["hue"] - np.array([0, 120, 240])))
-        ).astype(np.float32)
-        if index == 0:
-            rgb += (1 - rgb) * delta * 0.25
-        elif index == 1:
-            rgb = np.sign(rgb) * np.abs(rgb) ** np.exp2(-delta)
-        elif index == 2:
-            rgb *= np.exp2(delta)
-        else:
-            rgb += delta * 0.25
-    # ASC CDL v1.2 saturation, last of the primaries as the CDL orders it.
+    tone = op["tone"]
+    # Contrast about the pivot, on the working space's log values.
+    if g["contrast"] != 1000:
+        rgb = lut_domain(scene, space, False)
+        pivot = op["pivot"] / 1000
+        rgb = (rgb - pivot) * (g["contrast"] / 1000) + pivot
+        scene = lut_domain(rgb, space, True)
+    # Highlights, shadows, whites and blacks: OpenColorIO's tone ranges.
+    moved = tuple(
+        (name, (1.0, 1.0, 1.0, tone_value(tone[name])))
+        for name in ("highlights", "shadows", "whites", "blacks")
+        if tone[name]
+    )
+    if moved:
+        scene = in_acescct(scene, tone_processor(moved).applyRGB)
+    # Saturation by ASC CDL v1.2: Rec. 709 luma weights on the working space's values.
     if g["saturation"] != 1000:
+        rgb = lut_domain(scene, space, False)
         luma = (rgb @ REC709_LUMA)[..., None]
         rgb = luma + (rgb - luma) * np.float32(g["saturation"] / 1000)
+        scene = lut_domain(rgb, space, True)
+    # Curves: RGB on the working space's values, then hue and saturation.
+    active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
     if histograms is not None:
-        record_histogram(sample_pixels(rgb), histograms, key)
-    for index, active in enumerate(active_curves):
-        if active:
-            channel = rgb if index == 0 else rgb[..., index - 1]
-            points = op["curves"][index]
-            xp, yp = curve_table(tuple((p["x"], p["y"]) for p in points))
-            # Preserve headroom using the endpoint offset beyond the drawn interval.
-            channel[...] = (
-                np.interp(channel, xp, yp)
-                + np.minimum(channel, 0)
-                + np.maximum(channel - 1, 0)
-            )
-    return lut_domain(rgb, space, True)
+        record_histogram(lut_domain(sample_pixels(scene), space, False), histograms, key)
+    if any(active_curves):
+        rgb = lut_domain(scene, space, False)
+        for index, active in enumerate(active_curves):
+            if active:
+                channel = rgb if index == 0 else rgb[..., index - 1]
+                points = op["curves"][index]
+                xp, yp = curve_table(tuple((p["x"], p["y"]) for p in points))
+                # Preserve headroom using the endpoint offset beyond the drawn interval.
+                channel[...] = (
+                    np.interp(channel, xp, yp)
+                    + np.minimum(channel, 0)
+                    + np.maximum(channel - 1, 0)
+                )
+        scene = lut_domain(rgb, space, True)
+    curves = tuple(
+        (key_, tuple((p["x"], p["y"]) for p in op["hueCurves"][key_]))
+        for _, key_, _ in HUE_CURVES
+        if op["hueCurves"][key_]
+    )
+    if curves:
+        scene = in_acescct(scene, hue_curve_processor(curves).applyRGB)
+    # Color Wheels: shadows, midtones and highlights, each a colour and a level.
+    ranges = tuple(
+        (name, (*wheel_channels(w["hue"], w["strength"]), tone_value(w["level"])))
+        for name, w in zip(("shadows", "midtones", "highlights"), op["rangeWheels"])
+        if w["strength"] or w["level"]
+    )
+    if ranges:
+        scene = in_acescct(scene, tone_processor(ranges).applyRGB)
+    # Log primaries: the ASC CDL offset, gamma with black and white held as Nuke's
+    # Grade, and lift, gamma, gain and offset wheels.
+    if g["brightness"] or g["gamma"] != 1000 or any(w["strength"] for w in op["wheels"]):
+        rgb = lut_domain(scene, space, False) + np.float32(g["brightness"] / 1000)
+        if g["gamma"] != 1000:
+            rgb = np.sign(rgb) * np.abs(rgb) ** (1000 / g["gamma"])
+        for index, wheel in enumerate(op["wheels"]):
+            if not wheel["strength"]:
+                continue
+            delta = (
+                wheel["strength"]
+                / 1000
+                * np.cos(np.deg2rad(wheel["hue"] - np.array([0, 120, 240])))
+            ).astype(np.float32)
+            if index == 0:
+                rgb += (1 - rgb) * delta * 0.25
+            elif index == 1:
+                rgb = np.sign(rgb) * np.abs(rgb) ** np.exp2(-delta)
+            elif index == 2:
+                rgb *= np.exp2(delta)
+            else:
+                rgb += delta * 0.25
+        scene = lut_domain(rgb, space, True)
+    return scene
 
 
 def grade(scene, nodes, source="acesCct", histograms=None, clip_id=""):

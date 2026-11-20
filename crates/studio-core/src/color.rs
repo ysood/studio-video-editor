@@ -36,8 +36,18 @@ pub enum ColorOperation {
         pivot: Milli,
         grade: Grade,
         wheels: [ColorWheel; 4],
+        /// Highlights, shadows, whites and blacks, applied after contrast.
+        tone: ToneRanges,
         /// Master, red, green and blue control points in thousandths.
         curves: [Vec<CurvePoint>; 4],
+        /// Hue and saturation curves, applied after the RGB curves.
+        #[serde(rename = "hueCurves")]
+        #[ts(rename = "hueCurves")]
+        hue_curves: Box<HueCurves>,
+        /// Shadows, midtones and highlights wheels, applied after the curves.
+        #[serde(rename = "rangeWheels")]
+        #[ts(rename = "rangeWheels")]
+        range_wheels: [RangeWheel; 3],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         look: Option<FileLook>,
@@ -129,6 +139,81 @@ fn valid_curve(points: &[CurvePoint]) -> bool {
         && points.windows(2).all(|pair| pair[0].x < pair[1].x)
 }
 
+/// Lumetri's tone ranges, each in tenths from -1000 to 1000 (shown as -100 to 100).
+/// Each is OpenColorIO's `GradingToneTransform` range of the same name, in its log
+/// style on ACEScct, with -100 to 100 spanning the range OpenColorIO allows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ToneRanges {
+    pub highlights: i32,
+    pub shadows: i32,
+    pub whites: i32,
+    pub blacks: i32,
+}
+
+impl ToneRanges {
+    fn valid(&self) -> bool {
+        [self.highlights, self.shadows, self.whites, self.blacks]
+            .iter()
+            .all(|v| (-1000..=1000).contains(v))
+    }
+}
+
+/// Lumetri's hue and saturation curves, each OpenColorIO's `GradingHueCurveTransform`
+/// curve of the same name, in its log style on ACEScct. An empty curve changes
+/// nothing. Points run 0 to 1000 across the axis (hue as OpenColorIO measures it, red at
+/// a sixth of the way round) and 0 to 1000 up it, 500 changing nothing: a gain of 0 to
+/// 2 for the saturation and luma curves, a shift of half a turn either way for hue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct HueCurves {
+    pub hue_sat: Vec<CurvePoint>,
+    pub hue_hue: Vec<CurvePoint>,
+    pub hue_lum: Vec<CurvePoint>,
+    pub lum_sat: Vec<CurvePoint>,
+    pub sat_sat: Vec<CurvePoint>,
+}
+
+impl HueCurves {
+    fn all(&self) -> [&Vec<CurvePoint>; 5] {
+        [
+            &self.hue_sat,
+            &self.hue_hue,
+            &self.hue_lum,
+            &self.lum_sat,
+            &self.sat_sat,
+        ]
+    }
+}
+
+fn valid_hue_curve(points: &[CurvePoint]) -> bool {
+    (points.is_empty() || (2..=16).contains(&points.len()))
+        && points.iter().all(|p| p.x <= 1000 && p.y <= 1000)
+        && points.windows(2).all(|pair| pair[0].x < pair[1].x)
+}
+
+/// A shadows, midtones or highlights wheel: its colour as hue in degrees and strength
+/// in thousandths, and its level in tenths from -1000 to 1000 (shown as -100 to 100).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct RangeWheel {
+    pub hue: u16,
+    pub strength: u16,
+    pub level: i32,
+}
+
+impl RangeWheel {
+    fn valid(&self) -> bool {
+        self.hue < 360 && self.strength <= 1000 && (-1000..=1000).contains(&self.level)
+    }
+}
+
 /// Hue in degrees around the wheel and strength in thousandths from its center.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -175,6 +260,9 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                 wheels,
                 curves,
                 look,
+                tone,
+                hue_curves,
+                range_wheels,
             } => {
                 (-16000..=16000).contains(exposure)
                     && crate::white_balance::KELVIN_RANGE.contains(temperature)
@@ -183,6 +271,9 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                     && *grade == grade.clamped()
                     && wheels.iter().all(|w| w.hue < 360 && w.strength <= 1000)
                     && curves.iter().all(|p| valid_curve(p))
+                    && tone.valid()
+                    && hue_curves.all().iter().all(|p| valid_hue_curve(p))
+                    && range_wheels.iter().all(RangeWheel::valid)
                     && look.as_ref().is_none_or(FileLook::valid)
             }
             ColorOperation::Conversion { .. } => true,

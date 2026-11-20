@@ -238,3 +238,40 @@ colour's level. Saturated colours can move a little, because a gain on AP1's cha
 an adaptation in CAT02 space are different matrices. Saturation moved from linear light
 with AP1's luminance weights to the CDL's definition, so a grade with saturation away
 from 1 looks a little different after the change; the stored value is kept.
+
+## Laid out as Lumetri, on OpenColorIO's grading transforms (schema 19)
+
+The corrector is laid out as Premiere's Lumetri Color panel, with its section and
+control names, and is applied top down in the order Adobe documents for it: Basic
+Correction, then Curves, then Color Wheels. Adobe does not publish how its Highlights,
+Shadows, Whites, Blacks or curves compute, so the controls Lumetri has that the corrector
+lacked are OpenColorIO's grading transforms, which are open, documented and the
+library's own code, in their log style on ACEScct values (the encoding that style is
+made for), whatever the working space:
+
+| Section | Control | Definition |
+|---|---|---|
+| Basic Correction | Temperature, Tint | CAT02, as above |
+| | Exposure, Contrast, Pivot | as above |
+| | Highlights, Shadows, Whites, Blacks | `GradingToneTransform` ranges of the same names; -100 to 100 spans the 0.2 to 1.8 OpenColorIO allows |
+| | Saturation | ASC CDL v1.2, as above |
+| Curves | RGB Curves | as above, on the working space's values |
+| | Hue vs Sat, Hue vs Hue, Hue vs Luma, Luma vs Sat, Sat vs Sat | `GradingHueCurveTransform` curves of the same names |
+| Color Wheels | Shadows, Midtones, Highlights | `GradingToneTransform` ranges, per channel, with the slider as the range's master |
+| | Log primaries | Offset, Gamma and the Lift, Gamma, Gain and Offset wheels, as above |
+
+On a grey scale from S-Log3 these behave as Lumetri's do: Highlights move the upper
+half and leave the shadows, Shadows the reverse, Whites only the top and Blacks only the
+bottom, with grey moved by less than a tenth of a stop by any of them.
+
+Two things are this app's own and are said so. A wheel's colour becomes gains on red,
+green and blue about 1 by the cosine of each channel's angle from its hue, at most 0.8,
+OpenColorIO's limit. And around the hue circle OpenColorIO's spline overshoots across a
+long stretch between points, so a bend at red would reach into green and blue: where
+two neighbouring points both change nothing, neutral points every sixth of a turn are
+added before the curve is handed over, so a stretch drawn flat stays flat. A first
+point added to a hue curve brings neutral anchors either side, as Lumetri adds them.
+
+The log primaries (offset, gamma and the four wheels) moved from before saturation to
+after the curves and the range wheels, so a grade from schema 18 that used them together
+with saturation or curves can look a little different; no setting was lost.

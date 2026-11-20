@@ -253,6 +253,35 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 18 {
+            // v19 gives the serial corrector Lumetri's tone ranges, hue and saturation
+            // curves and range wheels. A corrector without them changes nothing there.
+            for_each_clip(value, |clip| {
+                let nodes = clip
+                    .get_mut("colorNodes")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten();
+                for node in nodes {
+                    let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) else {
+                        continue;
+                    };
+                    if op.get("type").and_then(Value::as_str) != Some("serial") {
+                        continue;
+                    }
+                    op.entry("tone").or_insert_with(|| {
+                        serde_json::json!({ "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0 })
+                    });
+                    op.entry("hueCurves").or_insert_with(|| {
+                        serde_json::json!({ "hueSat": [], "hueHue": [], "hueLum": [], "lumSat": [], "satSat": [] })
+                    });
+                    let still = serde_json::json!({ "hue": 0, "strength": 0, "level": 0 });
+                    op.entry("rangeWheels").or_insert_with(|| {
+                        serde_json::json!([still.clone(), still.clone(), still])
+                    });
+                }
+            });
+        }
         if version == 17 {
             // v18 replaces the serial corrector's channel gains (`warmth`, `tint`, in
             // thousandths of a stop) with a white balance in kelvin and Adobe tint. The

@@ -2,69 +2,104 @@ import { useState } from "react";
 import { Button, Field, Param, Section, Segmented, Select } from "../ui";
 import { BalanceWheel } from "../ui/BalanceWheel";
 import { CustomCurve } from "../ui/CustomCurve";
+import { HueCurve, type CurveAxis } from "../ui/HueCurve";
 import { keeping, lutSpaces, type Serial } from "./grade";
 
 /**
- * The corrector's numbers, in the order it applies them (`serial_correct` in the
- * worker), each defined by a published reference rather than by this app:
+ * The corrector laid out as Lumetri lays its own out, top down in the order it is
+ * applied (`serial_correct` in the worker), every control from a published reference:
  *
- * - Balance, on scene-linear light. Exposure is 2^stops. Temperature and tint name the
- *   light the shot is corrected from, adapted to 6500 K by CAT02 (CIE 159:2004), with
- *   tint in Adobe's units, so they read as Lightroom's and Camera Raw's do.
- * - Tone, on the working space's log values as grading tools apply primaries: contrast
- *   about the pivot, the ASC CDL offset, then gamma with black and white held (Nuke's
- *   Grade).
- * - Saturation, last of the primaries as the ASC CDL v1.2 orders it, by its definition:
- *   Rec. 709 luma weights on the working space's values.
+ * - Basic Correction. White balance on scene-linear light: temperature and tint name
+ *   the light the shot is corrected from, adapted to 6500 K by CAT02 (CIE 159:2004),
+ *   tint in Adobe's units. Tone: exposure as 2^stops; contrast about the pivot on the
+ *   working space's log values; highlights, shadows, whites and blacks as OpenColorIO's
+ *   tone ranges. Saturation by the ASC CDL v1.2.
+ * - Curves. RGB, then hue and saturation curves (OpenColorIO's).
+ * - Color Wheels. Shadows, midtones and highlights (OpenColorIO's tone ranges per
+ *   channel), then the log primaries Lumetri does not have: offset, gamma, and lift,
+ *   gamma, gain and offset wheels.
  *
- * `scale` is how many stored units make one shown: thousandths for most, whole kelvins
- * and tint units for the balance. `slider` is the useful part of a range that can be
- * typed far past.
+ * `scale` is how many stored units make one shown. `slider` is the useful part of a
+ * range that can be typed far past.
  */
-const groups = [
+const basic = [
   {
-    title: "Balance",
+    title: "White Balance",
     rows: [
-      { key: "exposure", label: "Exposure", unit: "stops", scale: 1000, step: 0.01, precision: 2, range: [-16, 16], slider: [-4, 4], rest: 0 },
-      { key: "temperature", label: "Temperature", unit: "K", scale: 1, step: 50, precision: 0, range: [1000, 15000], slider: [2000, 11000], rest: 6500, ramp: "temperature" },
-      { key: "tint", label: "Tint", scale: 1, step: 1, precision: 0, range: [-150, 150], slider: [-150, 150], rest: 0, ramp: "tint" },
+      { key: "temperature", at: "op", label: "Temperature", unit: "K", scale: 1, step: 50, precision: 0, range: [1000, 15000], slider: [2000, 11000], rest: 6500, ramp: "temperature" },
+      { key: "tint", at: "op", label: "Tint", scale: 1, step: 1, precision: 0, range: [-150, 150], slider: [-150, 150], rest: 0, ramp: "tint" },
     ],
   },
   {
     title: "Tone",
     rows: [
-      { key: "contrast", label: "Contrast", scale: 1000, step: 0.01, precision: 2, range: [0, 3], slider: [0, 2], rest: 1 },
-      { key: "pivot", label: "Pivot", scale: 1000, step: 0.001, precision: 3, range: [0, 1], slider: [0, 1], rest: 0.435 },
-      { key: "brightness", label: "Offset", scale: 1000, step: 0.001, precision: 3, range: [-1, 1], slider: [-0.5, 0.5], rest: 0 },
-      { key: "gamma", label: "Gamma", scale: 1000, step: 0.01, precision: 2, range: [0.1, 10], slider: [0.2, 3], rest: 1 },
+      { key: "exposure", at: "op", label: "Exposure", unit: "stops", scale: 1000, step: 0.01, precision: 2, range: [-16, 16], slider: [-4, 4], rest: 0 },
+      { key: "contrast", at: "grade", label: "Contrast", scale: 1000, step: 0.01, precision: 2, range: [0, 3], slider: [0, 2], rest: 1 },
+      { key: "pivot", at: "op", label: "Pivot", scale: 1000, step: 0.001, precision: 3, range: [0, 1], slider: [0, 1], rest: 0.435 },
+      { key: "highlights", at: "tone", label: "Highlights", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
+      { key: "shadows", at: "tone", label: "Shadows", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
+      { key: "whites", at: "tone", label: "Whites", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
+      { key: "blacks", at: "tone", label: "Blacks", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
     ],
   },
   {
     title: "Saturation",
-    rows: [{ key: "saturation", label: "Saturation", scale: 1000, step: 0.01, precision: 2, range: [0, 3], slider: [0, 2], rest: 1, ramp: "saturation" }],
+    rows: [{ key: "saturation", at: "grade", label: "Saturation", scale: 1000, step: 0.01, precision: 2, range: [0, 3], slider: [0, 2], rest: 1, ramp: "saturation" }],
   },
 ] as const;
 
-type Row = (typeof groups)[number]["rows"][number];
+/** The log primaries, after the range wheels. */
+const primaries = [
+  { key: "brightness", at: "grade", label: "Offset", scale: 1000, step: 0.001, precision: 3, range: [-1, 1], slider: [-0.5, 0.5], rest: 0 },
+  { key: "gamma", at: "grade", label: "Gamma", scale: 1000, step: 0.01, precision: 2, range: [0.1, 10], slider: [0.2, 3], rest: 1 },
+] as const;
 
-/** The corrector with one of its four wheels moved. */
+type Row = (typeof basic)[number]["rows"][number] | (typeof primaries)[number];
+
+/** Lumetri's five hue and saturation curves, by its names. */
+const hueCurves = [
+  { key: "hueSat", label: "Hue vs Sat", axis: "hue" },
+  { key: "hueHue", label: "Hue vs Hue", axis: "hue" },
+  { key: "hueLum", label: "Hue vs Luma", axis: "hue" },
+  { key: "lumSat", label: "Luma vs Sat", axis: "luma" },
+  { key: "satSat", label: "Sat vs Sat", axis: "saturation" },
+] as const satisfies readonly { key: keyof Serial["hueCurves"]; label: string; axis: CurveAxis }[];
+
+/** Lumetri's three range wheels, darkest first. */
+const ranges = ["Shadows", "Midtones", "Highlights"] as const;
+
+/** The corrector with one of its four primaries wheels moved. */
 function withWheel(op: Serial, index: number, wheel: Serial["wheels"][number]): Serial {
   const wheels: Serial["wheels"] = [...op.wheels];
   wheels[index] = wheel;
   return { ...op, wheels };
 }
 
+/** The corrector with one of its range wheels changed. */
+function withRange(op: Serial, index: number, wheel: Serial["rangeWheels"][number]): Serial {
+  const rangeWheels: Serial["rangeWheels"] = [...op.rangeWheels];
+  rangeWheels[index] = wheel;
+  return { ...op, rangeWheels };
+}
+
 /** The corrector with one of its numbers set, from the unit shown to the stored one. */
 function withValue(op: Serial, row: Row, shown: number): Serial {
   const n = Math.round(shown * row.scale);
-  return inGrade(row.key) ? { ...op, grade: { ...op.grade, [row.key]: n } } : { ...op, [row.key]: n };
+  if (row.at === "grade") return { ...op, grade: { ...op.grade, [row.key]: n } };
+  if (row.at === "tone") return { ...op, tone: { ...op.tone, [row.key]: n } };
+  return { ...op, [row.key]: n };
 }
 
 /** A row's number in the unit it is shown in. */
-const shownValue = (op: Serial, row: Row) => (inGrade(row.key) ? op.grade[row.key] : op[row.key]) / row.scale;
-
-const inGrade = (key: string): key is "brightness" | "contrast" | "gamma" | "saturation" =>
-  key === "brightness" || key === "contrast" || key === "gamma" || key === "saturation";
+function shownValue(op: Serial, row: Row): number {
+  const stored =
+    row.at === "grade"
+      ? op.grade[row.key as keyof Serial["grade"]]
+      : row.at === "tone"
+        ? op.tone[row.key as keyof Serial["tone"]]
+        : op[row.key as "exposure" | "temperature" | "tint" | "pivot"];
+  return stored / row.scale;
+}
 
 export function SerialInspector({
   op,
@@ -82,20 +117,140 @@ export function SerialInspector({
   disabled: boolean;
   commit: (s: Serial) => void;
 }) {
-  const [palette, setPalette] = useState("primaries");
+  const [palette, setPalette] = useState("basic");
+  const [hueCurve, setHueCurve] = useState<(typeof hueCurves)[number]["key"]>("hueSat");
+  const curve = hueCurves.find((c) => c.key === hueCurve)!;
+  const param = (row: Row) => (
+    <Param
+      key={row.key}
+      label={row.label}
+      unit={"unit" in row ? row.unit : undefined}
+      ramp={"ramp" in row ? row.ramp : undefined}
+      disabled={disabled}
+      value={shownValue(op, row)}
+      min={row.range[0]}
+      max={row.range[1]}
+      sliderMin={row.slider[0]}
+      sliderMax={row.slider[1]}
+      step={row.step}
+      precision={row.precision}
+      resetTo={row.rest}
+      onChange={(v) => preview?.(withValue(op, row, v))}
+      onCommit={(v) => commit(withValue(op, row, v))}
+    />
+  );
   return (
     <>
       <Segmented
-        label="Corrector palette"
+        label="Corrector section"
         value={palette}
         options={[
-          { value: "primaries", label: "Color" },
+          { value: "basic", label: "Basic" },
           { value: "curves", label: "Curves" },
+          { value: "wheels", label: "Wheels" },
           { value: "look", label: "Look" },
         ]}
         onChange={setPalette}
       />
-      {palette === "look" ? (
+      {palette === "basic" && (
+        <div className="grading-primaries">
+          {basic.map((group) => (
+            <Section key={group.title} title={group.title}>
+              {group.rows.map(param)}
+            </Section>
+          ))}
+        </div>
+      )}
+      {palette === "curves" && (
+        <div className="grading-primaries">
+          <Section title="RGB Curves">
+            <CustomCurve
+              histogram={histogram}
+              curves={op.curves}
+              disabled={disabled}
+              commit={(curves) => commit({ ...op, curves })}
+            />
+          </Section>
+          <Section title="Hue Saturation Curves">
+            <Select
+              ariaLabel="Hue saturation curve"
+              value={hueCurve}
+              options={hueCurves.map((c) => ({
+                value: c.key,
+                label: c.label + (op.hueCurves[c.key].length ? " · edited" : ""),
+              }))}
+              onChange={(v) => setHueCurve(v as typeof hueCurve)}
+            />
+            <HueCurve
+              key={curve.key}
+              label={curve.label}
+              axis={curve.axis}
+              points={op.hueCurves[curve.key]}
+              disabled={disabled}
+              commit={(points) => commit({ ...op, hueCurves: { ...op.hueCurves, [curve.key]: points } })}
+            />
+          </Section>
+        </div>
+      )}
+      {palette === "wheels" && (
+        <div className="grading-primaries">
+          <Section title="Color Wheels">
+            <div className="balance-wheels">
+              {ranges.map((label, i) => {
+                const wheel = op.rangeWheels[i]!;
+                return (
+                  <BalanceWheel
+                    key={label}
+                    label={label}
+                    value={{ hue: wheel.hue, strength: wheel.strength }}
+                    disabled={disabled}
+                    onChange={(w) => preview?.(withRange(op, i, { ...wheel, ...w }))}
+                    onCommit={(w) => commit(withRange(op, i, { ...wheel, ...w }))}
+                  />
+                );
+              })}
+            </div>
+            {/* Each wheel's brightness, as the slider beside each of Lumetri's: a row
+                apiece, since three sliders side by side do not fit an inspector. */}
+            {ranges.map((label, i) => {
+              const wheel = op.rangeWheels[i]!;
+              const level = (v: number) => withRange(op, i, { ...wheel, level: Math.round(v * 10) });
+              return (
+                <Param
+                  key={label}
+                  label={label}
+                  ramp="tone"
+                  disabled={disabled}
+                  value={wheel.level / 10}
+                  min={-100}
+                  max={100}
+                  step={0.1}
+                  precision={1}
+                  resetTo={0}
+                  onChange={(v) => preview?.(level(v))}
+                  onCommit={(v) => commit(level(v))}
+                />
+              );
+            })}
+          </Section>
+          <Section title="Log Primaries">
+            {primaries.map(param)}
+            <div className="balance-wheels serial-wheels">
+              {["Lift", "Gamma", "Gain", "Offset"].map((label, i) => (
+                <BalanceWheel
+                  key={label}
+                  label={label}
+                  value={op.wheels[i]!}
+                  disabled={disabled}
+                  onChange={(w) => preview?.(withWheel(op, i, w))}
+                  onCommit={(w) => commit(withWheel(op, i, w))}
+                />
+              ))}
+            </div>
+          </Section>
+        </div>
+      )}
+      {palette === "look" && (
         <div className="conversion-controls">
           <Field label="Lookup table">
             <Button disabled={disabled} onClick={chooseLut}>
@@ -105,18 +260,13 @@ export function SerialInspector({
           {op.look && (
             <>
               {(["input", "output"] as const).map((key) => (
-                <Field
-                  key={key}
-                  label={key === "input" ? "LUT expects" : "LUT produces"}
-                >
+                <Field key={key} label={key === "input" ? "LUT expects" : "LUT produces"}>
                   <Select
                     ariaLabel={"LUT " + key}
                     disabled={disabled}
                     options={keeping(lutSpaces, op.look![key])}
                     value={op.look![key]}
-                    onChange={(v) =>
-                      commit({ ...op, look: { ...op.look!, [key]: v } })
-                    }
+                    onChange={(v) => commit({ ...op, look: { ...op.look!, [key]: v } })}
                   />
                 </Field>
               ))}
@@ -131,51 +281,6 @@ export function SerialInspector({
               </Button>
             </>
           )}
-        </div>
-      ) : palette === "curves" ? (
-        <CustomCurve
-          histogram={histogram}
-          curves={op.curves}
-          disabled={disabled}
-          commit={(curves) => commit({ ...op, curves })}
-        />
-      ) : (
-        <div className="grading-primaries">
-          {groups.map((group) => (
-            <Section key={group.title} title={group.title}>
-              {group.rows.map((row) => (
-                <Param
-                  key={row.key}
-                  label={row.label}
-                  unit={"unit" in row ? row.unit : undefined}
-                  ramp={"ramp" in row ? row.ramp : undefined}
-                  disabled={disabled}
-                  value={shownValue(op, row)}
-                  min={row.range[0]}
-                  max={row.range[1]}
-                  sliderMin={row.slider[0]}
-                  sliderMax={row.slider[1]}
-                  step={row.step}
-                  precision={row.precision}
-                  resetTo={row.rest}
-                  onChange={(v) => preview?.(withValue(op, row, v))}
-                  onCommit={(v) => commit(withValue(op, row, v))}
-                />
-              ))}
-            </Section>
-          ))}
-          <div className="balance-wheels serial-wheels">
-            {["Lift", "Gamma", "Gain", "Offset"].map((label, i) => (
-              <BalanceWheel
-                key={label}
-                label={label}
-                value={op.wheels[i]!}
-                disabled={disabled}
-                onChange={(w) => preview?.(withWheel(op, i, w))}
-                onCommit={(w) => commit(withWheel(op, i, w))}
-              />
-            ))}
-          </div>
         </div>
       )}
     </>

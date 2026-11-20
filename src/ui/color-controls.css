@@ -141,3 +141,22 @@
     linear-gradient(to top,transparent calc(50% - var(--border-width)),var(--color-border-strong) 50%,transparent calc(50% + var(--border-width)));
 }
 .curve-plot .curve-histogram { fill:var(--channel); opacity:var(--opacity-disabled); fill-opacity:.25; }
+
+/* Lumetri's hue and saturation curves: a flat line that changes nothing, over a strip
+   of what runs across, drawn in OpenColorIO's hue order to line up with what moves. */
+.hue-curve { display: grid; gap: var(--space-3); --channel: var(--color-text-primary); }
+.hue-curve-label { font: var(--type-label); color: var(--color-text-secondary); }
+.hue-curve-plot { height: auto; aspect-ratio: 2 / 1; }
+.hue-curve-plot:focus-visible { outline: var(--border-focus-width) solid var(--color-focus); }
+.hue-curve-neutral { stroke: var(--color-border-strong); fill: none; vector-effect: non-scaling-stroke; }
+.hue-curve-plot circle { fill: var(--color-text-primary); }
+.hue-curve-strip { opacity: var(--opacity-disabled); }
+.hue-stop-red { stop-color: var(--color-grade-red); }
+.hue-stop-yellow { stop-color: var(--color-grade-yellow); }
+.hue-stop-green { stop-color: var(--color-grade-green); }
+.hue-stop-cyan { stop-color: var(--color-grade-cyan); }
+.hue-stop-blue { stop-color: var(--color-grade-blue); }
+.hue-stop-magenta { stop-color: var(--color-grade-magenta); }
+.hue-stop-luma-low, .hue-stop-saturation-low { stop-color: var(--color-viewer-matte); }
+.hue-stop-luma-high { stop-color: var(--color-text-primary); }
+.hue-stop-saturation-high { stop-color: var(--color-grade-red); }

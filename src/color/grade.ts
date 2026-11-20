@@ -111,6 +111,7 @@ export const identityCurve = () => [
 ];
 export function newSerial(): Serial {
   const wheel = () => ({ hue: 0, strength: 0 });
+  const range = () => ({ hue: 0, strength: 0, level: 0 });
   return {
     type: "serial",
     exposure: 0,
@@ -121,6 +122,9 @@ export function newSerial(): Serial {
     pivot: 435,
     grade: { ...neutral },
     wheels: [wheel(), wheel(), wheel(), wheel()],
+    tone: { highlights: 0, shadows: 0, whites: 0, blacks: 0 },
+    hueCurves: { hueSat: [], hueHue: [], hueLum: [], lumSat: [], satSat: [] },
+    rangeWheels: [range(), range(), range()],
     curves: [
       identityCurve(),
       identityCurve(),

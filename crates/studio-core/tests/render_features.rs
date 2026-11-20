@@ -3415,6 +3415,9 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
                 wheels: [color::ColorWheel::default(); 4],
                 curves: [line(), line(), line(), line()],
                 look: None,
+                tone: color::ToneRanges::default(),
+                hue_curves: Box::default(),
+                range_wheels: [color::RangeWheel::default(); 3],
             },
         }],
         expected: None,
@@ -3458,6 +3461,37 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
     });
     assert_eq!(graded.managed.as_ref().unwrap().bakes[0].path, live);
+
+    // Lumetri's controls reach the file through the same table: the midtones wheel's
+    // level, OpenColorIO's tone range, lifts the grey, and putting it back puts it back.
+    let graded_nodes = s
+        .project()
+        .first_sequence()
+        .clips()
+        .find(|(_, c)| c.id == clip)
+        .unwrap()
+        .1
+        .color_nodes
+        .clone();
+    let mut lifted = graded_nodes.clone();
+    if let color::ColorOperation::Serial { range_wheels, .. } = &mut lifted[0].operation {
+        range_wheels[1].level = 500;
+    }
+    s.apply(EditCommand::SetClipColorNodes {
+        clip_id: clip,
+        nodes: lifted,
+        expected: None,
+    });
+    let (_, midtones) = render(&s, "midtones.mp4");
+    assert!(
+        midtones > after.saturating_add(10),
+        "a midtones level of +50 lifts {after} to {midtones}"
+    );
+    s.apply(EditCommand::SetClipColorNodes {
+        clip_id: clip,
+        nodes: graded_nodes,
+        expected: None,
+    });
 
     // A grade being dragged is the same table, as numbers from a worker that is kept
     // running: nothing jumps when the slider is let go, and after the first, one is

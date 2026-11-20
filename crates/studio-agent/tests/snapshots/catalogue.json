@@ -341,6 +341,10 @@
                   "grade": {
                     "$ref": "#/$defs/Grade"
                   },
+                  "hueCurves": {
+                    "$ref": "#/$defs/HueCurves",
+                    "description": "Hue and saturation curves, applied after the RGB curves."
+                  },
                   "look": {
                     "anyOf": [
                       {
@@ -355,6 +359,15 @@
                     "format": "int32",
                     "type": "integer"
                   },
+                  "rangeWheels": {
+                    "description": "Shadows, midtones and highlights wheels, applied after the curves.",
+                    "items": {
+                      "$ref": "#/$defs/RangeWheel"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
                   "temperature": {
                     "description": "The light the shot is corrected from, in kelvin, 1000 to 15000: 6500 changes\nnothing, lower makes the picture cooler. A CAT02 chromatic adaptation.",
                     "format": "int32",
@@ -364,6 +377,10 @@
                     "description": "Green to magenta in Lightroom's units, -150 to 150 (3000 to one Duv): positive\nmakes the picture more magenta.",
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "tone": {
+                    "$ref": "#/$defs/ToneRanges",
+                    "description": "Highlights, shadows, whites and blacks, applied after contrast."
                   },
                   "type": {
                     "const": "serial",
@@ -386,7 +403,10 @@
                   "pivot",
                   "grade",
                   "wheels",
-                  "curves"
+                  "tone",
+                  "curves",
+                  "hueCurves",
+                  "rangeWheels"
                 ],
                 "type": "object"
               },
@@ -612,6 +632,50 @@
             ],
             "type": "object"
           },
+          "HueCurves": {
+            "additionalProperties": false,
+            "description": "Lumetri's hue and saturation curves, each OpenColorIO's `GradingHueCurveTransform`\ncurve of the same name, in its log style on ACEScct. An empty curve changes\nnothing. Points run 0 to 1000 across the axis (hue as OpenColorIO measures it, red at\na sixth of the way round) and 0 to 1000 up it, 500 changing nothing: a gain of 0 to\n2 for the saturation and luma curves, a shift of half a turn either way for hue.",
+            "properties": {
+              "hueHue": {
+                "items": {
+                  "$ref": "#/$defs/CurvePoint"
+                },
+                "type": "array"
+              },
+              "hueLum": {
+                "items": {
+                  "$ref": "#/$defs/CurvePoint"
+                },
+                "type": "array"
+              },
+              "hueSat": {
+                "items": {
+                  "$ref": "#/$defs/CurvePoint"
+                },
+                "type": "array"
+              },
+              "lumSat": {
+                "items": {
+                  "$ref": "#/$defs/CurvePoint"
+                },
+                "type": "array"
+              },
+              "satSat": {
+                "items": {
+                  "$ref": "#/$defs/CurvePoint"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "hueSat",
+              "hueHue",
+              "hueLum",
+              "lumSat",
+              "satSat"
+            ],
+            "type": "object"
+          },
           "LutSpace": {
             "oneOf": [
               {
@@ -635,6 +699,34 @@
               }
             ]
           },
+          "RangeWheel": {
+            "additionalProperties": false,
+            "description": "A shadows, midtones or highlights wheel: its colour as hue in degrees and strength\nin thousandths, and its level in tenths from -1000 to 1000 (shown as -100 to 100).",
+            "properties": {
+              "hue": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "level": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "strength": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hue",
+              "strength",
+              "level"
+            ],
+            "type": "object"
+          },
           "Tone": {
             "additionalProperties": false,
             "description": "How far one channel's dark, middle and bright parts are moved, each from -1000 to\n1000 as the master curve's are.",
@@ -656,6 +748,35 @@
               "shadows",
               "midtones",
               "highlights"
+            ],
+            "type": "object"
+          },
+          "ToneRanges": {
+            "additionalProperties": false,
+            "description": "Lumetri's tone ranges, each in tenths from -1000 to 1000 (shown as -100 to 100).\nEach is OpenColorIO's `GradingToneTransform` range of the same name, in its log\nstyle on ACEScct, with -100 to 100 spanning the range OpenColorIO allows.",
+            "properties": {
+              "blacks": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "highlights": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "shadows": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "whites": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "highlights",
+              "shadows",
+              "whites",
+              "blacks"
             ],
             "type": "object"
           }
@@ -4548,5 +4669,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.23.0"
+  "version": "2.24.0"
 }
