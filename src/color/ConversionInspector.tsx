@@ -22,73 +22,91 @@ const spaces: { id: LutSpace; gamut: string; transfer: string }[] = [
   { id: "srgbGraphic", gamut: "Rec. 709", transfer: "sRGB · 100 nit" },
 ];
 type Conversion = Extract<ColorOperation, { type: "conversion" }>;
+
+/** Stands for "take what arrives", since a select cannot hold an empty value. */
+const FOLLOW = "follow";
+
+/**
+ * A colour space transform, laid out as Resolve lays its own out: the input's colour
+ * space and gamma, then the output's. The input can be left to follow what arrives,
+ * the media's own profile or the node before, and says which and what it is; choosing
+ * a value instead assigns it, reading what arrives as that.
+ */
 export function ConversionInspector({
   op,
   disabled,
   commit,
   upstream,
+  upstreamFrom,
 }: {
   upstream: LutSpace | null;
+  upstreamFrom: "source" | "node";
   op: Conversion;
   disabled: boolean;
   commit: (op: Conversion) => void;
 }) {
+  const gamuts = [...new Set(spaces.map((s) => s.gamut))];
+  const inherited = spaces.find((s) => s.id === upstream);
+  const from = upstreamFrom === "source" ? "From source" : "From previous node";
+  const input = spaces.find((s) => s.id === op.input);
+  const output = spaces.find((s) => s.id === op.output);
+  const set = (side: "input" | "output", id: LutSpace | null) => commit({ ...op, [side]: id });
+  // The first space of a gamut, for when only the gamut is chosen.
+  const firstOf = (gamut: string) => spaces.find((s) => s.gamut === gamut)?.id ?? null;
+  const transfersOf = (gamut: string | undefined) =>
+    spaces.filter((s) => s.gamut === gamut).map((s) => ({ value: s.id, label: s.transfer }));
+
   return (
     <div className="conversion-controls">
-      {(["input", "output"] as const).map((side) => {
-        const inherited = spaces.find((s) => s.id === upstream);
-        const space = spaces.find((s) => s.id === op[side]);
-        const choices = [...new Set(spaces.map((s) => s.gamut))].map(
-          (gamut) => ({ value: gamut, label: gamut }),
-        );
-        const change = (id: LutSpace | null) => commit({ ...op, [side]: id });
-        return (
-          <fieldset key={side}>
-            <legend>{side === "input" ? "Input" : "Output"}</legend>
-            <Field label="Color gamut">
-              <Select
-                ariaLabel={side + " gamut"}
-                disabled={disabled}
-                options={
-                  side === "input"
-                    ? [
-                        {
-                          value: "auto",
-                          label: inherited
-                            ? "Upstream · " + inherited.gamut
-                            : "Follow upstream",
-                        },
-                        ...choices,
-                      ]
-                    : choices
-                }
-                value={space?.gamut ?? "auto"}
-                onChange={(gamut) =>
-                  change(spaces.find((s) => s.gamut === gamut)?.id ?? null)
-                }
-              />
-            </Field>
-            {side === "input" && !space && inherited && (
-              <Field label="Transfer">
-                <span>{inherited.transfer}</span>
-              </Field>
-            )}
-            {space && (
-              <Field label="Transfer">
-                <Select
-                  ariaLabel={side + " transfer"}
-                  disabled={disabled}
-                  options={spaces
-                    .filter((s) => s.gamut === space.gamut)
-                    .map((s) => ({ value: s.id, label: s.transfer }))}
-                  value={space.id}
-                  onChange={(v) => change(v as LutSpace)}
-                />
-              </Field>
-            )}
-          </fieldset>
-        );
-      })}
+      <Field label="Input Color Space">
+        <Select
+          ariaLabel="Input color space"
+          disabled={disabled}
+          options={[
+            { value: FOLLOW, label: inherited ? `${from} · ${inherited.gamut}` : from },
+            ...gamuts.map((gamut) => ({ value: gamut, label: gamut })),
+          ]}
+          value={input?.gamut ?? FOLLOW}
+          onChange={(gamut) => set("input", gamut === FOLLOW ? null : firstOf(gamut))}
+        />
+      </Field>
+      <Field label="Input Gamma">
+        <Select
+          ariaLabel="Input gamma"
+          disabled={disabled}
+          options={
+            input
+              ? transfersOf(input.gamut)
+              : [
+                  { value: FOLLOW, label: inherited ? `${from} · ${inherited.transfer}` : from },
+                  ...transfersOf(inherited?.gamut),
+                ]
+          }
+          value={input?.id ?? FOLLOW}
+          onChange={(id) => set("input", id === FOLLOW ? null : (id as LutSpace))}
+        />
+      </Field>
+      <Field label="Output Color Space">
+        <Select
+          ariaLabel="Output color space"
+          disabled={disabled}
+          options={gamuts.map((gamut) => ({ value: gamut, label: gamut }))}
+          value={output?.gamut ?? gamuts[0]!}
+          onChange={(gamut) => {
+            const id = firstOf(gamut);
+            if (id) set("output", id);
+          }}
+        />
+      </Field>
+      <Field label="Output Gamma">
+        <Select
+          ariaLabel="Output gamma"
+          disabled={disabled}
+          options={transfersOf(output?.gamut)}
+          value={op.output}
+          onChange={(id) => set("output", id as LutSpace)}
+        />
+      </Field>
       {(op.output === "finishedRec709" || op.output === "srgbGraphic") && (
         <p>ACES 2 SDR rendering · 100 cd/m²</p>
       )}

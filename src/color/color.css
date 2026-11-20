@@ -186,7 +186,7 @@
   container-type: inline-size;
 }
 
-.grading-primaries, .conversion-controls, .conversion-controls fieldset {
+.grading-primaries, .conversion-controls {
   display: grid;
   gap: var(--space-5);
 }
@@ -201,13 +201,6 @@
   color: var(--color-text-secondary);
   font: var(--type-caption);
 }
-.conversion-controls fieldset {
-  margin: 0;
-  min-width: 0;
-  padding: var(--space-5);
-  border: var(--border-width) solid var(--color-border-strong);
-}
-.conversion-controls legend { padding-inline: var(--space-3); font: var(--type-heading); }
 .conversion-controls p { margin: 0; color: var(--color-text-secondary); }
 .grade-bottom { display:grid; min-height:0; }
 .grade-bottom[data-managed="true"] { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); }

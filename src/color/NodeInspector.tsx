@@ -23,12 +23,15 @@ export function NodeInspector({
   preview,
   chooseLut,
   upstream,
+  upstreamFrom,
 }: {
   node: ColorNode;
   /** Show the node as it would be, without writing it: for a control being dragged. */
   preview?: (node: ColorNode) => void;
   histogram?: number[][];
   upstream: import("../bindings/LutSpace").LutSpace | null;
+  /** Whether what reaches the node is the media itself or a node before it. */
+  upstreamFrom: "source" | "node";
   disabled: boolean;
   update: (node: ColorNode) => void;
   chooseLut: () => void;
@@ -66,6 +69,7 @@ export function NodeInspector({
       {op.type === "conversion" && (
         <ConversionInspector
           upstream={upstream}
+          upstreamFrom={upstreamFrom}
           op={op}
           disabled={disabled}
           commit={(operation) => update({ ...node, operation })}

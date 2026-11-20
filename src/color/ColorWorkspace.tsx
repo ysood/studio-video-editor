@@ -129,6 +129,12 @@ export function ColorWorkspace() {
       : automatic.includes("Rec. 709")
         ? "finishedRec709"
         : null);
+  // Where a node's signal comes from: the media's own profile, or a node before it.
+  const upstreamFrom: "source" | "node" =
+    previousConversion?.operation.type === "conversion" ||
+    (index > 0 && nodes.slice(0, index).some((n) => n.enabled))
+      ? "node"
+      : "source";
   const upstream: LutSpace | null =
     previousConversion?.operation.type === "conversion"
       ? previousConversion.operation.output
@@ -396,6 +402,7 @@ export function ColorWorkspace() {
               histogram={scope?.histograms[clip.id + "/" + node.id]}
               key={clip.id + node.id}
               upstream={upstream}
+              upstreamFrom={upstreamFrom}
               node={node}
               disabled={locked}
               update={update}
