@@ -387,8 +387,16 @@ pub(crate) fn contact_sheet(ctx: &Context<'_>, arguments: Value) -> Result<Value
     let rate = target.sequence.format.frame_rate;
     let shown: Vec<Value> = (0..frames)
         .map(|index| {
-            let frame =
-                target.clip.start + target.clip.duration * Frame::from(index) / Frame::from(frames);
+            let clip = target.clip;
+            let frame = if clip.ramp == 0 {
+                clip.start + clip.duration * Frame::from(index) / Frame::from(frames)
+            } else {
+                // The sheet is cut evenly through the media, and a ramped clip does not
+                // go through its media evenly: each picture is found where the clip
+                // shows it, which is not an even step along the timeline.
+                let into = clip.source_duration() * Frame::from(index) / Frame::from(frames);
+                clip.start + clip.timeline_offset_for(into).clamp(0, clip.duration - 1)
+            };
             json!({ "frame": frame, "timecode": timecode(frame, rate) })
         })
         .collect();

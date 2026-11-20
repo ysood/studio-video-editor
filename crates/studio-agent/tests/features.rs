@@ -1995,6 +1995,36 @@ fn a_value_brought_inside_its_range_is_said_to_have_been() {
 }
 
 #[test]
+fn a_ramp_or_a_transform_brought_inside_its_range_is_said_to_have_been() {
+    let mut session = session();
+    let out = ok(
+        &mut session,
+        "clip.set_ramp",
+        json!({ "clipIds": ["V1#1"], "ramp": 5000 }),
+    );
+    assert!(
+        out["notes"][0].as_str().unwrap().contains("limited to 900"),
+        "{out}"
+    );
+
+    let out = ok(
+        &mut session,
+        "clip.set_transform",
+        json!({ "clipIds": ["V1#1"], "opacity": 5000, "rotation": 90000 }),
+    );
+    let notes = out["notes"].as_array().expect("a note about the opacity");
+    assert_eq!(notes.len(), 1, "the rotation landed as written: {notes:?}");
+    assert!(notes[0].as_str().unwrap().contains("opacity"), "{notes:?}");
+
+    let out = ok(
+        &mut session,
+        "clip.set_transform",
+        json!({ "clipIds": ["V1#1"], "opacity": 500 }),
+    );
+    assert!(out.get("notes").is_none(), "{out}");
+}
+
+#[test]
 fn a_clip_with_no_room_to_grow_says_it_stopped_short() {
     // The first clip ends at 60 and the next starts at 100. At a tenth of the speed it
     // would be ten times as long, and it stops at its neighbour instead.

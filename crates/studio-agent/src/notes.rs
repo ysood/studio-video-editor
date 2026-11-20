@@ -12,8 +12,9 @@
 use studio_core::edit::EditCommand;
 use studio_core::effect::Effect;
 use studio_core::ids::ClipId;
-use studio_core::model::{units, Clip, Project};
+use studio_core::model::{units, Clip, Offset, Project, Scale, Transform};
 use studio_core::select;
+use studio_core::Milli;
 
 fn name(project: &Project, id: ClipId) -> String {
     project
@@ -110,9 +111,122 @@ pub fn notes(before: &Project, after: &Project, command: &EditCommand) -> Vec<St
                 }
             }
         }
+        EditCommand::SetClipsRamp { clip_ids, ramp } => {
+            for id in clip_ids {
+                if let Some(now) = clip(after, *id).filter(|c| c.ramp != *ramp) {
+                    out.push(format!(
+                        "{}: the ramp was limited to {}, the nearest allowed",
+                        name(after, *id),
+                        now.ramp
+                    ));
+                }
+            }
+        }
+        EditCommand::SetClipsDissolve { clip_ids, frames } => {
+            for id in clip_ids {
+                let Some(now) = clip(after, *id) else {
+                    continue;
+                };
+                if *frames > 0 && now.fade_in < *frames {
+                    out.push(format!(
+                        "{}: the dissolve was shortened to {} frames to fit the clip",
+                        name(after, *id),
+                        now.fade_in
+                    ));
+                }
+            }
+        }
+        EditCommand::SetClipsTransform {
+            clip_ids,
+            position,
+            scale,
+            rotation,
+            anchor,
+            opacity,
+        } => {
+            let asked = Asked {
+                position: *position,
+                scale: *scale,
+                rotation: *rotation,
+                anchor: *anchor,
+                opacity: *opacity,
+            };
+            for id in clip_ids {
+                if let Some(now) = clip(after, *id) {
+                    out.extend(asked.differs(&now.transform, &name(after, *id)));
+                }
+            }
+        }
+        EditCommand::SetClipKeyframe {
+            clip_id,
+            frame,
+            position,
+            scale,
+            rotation,
+            anchor,
+            opacity,
+            ..
+        } => {
+            let asked = Asked {
+                position: *position,
+                scale: *scale,
+                rotation: *rotation,
+                anchor: *anchor,
+                opacity: *opacity,
+            };
+            if let Some(now) = clip(after, *clip_id) {
+                let at = *frame - now.start;
+                if let Some(key) = now.keyframes.iter().find(|k| k.at == at) {
+                    out.extend(asked.differs(&key.transform, &name(after, *clip_id)));
+                }
+            }
+        }
         _ => {}
     }
     out
+}
+
+/// The parts of a transform a caller named, to be held against what was stored.
+struct Asked {
+    position: Option<Offset>,
+    scale: Option<Scale>,
+    rotation: Option<Milli>,
+    anchor: Option<Offset>,
+    opacity: Option<Milli>,
+}
+
+impl Asked {
+    /// One sentence for each part that did not land as written.
+    fn differs(&self, stored: &Transform, clip: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut say = |part: &str, now: String| {
+            out.push(format!(
+                "{clip}: {part} was brought inside its range; it is now {now}"
+            ));
+        };
+        if self.position.is_some_and(|p| p != stored.position) {
+            say(
+                "position",
+                format!("{}, {}", stored.position.x, stored.position.y),
+            );
+        }
+        if self.scale.is_some_and(|s| s != stored.scale) {
+            say("scale", format!("{}, {}", stored.scale.x, stored.scale.y));
+        }
+        if self.rotation.is_some_and(|r| r != stored.rotation) {
+            say("rotation", stored.rotation.to_string());
+        }
+        if self.anchor.is_some_and(|a| a != stored.anchor) {
+            say(
+                "anchor",
+                format!("{}, {}", stored.anchor.x, stored.anchor.y),
+            );
+        }
+        if self.opacity.is_some_and(|o| o != stored.opacity) {
+            say("opacity", stored.opacity.to_string());
+        }
+        out
+    }
 }
 
 fn described(effect: &Effect) -> String {
