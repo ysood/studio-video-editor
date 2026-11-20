@@ -36,6 +36,10 @@ import { DraftQueue } from "./drafts";
 import { NodeInspector } from "./NodeInspector";
 import "./color.css";
 
+/** How long the playhead rests before its scopes are worked out, so a scrub is not a
+ *  read of every frame it passes. */
+const SCOPE_REST_MS = 120;
+
 export function ColorWorkspace() {
   const sequence = useActiveSequence();
   const snapshot = useEditor((s) => s.snapshot);
@@ -80,6 +84,24 @@ export function ColorWorkspace() {
   const [before, setBefore] = useState<string | null>(null);
   const locked = !clip || !!shot?.track.locked || playing;
   const managed = !!sequence?.managedColor;
+  const live = !isBrowserPreview && managed && playsGraded(sequence);
+  // The scopes of the frame at rest, as the document grades it: read once from the
+  // file, then a few milliseconds through the table, so they keep up with the playhead.
+  useEffect(() => {
+    if (!live || !sequence || playing) return;
+    const sequenceId = sequence.id;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void ipc
+        .viewerScopes(sequenceId, playhead)
+        .then((scopes) => current && setScope(scopes))
+        .catch(() => {});
+    }, SCOPE_REST_MS);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [live, sequence, playhead, playing, snapshot?.project]);
   const media = snapshot?.project.media.find(
     (asset) => asset.id === clip?.source.mediaId,
   );
@@ -148,9 +170,14 @@ export function ColorWorkspace() {
   }
   // A grade being dragged is shown on the player from a table of its own, the newest
   // position only, and nothing still waiting once the value is set (see drafts.ts).
+  // Each draft also brings back the scopes of the frame it was made at, from the same
+  // table, so they move with the picture.
   const drafts = useRef(
-    new DraftQueue((draft: { sequenceId: string; clipId: string; nodes: ColorNode[] }) =>
-      ipc.viewerDraftTable(draft.sequenceId, draft.clipId, draft.nodes),
+    new DraftQueue(
+      async (draft: { sequenceId: string; clipId: string; nodes: ColorNode[]; frame: number }) => {
+        const scopes = await ipc.viewerDraftTable(draft.sequenceId, draft.clipId, draft.nodes, draft.frame);
+        if (scopes) setScope(scopes);
+      },
     ),
   );
   function update(next: ColorNode) {
@@ -164,6 +191,7 @@ export function ColorWorkspace() {
       sequenceId: sequence.id,
       clipId: clip.id,
       nodes: nodes.map((n) => (n.id === next.id ? next : n)),
+      frame: useEditor.getState().playhead,
     });
     // The rendered still from before the drag would hide the drag's grade.
     if (starts) clearExactFrame();
@@ -327,7 +355,9 @@ export function ColorWorkspace() {
           <div className="color-picture">
             <PictureViewer
               grading
-              onScopes={setScope}
+              // Where the player shows the grade itself the scopes are worked out live
+              // (below); a rendered frame is only their source where it is not.
+              onScopes={live ? undefined : setScope}
               onFrameState={setFrameState}
               bypassClip={before === clip?.id ? before : null}
             />
@@ -569,7 +599,10 @@ export function ColorWorkspace() {
                   ? managed
                     ? "Graded playback"
                     : "Playback · pause to see the rendered grade"
-                  : {
+                  : live && frameState === "source"
+                    ? // The picture is the grade, live: there is nothing to say.
+                      ""
+                    : {
                       source: "Source preview",
                       rendering: "Rendering frame…",
                       unavailable: "Graded preview unavailable",

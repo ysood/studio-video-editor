@@ -56,6 +56,7 @@ pub fn run() {
             commands::viewer_sync,
             commands::viewer_table,
             commands::viewer_draft_table,
+            commands::viewer_scopes,
             commands::font_families,
             review::viewer_review,
             commands::viewer_set_hidden,

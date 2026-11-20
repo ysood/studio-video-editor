@@ -13,6 +13,7 @@ import type { ChatToolRun } from "../bindings/ChatToolRun";
 import type { ChatStatus } from "../bindings/ChatStatus";
 import type { TurnEnd } from "../bindings/TurnEnd";
 import type { ColorNode } from "../bindings/ColorNode";
+import type { ScopeTrace } from "../bindings/ScopeTrace";
 import type { CommandError } from "../bindings/CommandError";
 import type { DocumentChanged } from "../bindings/DocumentChanged";
 import type { EditCommand } from "../bindings/EditCommand";
@@ -108,10 +109,14 @@ export const ipc = {
   viewerReview: (sequenceId: string | null, token: number) => invoke<string | null>("viewer_review", {sequenceId, token}),
   /**
    * Show a clip's grade as it would be with these nodes, without writing them to the
-   * document: for a control that is still being dragged.
+   * document: for a control that is still being dragged. Given the frame, answers the
+   * scopes of that frame as the draft makes it.
    */
-  viewerDraftTable: (sequenceId: string, clipId: string, nodes: ColorNode[]) =>
-    invoke<boolean>("viewer_draft_table", { sequenceId, clipId, nodes }),
+  viewerDraftTable: (sequenceId: string, clipId: string, nodes: ColorNode[], frame: number | null = null) =>
+    invoke<ScopeTrace | null>("viewer_draft_table", { sequenceId, clipId, nodes, frame }),
+  /** The scopes of the picture at a frame as the document grades it, worked out live. */
+  viewerScopes: (sequenceId: string, frame: number) =>
+    invoke<ScopeTrace | null>("viewer_scopes", { sequenceId, frame }),
   /** The font families installed on this machine, for a title to choose from. */
   fontFamilies: () => invoke<string[]>("font_families"),
   /**

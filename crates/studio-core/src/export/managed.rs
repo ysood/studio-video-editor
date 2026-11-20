@@ -19,7 +19,7 @@ pub use drafts::crash_draft_worker;
 pub use drafts::{draft_cube, warm_drafts};
 pub(crate) use tables::bake_for;
 use tables::bake_missing;
-pub use tables::{prepare_tables, table_at, Bake};
+pub use tables::{prepare_tables, source_at, table_at, Bake, SourceFrame};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ManagedFrames {
@@ -58,7 +58,7 @@ pub struct Layer {
     pub clip: Clip,
 }
 
-pub(super) fn interpretation(
+pub(crate) fn interpretation(
     media: &MediaAsset,
     clip: &Clip,
 ) -> Result<(LutSpace, String), RenderError> {

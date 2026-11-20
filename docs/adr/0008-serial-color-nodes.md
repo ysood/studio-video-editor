@@ -74,7 +74,12 @@ What it costs, and where the frame server is still used:
   sequence. A dissolve or a soft mask over a graded clip differs slightly from the
   master for that reason.
 - A table cannot blur or sharpen, so those stay filters beside it.
-- The scopes were drawn by the frame server and are not drawn for a frame FFmpeg drew.
+- Scopes, where the player shows the grade itself, are worked out live: the source
+  frame under the playhead is read back once at 512 by 256 with the clip's own
+  decoding, and taken through the same table the player wears, in memory, on every
+  position of a drag and whenever the playhead rests. On the S-Log3 test clip they
+  match the exporter's rendered frame to 2.3 in 255 on average. Elsewhere they are read
+  off the rendered frame.
 - `STUDIO_COLOR_REFERENCE=1` makes the frame server draw everything, for checking a
   table against it.
 

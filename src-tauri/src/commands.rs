@@ -918,9 +918,10 @@ pub fn viewer_draft_table(
     sequence_id: SequenceId,
     clip_id: studio_core::ClipId,
     nodes: Vec<studio_core::color::ColorNode>,
+    frame: Option<i64>,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
-) -> CommandResult<bool> {
+) -> CommandResult<Option<ScopeTrace>> {
     let asked = TABLE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let project = {
         let slot = state.session();
@@ -931,19 +932,164 @@ pub fn viewer_draft_table(
             .clone()
     };
     let Some(sequence) = project.sequence(sequence_id) else {
-        return Ok(false);
+        return Ok(None);
     };
-    match studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)? {
+    let table = studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)?;
+    // The scopes of the same draft, from the same table, when the frame is given: they
+    // follow the drag as the picture does.
+    let scopes = match (frame, state.ffmpeg()) {
+        (Some(frame), Some(ffmpeg)) => {
+            match studio_core::export::managed::source_at(&project, sequence, frame)? {
+                Some(source) if source.clip == clip_id => table_scopes(
+                    &ffmpeg,
+                    &source,
+                    table
+                        .as_ref()
+                        .map(|(size, values)| (*size as usize, values.as_slice())),
+                ),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    match table {
         Some((size, values)) => {
             let size = size as usize;
             lay_table(&window, asked, Table::Draft { size, values });
-            Ok(true)
         }
-        None => {
-            lay_table(&window, asked, Table::File(None));
-            Ok(false)
+        None => lay_table(&window, asked, Table::File(None)),
+    }
+    Ok(scopes)
+}
+
+/// The size the picture is read back at for its scopes: more samples than a scope's
+/// 96 columns can show, and quick to read and to take through a table.
+const SCOPE_SAMPLE: (usize, usize) = (512, 256);
+
+/// The source frame last read back, as 16 bit RGB. Dragging a grade asks for the scopes
+/// of one frame many times; reading it from the file is the slow part, and is done once.
+static SCOPE_SOURCE: std::sync::Mutex<Option<ReadBack>> = std::sync::Mutex::new(None);
+
+/// A source frame read back: which file, how far in, decoded how, and its pixels.
+struct ReadBack {
+    path: String,
+    micros: i64,
+    decoding: String,
+    pixels: Vec<u16>,
+}
+
+/// The picture at a frame, read small from its file and decoded as its table expects.
+fn scope_source(
+    ffmpeg: &std::path::Path,
+    source: &studio_core::export::managed::SourceFrame,
+) -> Option<Vec<u16>> {
+    let mut cached = SCOPE_SOURCE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(read) = cached.as_ref() {
+        if read.path == source.path
+            && read.micros == source.micros
+            && read.decoding == source.decoding
+        {
+            return Some(read.pixels.clone());
         }
     }
+    let (width, height) = SCOPE_SAMPLE;
+    let out = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-v", "error", "-ss"])
+        .arg(format!("{:.6}", source.micros as f64 / 1_000_000.0))
+        .arg("-i")
+        .arg(format!("file:{}", source.path))
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &format!(
+                "scale={width}:{height}:flags=area:{},format=rgb48le",
+                source.decoding
+            ),
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.len() != width * height * 6 {
+        return None;
+    }
+    let pixels: Vec<u16> = out
+        .stdout
+        .chunks_exact(2)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .collect();
+    *cached = Some(ReadBack {
+        path: source.path.clone(),
+        micros: source.micros,
+        decoding: source.decoding.clone(),
+        pixels: pixels.clone(),
+    });
+    Some(pixels)
+}
+
+/// The scopes of the picture at a frame as a table makes it: the source frame read
+/// back small, taken through the table in memory. Milliseconds once the frame has
+/// been read, so they can follow a grade being dragged as the picture does.
+fn table_scopes(
+    ffmpeg: &std::path::Path,
+    source: &studio_core::export::managed::SourceFrame,
+    table: Option<(usize, &[f32])>,
+) -> Option<ScopeTrace> {
+    let pixels = scope_source(ffmpeg, source)?;
+    let signal = match table {
+        Some((size, values)) => studio_core::scopes::through_table(&pixels, size, values),
+        None => pixels.iter().map(|&v| f32::from(v) / 65535.0).collect(),
+    };
+    let (width, height) = SCOPE_SAMPLE;
+    Some(ScopeTrace {
+        size: studio_core::scopes::SIZE,
+        traces: studio_core::scopes::signal_traces(&signal, width, height)?,
+        histograms: Default::default(),
+    })
+}
+
+/// The scopes of the picture at a frame, graded as the document has it, for a managed
+/// sequence the player shows by itself. None where one clip is not the whole picture.
+#[tauri::command(async)]
+pub fn viewer_scopes(
+    sequence_id: SequenceId,
+    frame: i64,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<ScopeTrace>> {
+    let project = {
+        let slot = state.session();
+        slot.as_ref()
+            .ok_or_else(no_project)?
+            .editor
+            .project()
+            .clone()
+    };
+    let Some(sequence) = project.sequence(sequence_id) else {
+        return Ok(None);
+    };
+    let Some(source) = studio_core::export::managed::source_at(&project, sequence, frame)? else {
+        return Ok(None);
+    };
+    let Some(ffmpeg) = state.ffmpeg() else {
+        return Ok(None);
+    };
+    let nodes = sequence
+        .clips()
+        .find(|(_, clip)| clip.id == source.clip)
+        .map(|(_, clip)| clip.color_nodes.clone())
+        .unwrap_or_default();
+    let table = studio_core::export::managed::draft_cube(&project, sequence, source.clip, nodes)?;
+    Ok(table_scopes(
+        &ffmpeg,
+        &source,
+        table
+            .as_ref()
+            .map(|(size, values)| (*size as usize, values.as_slice())),
+    ))
 }
 
 /// Lay the colour table of the clip under a frame over the player's picture, so a

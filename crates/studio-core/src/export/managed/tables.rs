@@ -127,19 +127,7 @@ pub fn table_at(
     sequence: &crate::Sequence,
     frame: Frame,
 ) -> Result<Option<std::path::PathBuf>, RenderError> {
-    if sequence.managed_color.is_none() {
-        return Ok(None);
-    }
-    let mut showing = sequence
-        .tracks
-        .iter()
-        .filter(|track| track.enabled && track.kind == crate::TrackKind::Video)
-        .flat_map(|track| &track.clips)
-        .filter(|clip| clip.enabled && (clip.start..clip.end()).contains(&frame));
-    let (Some(clip), None) = (showing.next(), showing.next()) else {
-        return Ok(None);
-    };
-    let Some(media) = project.media(clip.source.media_id()) else {
+    let Some((clip, media)) = sole_picture(project, sequence, frame) else {
         return Ok(None);
     };
     let Some((bake, _)) = bake_for(media, clip, false)? else {
@@ -148,6 +136,58 @@ pub fn table_at(
     bake_missing(std::slice::from_ref(&bake))
         .map_err(|e| RenderError::InvalidSettings(e.to_string()))?;
     Ok(Some(bake.path))
+}
+
+/// The one clip that is the whole picture at a frame of a managed sequence, and its
+/// media. None when the sequence is not managed, or nothing or more than one clip is
+/// showing there.
+fn sole_picture<'a>(
+    project: &'a crate::Project,
+    sequence: &'a crate::Sequence,
+    frame: Frame,
+) -> Option<(&'a Clip, &'a MediaAsset)> {
+    sequence.managed_color?;
+    let mut showing = sequence
+        .tracks
+        .iter()
+        .filter(|track| track.enabled && track.kind == crate::TrackKind::Video)
+        .flat_map(|track| &track.clips)
+        .filter(|clip| clip.enabled && (clip.start..clip.end()).contains(&frame));
+    let (Some(clip), None) = (showing.next(), showing.next()) else {
+        return None;
+    };
+    Some((clip, project.media(clip.source.media_id())?))
+}
+
+/// Where the picture at a frame comes from, for reading it back small: the clip, the
+/// file, how far into it, and how its values are to be decoded so they are the ones
+/// the clip's colour table expects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceFrame {
+    pub clip: crate::ClipId,
+    pub path: String,
+    pub micros: crate::Micros,
+    /// The options for FFmpeg's `scale` that turn the file's values into the table's.
+    pub decoding: String,
+}
+
+/// The source of the picture at a frame, when one clip is the whole of it.
+pub fn source_at(
+    project: &crate::Project,
+    sequence: &crate::Sequence,
+    frame: Frame,
+) -> Result<Option<SourceFrame>, RenderError> {
+    let Some((clip, media)) = sole_picture(project, sequence, frame) else {
+        return Ok(None);
+    };
+    let (_, decoding) = interpretation(media, clip)?;
+    let rate = sequence.format.frame_rate;
+    Ok(Some(SourceFrame {
+        clip: clip.id,
+        path: media.path.clone(),
+        micros: rate.frames_to_micros(clip.source_frame_at(frame - clip.start)),
+        decoding,
+    }))
 }
 
 /// Make every table a sequence's clips will want, ahead of the playhead reaching them.

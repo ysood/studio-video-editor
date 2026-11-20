@@ -29,11 +29,20 @@ pub fn traces(rgb: &[u8], width: usize, height: usize) -> Option<Vec<Vec<u8>>> {
             light.powf(1.0 / 2.4)
         })
         .collect();
+    let signal: Vec<f32> = rgb.iter().map(|&code| level[usize::from(code)]).collect();
+    signal_traces(&signal, width, height)
+}
+
+/// The scopes of a picture already in signal values, 0 to 1, three to a pixel.
+pub fn signal_traces(rgb: &[f32], width: usize, height: usize) -> Option<Vec<Vec<u8>>> {
+    if width == 0 || height == 0 || rgb.len() != width * height * 3 {
+        return None;
+    }
     let mut bins = vec![vec![0u32; SIZE * SIZE]; 4];
     let top = (SIZE - 1) as f32;
     for (index, pixel) in rgb.chunks_exact(3).enumerate() {
         let column = (index % width) * SIZE / width;
-        let [r, g, b] = [0, 1, 2].map(|c| level[usize::from(pixel[c])]);
+        let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
         let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         for (field, value) in [r, g, b, luma].into_iter().enumerate() {
             let row = SIZE - 1 - (value.clamp(0.0, 1.0) * top).round() as usize;
@@ -55,9 +64,67 @@ pub fn traces(rgb: &[u8], width: usize, height: usize) -> Option<Vec<Vec<u8>>> {
         .collect();
     Some(traces)
 }
+
+/// A picture taken through a colour table: `source` is 16 bit RGB as a clip's file
+/// decodes, three to a pixel, and the table is `size` points a side, red fastest, as
+/// the player and FFmpeg read it. Interpolated linearly between the eight points round
+/// each colour, which is close enough for a scope and costs a few milliseconds for a
+/// picture a scope can show.
+pub fn through_table(source: &[u16], size: usize, table: &[f32]) -> Vec<f32> {
+    if size < 2 || table.len() != size * size * size * 3 {
+        return source.iter().map(|&v| f32::from(v) / 65535.0).collect();
+    }
+    let top = (size - 1) as f32;
+    let at = |r: usize, g: usize, b: usize, c: usize| table[((b * size + g) * size + r) * 3 + c];
+    let mut out = Vec::with_capacity(source.len());
+    for pixel in source.chunks_exact(3) {
+        let [r, g, b] = [0, 1, 2].map(|c| f32::from(pixel[c]) / 65535.0 * top);
+        let [r0, g0, b0] = [r, g, b].map(|v| (v.floor() as usize).min(size - 2));
+        let [fr, fg, fb] = [r - r0 as f32, g - g0 as f32, b - b0 as f32];
+        for c in 0..3 {
+            let along_r =
+                |g: usize, b: usize| at(r0, g, b, c) * (1.0 - fr) + at(r0 + 1, g, b, c) * fr;
+            let along_g = |b: usize| along_r(g0, b) * (1.0 - fg) + along_r(g0 + 1, b) * fg;
+            out.push(along_g(b0) * (1.0 - fb) + along_g(b0 + 1) * fb);
+        }
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A table that leaves every colour as it is.
+    fn identity(size: usize) -> Vec<f32> {
+        let mut table = Vec::new();
+        for b in 0..size {
+            for g in 0..size {
+                for r in 0..size {
+                    table.extend([r, g, b].map(|v| v as f32 / (size - 1) as f32));
+                }
+            }
+        }
+        table
+    }
+
+    #[test]
+    fn an_identity_table_gives_back_the_picture_and_a_table_is_read_red_fastest() {
+        let source = [0u16, 32768, 65535, 65535, 0, 0];
+        let out = through_table(&source, 5, &identity(5));
+        for (got, want) in out
+            .iter()
+            .zip(source.iter().map(|&v| f32::from(v) / 65535.0))
+        {
+            assert!((got - want).abs() < 1e-4, "{got} for {want}");
+        }
+        // A table that swaps red and blue shows it on a pure red pixel.
+        let swapped: Vec<f32> = identity(3)
+            .chunks(3)
+            .flat_map(|p| [p[2], p[1], p[0]])
+            .collect();
+        let out = through_table(&[65535, 0, 0], 3, &swapped);
+        assert!(out[0] < 1e-4 && out[2] > 0.9999, "{out:?}");
+    }
 
     #[test]
     fn a_flat_picture_puts_every_sample_on_one_row_of_each_scope() {
