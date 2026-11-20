@@ -450,6 +450,9 @@ export function RadioGroup({ value, options, onChange, name, ariaLabel }: {
   );
 }
 
+/** A rail drawn as what moving along it does, in place of the accent's travelled part. */
+export type SliderRamp = "tone" | "saturation" | "temperature" | "tint";
+
 /** How long a slider waits for a committed value to come back before giving up on it. */
 const SETTLE_MS = 600;
 
@@ -474,7 +477,7 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
   resetTo?: number;
   disabled?: boolean;
   ariaLabel: string;
-  ramp?: "tone" | "saturation";
+  ramp?: SliderRamp;
   className?: string;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
@@ -591,8 +594,10 @@ export function Switch({ checked, onChange, disabled, ariaLabel }: {
  * `value` and everything else here is in the unit the person reads, a percentage or
  * decibels or pixels. The document's thousandths are the caller's to convert.
  */
-export function Param({ label, unit, value, min, max, step, precision = 0, resetTo, onCommit, onChange, disabled, sliderMin, sliderMax }: {
+export function Param({ label, unit, value, min, max, step, precision = 0, resetTo, onCommit, onChange, disabled, sliderMin, sliderMax, ramp }: {
   label: string;
+  /** A rail that shows what the value does, for a colour control. */
+  ramp?: SliderRamp;
   /**
    * What the number is counted in, such as % or dB. Kept out of the label, where it
    * made every name end in a symbol, and said on hover and to a screen reader instead.
@@ -634,6 +639,7 @@ export function Param({ label, unit, value, min, max, step, precision = 0, reset
         resetTo={resetTo}
         disabled={disabled}
         ariaLabel={label}
+        ramp={ramp}
         onChange={onChange}
         onCommit={onCommit}
       />

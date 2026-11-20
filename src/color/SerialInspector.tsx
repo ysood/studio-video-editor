@@ -18,13 +18,13 @@ const groups = [
     title: "Balance",
     rows: [
       { key: "exposure", label: "Exposure", unit: "stops", range: [-16, 16], slider: [-4, 4], rest: 0 },
-      { key: "warmth", label: "Temperature", range: [-2, 2], slider: [-1, 1], rest: 0 },
-      { key: "tint", label: "Tint", range: [-2, 2], slider: [-1, 1], rest: 0 },
+      { key: "warmth", label: "Temperature", range: [-2, 2], slider: [-1, 1], rest: 0, ramp: "temperature" },
+      { key: "tint", label: "Tint", range: [-2, 2], slider: [-1, 1], rest: 0, ramp: "tint" },
     ],
   },
   {
     title: "Saturation",
-    rows: [{ key: "saturation", label: "Saturation", range: [0, 3], slider: [0, 2], rest: 1 }],
+    rows: [{ key: "saturation", label: "Saturation", range: [0, 3], slider: [0, 2], rest: 1, ramp: "saturation" }],
   },
   {
     title: "Tone",
@@ -135,6 +135,7 @@ export function SerialInspector({
                   key={row.key}
                   label={row.label}
                   unit={"unit" in row ? row.unit : undefined}
+                  ramp={"ramp" in row ? row.ramp : undefined}
                   disabled={disabled}
                   value={(inGrade(row.key) ? op.grade[row.key] : op[row.key]) / 1000}
                   min={row.range[0]}

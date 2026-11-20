@@ -414,6 +414,7 @@ function ColorSection({ clip, ids, locked }: Selected) {
       />
       <Param
         label="Saturation"
+        ramp="saturation"
         unit="%"
         value={asPercent(color.saturation)}
         min={0}

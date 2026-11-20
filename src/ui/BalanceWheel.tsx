@@ -35,8 +35,11 @@ export function BalanceWheel({
   }
   return (
     <div className="balance-control">
+      {/* The name over the middle of its wheel, as Resolve sets it, with the reset to
+          one side; the empty cell balances the reset so the name is truly centred. */}
       <div className="wheel-title">
-        {label}
+        <span aria-hidden="true" />
+        <span>{label}</span>
         <IconButton
           size="small"
           label={"Reset " + label}
