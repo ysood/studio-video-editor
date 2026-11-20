@@ -6,7 +6,21 @@ import type { Grade } from "./Grade";
 import type { LutSpace } from "./LutSpace";
 import type { Tone } from "./Tone";
 
-export type ColorOperation = { "type": "serial", exposure: number, warmth: number, tint: number, pivot: number, grade: Grade, wheels: [ColorWheel, ColorWheel, ColorWheel, ColorWheel], 
+export type ColorOperation = { "type": "serial", 
+/**
+ * Thousandths of a stop, on scene-linear light.
+ */
+exposure: number, 
+/**
+ * The light the shot is corrected from, in kelvin, 1000 to 15000: 6500 changes
+ * nothing, lower makes the picture cooler. A CAT02 chromatic adaptation.
+ */
+temperature: number, 
+/**
+ * Green to magenta in Lightroom's units, -150 to 150 (3000 to one Duv): positive
+ * makes the picture more magenta.
+ */
+tint: number, pivot: number, grade: Grade, wheels: [ColorWheel, ColorWheel, ColorWheel, ColorWheel], 
 /**
  * Master, red, green and blue control points in thousandths.
  */

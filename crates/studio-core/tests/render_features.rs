@@ -3408,7 +3408,7 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
             operation: color::ColorOperation::Serial {
                 // One stop up.
                 exposure: 1000,
-                warmth: 0,
+                temperature: 6500,
                 tint: 0,
                 pivot: 435,
                 grade: Grade::NEUTRAL,

@@ -253,6 +253,43 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 17 {
+            // v18 replaces the serial corrector's channel gains (`warmth`, `tint`, in
+            // thousandths of a stop) with a white balance in kelvin and Adobe tint. The
+            // colour the old gains made neutral is made neutral again, and the exposure
+            // keeps its grey where it was.
+            for_each_clip(value, |clip| {
+                let nodes = clip
+                    .get_mut("colorNodes")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten();
+                for node in nodes {
+                    let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) else {
+                        continue;
+                    };
+                    if op.get("type").and_then(Value::as_str) != Some("serial") {
+                        continue;
+                    }
+                    let read = |key: &str| {
+                        op.get(key)
+                            .and_then(Value::as_i64)
+                            .and_then(|n| i32::try_from(n).ok())
+                            .unwrap_or(0)
+                    };
+                    let (warmth, tint, exposure) = (read("warmth"), read("tint"), read("exposure"));
+                    let (kelvin, tint, more) =
+                        crate::white_balance::from_channel_gains(warmth, tint);
+                    op.remove("warmth");
+                    op.insert("temperature".into(), Value::from(kelvin));
+                    op.insert("tint".into(), Value::from(tint));
+                    op.insert(
+                        "exposure".into(),
+                        Value::from((exposure + more).clamp(-16000, 16000)),
+                    );
+                }
+            });
+        }
         if version == 13 {
             // A sequence created before colour management must use the original renderer.
             if let Some(sequences) = value["sequences"].as_array_mut() {

@@ -199,3 +199,42 @@ titles and phone video are recognised from their files' tags and need no choice.
 BT.1886, sRGB, DaVinci Wide Gamut linear, ACES linear and ARRI LogC4 stay in the core, so older
 projects and agents still read and keep them, but are not offered; a node or source
 already set to one shows it rather than going blank.
+
+## Every control from a published reference (schema 18)
+
+The serial corrector's controls are each defined by a published reference, so that a
+number means here what it means in the tools a colourist already knows. In the order
+`serial_correct` applies them:
+
+| Control | Applied to | Definition | Reference |
+|---|---|---|---|
+| Exposure | scene-linear AP1 | multiply by 2^stops | ACES exposure; Nuke Exposure |
+| Temperature, Tint | scene-linear AP1 | von Kries adaptation in CAT02 space, complete, from the named light to 6500 K on the Planckian locus | CAT02, CIE 159:2004 (CIECAM02); Planckian locus by Krystek (1985); tint scale and direction of Adobe's DNG SDK and Lightroom (3000 units to one Duv, positive magenta); AP1 to XYZ from Academy S-2014-004 |
+| Contrast, Pivot | working-space log values | `(v - pivot) * contrast + pivot` | OCIO `GradingPrimaryTransform` log style; Resolve primaries |
+| Offset | working-space log values | `v + offset` | ASC CDL v1.2 offset |
+| Gamma | working-space log values | `v ^ (1 / gamma)`, black and white held | Nuke Grade gamma |
+| Lift, Gamma, Gain, Offset wheels | working-space log values | lift `v + (1 - v) * l`, gain `v * g`, offset `v + o` | Nuke Grade lift and gain; ASC CDL slope and offset |
+| Saturation | working-space log values | `luma + (v - luma) * s`, luma by Rec. 709 weights | ASC CDL v1.2 saturation (ITU-R BT.709 luma) |
+| Curves | working-space log values | monotone piecewise cubic through the points | Fritsch and Butland (1984) |
+
+Temperature and tint read as Lightroom's and Camera Raw's do: they name the light the
+shot is corrected from, so a lower temperature makes the picture cooler and a positive
+tint makes it more magenta, and 6500 K with no tint changes nothing. The locus is good to
+about 1e-4 in uv from 1000 K to 15000 K: D65 lands within 1e-4 of CIE 15's chromaticity,
+and Illuminant A within 5e-4. `white_balance.rs` holds the same constants for the parts
+of the core that reason about white balance without the worker, and the two are tested
+against the same CIE values.
+
+What is not a published standard is said so. How a wheel's position becomes a change in
+red, green and blue (strength on the cosine of the hue against each channel's angle,
+lift and offset at a quarter of the strength) is this app's mapping, as every grading
+tool's is its own. The contrast is linear about the pivot, with no soft clip at the
+ends, as OCIO's is; Resolve's default S-curve contrast is not published.
+
+Version 18 replaced the old balance, which was gains in stops on the AP1 channels and
+named after no standard. A grade made with it keeps its white: the migration finds the
+temperature and tint that make the same colour neutral, and moves exposure to keep that
+colour's level. Saturated colours can move a little, because a gain on AP1's channels and
+an adaptation in CAT02 space are different matrices. Saturation moved from linear light
+with AP1's luminance weights to the CDL's definition, so a grade with saturation away
+from 1 looks a little different after the change; the stored value is kept.

@@ -114,7 +114,8 @@ export function newSerial(): Serial {
   return {
     type: "serial",
     exposure: 0,
-    warmth: 0,
+    // The reference white: a corrector that changes nothing.
+    temperature: 6500,
     tint: 0,
     // Resolve's own default contrast pivot, and the inspector's reset value.
     pivot: 435,

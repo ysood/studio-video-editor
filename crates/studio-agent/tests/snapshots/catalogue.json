@@ -334,6 +334,7 @@
                     "type": "array"
                   },
                   "exposure": {
+                    "description": "Thousandths of a stop, on scene-linear light.",
                     "format": "int32",
                     "type": "integer"
                   },
@@ -354,17 +355,19 @@
                     "format": "int32",
                     "type": "integer"
                   },
+                  "temperature": {
+                    "description": "The light the shot is corrected from, in kelvin, 1000 to 15000: 6500 changes\nnothing, lower makes the picture cooler. A CAT02 chromatic adaptation.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "tint": {
+                    "description": "Green to magenta in Lightroom's units, -150 to 150 (3000 to one Duv): positive\nmakes the picture more magenta.",
                     "format": "int32",
                     "type": "integer"
                   },
                   "type": {
                     "const": "serial",
                     "type": "string"
-                  },
-                  "warmth": {
-                    "format": "int32",
-                    "type": "integer"
                   },
                   "wheels": {
                     "items": {
@@ -378,7 +381,7 @@
                 "required": [
                   "type",
                   "exposure",
-                  "warmth",
+                  "temperature",
                   "tint",
                   "pivot",
                   "grade",
@@ -4545,5 +4548,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "2.22.0"
+  "version": "2.23.0"
 }

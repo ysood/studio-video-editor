@@ -19,6 +19,7 @@ pub mod scopes;
 pub mod select;
 pub mod time;
 pub mod validate;
+pub mod white_balance;
 
 // Public under the `testing` feature so the Tauri shell's tests can build the same
 // fixtures instead of duplicating them.

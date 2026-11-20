@@ -25,9 +25,14 @@ pub struct ColorNode {
 pub enum ColorOperation {
     /// A single corrector. Tools have a fixed processing order within each node.
     Serial {
+        /// Thousandths of a stop, on scene-linear light.
         exposure: Milli,
-        warmth: Milli,
-        tint: Milli,
+        /// The light the shot is corrected from, in kelvin, 1000 to 15000: 6500 changes
+        /// nothing, lower makes the picture cooler. A CAT02 chromatic adaptation.
+        temperature: i32,
+        /// Green to magenta in Lightroom's units, -150 to 150 (3000 to one Duv): positive
+        /// makes the picture more magenta.
+        tint: i32,
         pivot: Milli,
         grade: Grade,
         wheels: [ColorWheel; 4],
@@ -163,7 +168,7 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
         let valid = match &node.operation {
             ColorOperation::Serial {
                 exposure,
-                warmth,
+                temperature,
                 tint,
                 pivot,
                 grade,
@@ -172,8 +177,8 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                 look,
             } => {
                 (-16000..=16000).contains(exposure)
-                    && (-2000..=2000).contains(warmth)
-                    && (-2000..=2000).contains(tint)
+                    && crate::white_balance::KELVIN_RANGE.contains(temperature)
+                    && crate::white_balance::TINT_RANGE.contains(tint)
                     && (0..=1000).contains(pivot)
                     && *grade == grade.clamped()
                     && wheels.iter().all(|w| w.hue < 360 && w.strength <= 1000)
@@ -210,6 +215,44 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
 mod tests {
     use super::*;
     use crate::{persist, testing::sample_edit, EditCommand, Editor};
+    #[test]
+    fn a_v17_balance_in_channel_gains_migrates_to_kelvin_and_tint() {
+        let mut legacy = serde_json::to_value(sample_edit()).unwrap();
+        legacy["schemaVersion"] = 17.into();
+        // A serial corrector belongs to a colour-managed sequence.
+        legacy["sequences"][0]["managedColor"] = "aces20Rec709AV1".into();
+        let identity = serde_json::json!([{ "x": 0, "y": 0 }, { "x": 1000, "y": 1000 }]);
+        // A corrector warmed by 0.3 of a stop on red against blue, the old way.
+        legacy["sequences"][0]["tracks"][0]["clips"][0]["colorNodes"] = serde_json::json!([{
+            "id": ColorNodeId::new(),
+            "name": "Warm",
+            "enabled": true,
+            "operation": {
+                "type": "serial",
+                "exposure": 0,
+                "warmth": 300,
+                "tint": 0,
+                "pivot": 435,
+                "grade": Grade::NEUTRAL,
+                "wheels": [{ "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }],
+                "curves": [identity.clone(), identity.clone(), identity.clone(), identity],
+            },
+        }]);
+        let project = persist::from_json(&legacy.to_string()).expect("migrates and validates");
+        let node = &project.first_sequence().tracks[0].clips[0].color_nodes[0];
+        let ColorOperation::Serial {
+            temperature, tint, ..
+        } = node.operation
+        else {
+            panic!("still a serial corrector");
+        };
+        // A warmer picture is a correction from a bluer light: above the reference. AP1's
+        // red against its blue does not run along the Planckian locus, so a little tint
+        // comes with it; `white_balance` checks the colour is neutralised all the same.
+        assert!(temperature > 6500, "{temperature} K");
+        assert!(tint.abs() <= 40, "tint {tint}");
+    }
+
     #[test]
     fn editing_a_chain_is_atomic_undoable_and_survives_migration() {
         let original = sample_edit();

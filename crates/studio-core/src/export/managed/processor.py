@@ -129,20 +129,85 @@ def record_histogram(pixels, store, key):
     )
 
 
-def serial_correct(scene, space, op, histograms=None, key=None):
-    gains = np.array(
-        [op["warmth"] + op["tint"] / 2, -op["tint"], -op["warmth"] + op["tint"] / 2],
-        dtype=np.float32,
+# White balance, from published constants only.
+# ACEScg (AP1) to CIE XYZ: Academy S-2014-004. Its second row is AP1's luminance.
+AP1_TO_XYZ = np.array(
+    [
+        [0.6624541811, 0.1340042065, 0.1561876870],
+        [0.2722287168, 0.6740817658, 0.0536895174],
+        [-0.0055746495, 0.0040607335, 1.0103391003],
+    ]
+)
+XYZ_TO_AP1 = np.linalg.inv(AP1_TO_XYZ)
+# CIECAM02's chromatic adaptation space: CIE 159:2004.
+CAT02 = np.array(
+    [
+        [0.7328, 0.4296, -0.1624],
+        [-0.7036, 1.6975, 0.0061],
+        [0.0030, 0.0136, 0.9834],
+    ]
+)
+# A temperature names the light a shot is corrected from; at this one nothing changes.
+REFERENCE_KELVIN = 6500
+# Tint in Adobe's units (Lightroom, Camera Raw, the DNG SDK): 3000 to one unit of Duv,
+# the distance off the Planckian locus in CIE 1960 uv. Positive is magenta.
+TINT_PER_DUV = 3000
+# ASC CDL v1.2 saturation weighs the channels by Rec. 709 luma (ITU-R BT.709).
+REC709_LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+
+def planckian_uv(kelvin):
+    # The Planckian locus in CIE 1960 uv: Krystek's rational approximation (1985),
+    # good to about 1e-4 between 1000 K and 15000 K.
+    t = float(kelvin)
+    u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t) / (
+        1 + 8.42420235e-4 * t + 7.08145163e-7 * t * t
     )
-    if op["exposure"] or gains.any():
-        scene *= np.exp2((gains + op["exposure"]) / 1000)
+    v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t) / (
+        1 - 2.89741816e-5 * t + 1.61456053e-7 * t * t
+    )
+    return np.array([u, v])
+
+
+def illuminant_xyz(kelvin, tint):
+    # A light's white, Y = 1: on the locus at its temperature, then off it along the
+    # isotemperature line (the locus's normal), green side positive in Duv. A positive
+    # tint names a greener light, so correcting for it leaves the picture more magenta,
+    # which is the way Adobe's tint slider moves a picture.
+    uv = planckian_uv(kelvin)
+    step = 1.0
+    tangent = planckian_uv(kelvin + step) - planckian_uv(kelvin - step)
+    normal = np.array([-tangent[1], tangent[0]])
+    normal /= np.linalg.norm(normal)
+    if normal[1] < 0:
+        normal = -normal
+    u, v = uv + normal * (tint / TINT_PER_DUV)
+    x, y = 3 * u / (2 * u - 8 * v + 4), 2 * v / (2 * u - 8 * v + 4)
+    return np.array([x / y, 1.0, (1 - x - y) / y])
+
+
+@lru_cache(maxsize=256)
+def white_balance(kelvin, tint):
+    # A von Kries adaptation in CAT02 space, complete (D = 1), from the named light to
+    # the reference: what is that light's white becomes the reference's. As a matrix on
+    # scene-linear AP1.
+    source = CAT02 @ illuminant_xyz(kelvin, tint)
+    target = CAT02 @ illuminant_xyz(REFERENCE_KELVIN, 0)
+    adapt = np.linalg.inv(CAT02) @ np.diag(target / source) @ CAT02
+    return (XYZ_TO_AP1 @ adapt @ AP1_TO_XYZ).astype(np.float32)
+
+
+def serial_correct(scene, space, op, histograms=None, key=None):
+    # In scene-linear light, where a stop and a light's colour mean what they say:
+    # exposure, then white balance.
+    if op["exposure"]:
+        scene *= np.float32(np.exp2(op["exposure"] / 1000))
+    if op["temperature"] != REFERENCE_KELVIN or op["tint"]:
+        scene = scene @ white_balance(op["temperature"], op["tint"]).T
     g = op["grade"]
-    if g["saturation"] != 1000:
-        luma = scene @ np.array([0.27222872, 0.67408177, 0.05368952], dtype=np.float32)
-        scene = luma[..., None] + (scene - luma[..., None]) * (g["saturation"] / 1000)
     active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
     if (
-        g["contrast"] == g["gamma"] == 1000
+        g["contrast"] == g["gamma"] == g["saturation"] == 1000
         and not g["brightness"]
         and not any(w["strength"] for w in op["wheels"])
         and not any(active_curves)
@@ -152,7 +217,10 @@ def serial_correct(scene, space, op, histograms=None, key=None):
                 lut_domain(sample_pixels(scene), space, False), histograms, key
             )
         return scene
+    # The rest in the working space's log encoding, as grading tools apply primaries.
     rgb = lut_domain(scene, space, False)
+    # Contrast about the pivot, then the ASC CDL offset ("brightness" in the document),
+    # then gamma with black and white held: out = in ^ (1 / gamma), as Nuke's Grade.
     pivot = op["pivot"] / 1000
     rgb = (rgb - pivot) * (g["contrast"] / 1000) + pivot + g["brightness"] / 1000
     if g["gamma"] != 1000:
@@ -173,6 +241,10 @@ def serial_correct(scene, space, op, histograms=None, key=None):
             rgb *= np.exp2(delta)
         else:
             rgb += delta * 0.25
+    # ASC CDL v1.2 saturation, last of the primaries as the CDL orders it.
+    if g["saturation"] != 1000:
+        luma = (rgb @ REC709_LUMA)[..., None]
+        rgb = luma + (rgb - luma) * np.float32(g["saturation"] / 1000)
     if histograms is not None:
         record_histogram(sample_pixels(rgb), histograms, key)
     for index, active in enumerate(active_curves):
