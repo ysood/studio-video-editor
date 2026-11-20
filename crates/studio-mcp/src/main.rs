@@ -254,6 +254,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Held for as long as the server runs: the app opening the same file is refused
+    // while this has it, and the other way round.
+    let _lock = match persist::ProjectLock::acquire(&options.project, "studio-mcp") {
+        Ok(lock) => lock,
+        Err(error) => {
+            eprintln!("studio-mcp: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let editor = match open(&options) {
         Ok(editor) => editor,
         Err(why) => {

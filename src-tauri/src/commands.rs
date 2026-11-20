@@ -208,6 +208,7 @@ pub fn project_new(
     *slot = Some(Session {
         editor: Editor::new(project),
         path: None,
+        lock: None,
     });
     reply(&app, slot)
 }
@@ -220,12 +221,16 @@ pub fn project_open(
 ) -> CommandResult<Snapshot> {
     let path = absolute(&path)?;
     let project = persist::load(&path)?;
+    let mut slot = state.session();
+    // The open project's claim goes first, so opening the same file again is not
+    // refused by this app's own claim on it.
+    let lock = persist::ProjectLock::acquire(&path, "Studio")?;
     allow_media(&app, &project);
     crate::recents::record(&app, &path, &project.name);
-    let mut slot = state.session();
     *slot = Some(Session {
         editor: Editor::opened(project),
         path: Some(path),
+        lock: Some(lock),
     });
     reply(&app, slot)
 }
@@ -246,6 +251,10 @@ pub fn project_save(
             .clone()
             .ok_or_else(|| CommandError::new(ErrorCode::NeedsPath, "choose where to save"))?,
     };
+    // Saving somewhere new claims it first, and lets the old file go.
+    if session.path.as_ref() != Some(&target) || session.lock.is_none() {
+        session.lock = Some(persist::ProjectLock::acquire(&target, "Studio")?);
+    }
     persist::save(session.editor.project(), &target)?;
     session.editor.mark_saved();
     // Saving is also how a project first gets a home, and how it moves, so the list is

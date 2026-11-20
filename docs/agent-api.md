@@ -359,9 +359,11 @@ Known and not yet done, so a caller can allow for them:
   `clip.set_color_nodes`, is not marked, because in the app it is one step of undo. An
   outside caller has no undo, so it should pass `expectedRevision` and read before it
   replaces a value it cares about.
-- Revisions are within one process. The app and the MCP server opened on the same
-  project file do not see each other's changes, and the last to save wins. Do not have
-  both open on one file.
+- Revisions are within one process, so two programs on one project file would each
+  save over the other. A program that opens a project claims it with a hidden file
+  beside it (`.Name.studio.lock`, `persist::ProjectLock`) naming its process; the app
+  and the MCP server each refuse a project the other has open, saying which has it, and
+  a claim left by a process that has gone is taken over.
 - `outputSchema` promises only `revision`. The rest of each answer is described in the
   tool's description, not typed.
 - The footage guard compares paths as written (see Export and history).

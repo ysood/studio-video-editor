@@ -12,6 +12,9 @@ use ts_rs::TS;
 pub struct Session {
     pub editor: Editor,
     pub path: Option<PathBuf>,
+    /// The claim on `path`, so no other program saves over it while it is open here.
+    /// Given up when the session goes.
+    pub lock: Option<studio_core::persist::ProjectLock>,
 }
 
 impl Session {
