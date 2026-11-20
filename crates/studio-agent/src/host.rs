@@ -122,6 +122,30 @@ pub trait Host {
         false
     }
 
+    /// Finish with a file that was written beside its destination: move it into
+    /// place when there is a destination, and take it away when there is none because
+    /// what was writing it failed.
+    ///
+    /// The short jobs write one file each. Written straight to its final name, one
+    /// that failed part way left a short file where a whole one was expected, and
+    /// with `overwrite` the whole one it replaced was already gone.
+    fn settle(&self, partial: &Path, destination: Option<&Path>) -> Result<(), ToolError> {
+        let done = match destination {
+            Some(destination) => std::fs::rename(partial, destination),
+            None => match std::fs::remove_file(partial) {
+                // Nothing was written before it failed, which is nothing to remove.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            },
+        };
+        done.map_err(|e| {
+            ToolError::host(
+                format!("could not finish writing {}: {e}", partial.display()),
+                0,
+            )
+        })
+    }
+
     fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
         if plan
             .managed

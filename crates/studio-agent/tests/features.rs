@@ -30,6 +30,8 @@ struct Fake {
     output: RefCell<String>,
     ffmpeg_calls: RefCell<Vec<Vec<String>>>,
     renders: RefCell<Vec<(RenderPlan, PathBuf)>>,
+    /// Every file moved into place, and every one taken away (no destination).
+    settled: RefCell<Vec<(PathBuf, Option<PathBuf>)>>,
     existing: Vec<PathBuf>,
     offline: Vec<MediaId>,
 }
@@ -66,6 +68,12 @@ impl Host for Fake {
     }
     fn start_render(&self, plan: RenderPlan, output: &Path) -> Result<(), ToolError> {
         self.renders.borrow_mut().push((plan, output.to_path_buf()));
+        Ok(())
+    }
+    fn settle(&self, partial: &Path, destination: Option<&Path>) -> Result<(), ToolError> {
+        self.settled
+            .borrow_mut()
+            .push((partial.to_path_buf(), destination.map(Path::to_path_buf)));
         Ok(())
     }
 }
@@ -1558,7 +1566,15 @@ fn a_still_is_planned_here_and_written_by_the_host_to_the_path_asked_for() {
     assert_eq!(out["timecode"], "00:00:00:20");
     assert_eq!(out["written"], "/out/frame.png");
     let args = host.last_args();
-    assert_eq!(args.last().unwrap(), "file:/out/frame.png");
+    // Written beside the destination and moved there only once it is whole.
+    assert_eq!(args.last().unwrap(), "file:/out/frame.partial.png");
+    assert_eq!(
+        host.settled.borrow().as_slice(),
+        [(
+            PathBuf::from("/out/frame.partial.png"),
+            Some(PathBuf::from("/out/frame.png"))
+        )]
+    );
     assert!(args.contains(&"-frames:v".to_string()));
     assert_eq!(value_after(&args, "-c:v"), "png");
     assert_eq!(host.ffmpeg_calls.borrow().len(), 1);
@@ -2191,7 +2207,15 @@ fn a_contact_sheet_covers_the_clips_stretch_and_says_where_each_frame_is() {
         value_after(&args, "-vf"),
         "fps=2.000000,scale=320:-2,tile=2x2"
     );
-    assert_eq!(args.last().unwrap(), "file:/out/sheet.jpg");
+    // Written beside the destination and moved there only once it is whole.
+    assert_eq!(args.last().unwrap(), "file:/out/sheet.partial.jpg");
+    assert_eq!(
+        host.settled.borrow().as_slice(),
+        [(
+            PathBuf::from("/out/sheet.partial.jpg"),
+            Some(PathBuf::from("/out/sheet.jpg"))
+        )]
+    );
     assert_eq!(
         (out["columns"].clone(), out["rows"].clone()),
         (json!(2), json!(2))
@@ -2288,7 +2312,15 @@ fn a_copy_keeps_the_streams_as_they_are_and_the_sources_container() {
     assert_eq!(value_after(&args, "-ss"), "0.250000");
     assert_eq!(value_after(&args, "-t"), "2.000000");
     assert!(position(&args, "-ss") < position(&args, "-i"));
-    assert_eq!(args.last().unwrap(), "file:/out/selection.mov");
+    // Written beside the destination and moved there only once it is whole.
+    assert_eq!(args.last().unwrap(), "file:/out/selection.partial.mov");
+    assert_eq!(
+        host.settled.borrow().as_slice(),
+        [(
+            PathBuf::from("/out/selection.partial.mov"),
+            Some(PathBuf::from("/out/selection.mov"))
+        )]
+    );
     assert_eq!(out["reencoded"], json!(false));
 
     // Another container might not hold these streams, and the file it is copied
@@ -2765,4 +2797,44 @@ fn an_analysis_of_a_ramped_clip_answers_where_on_the_timeline_the_ramp_puts_it()
         24
     );
     assert!((clip.source_frame_at(end - clip.start) - clip.source.source_start() - 36).abs() <= 1);
+}
+
+#[test]
+fn a_still_that_fails_part_way_leaves_nothing_at_the_name_it_was_for() {
+    // The short jobs wrote straight to their final name, so one that failed left a
+    // short file there, and with overwrite the whole one it replaced was gone.
+    #[derive(Default)]
+    struct Breaks {
+        settled: RefCell<Vec<(PathBuf, Option<PathBuf>)>>,
+    }
+    impl Host for Breaks {
+        fn exists(&self, _path: &Path) -> bool {
+            false
+        }
+        fn ffmpeg(&self, _args: &[String]) -> Result<String, ToolError> {
+            Err(ToolError::host("ffmpeg stopped half way", 0))
+        }
+        fn settle(&self, partial: &Path, destination: Option<&Path>) -> Result<(), ToolError> {
+            self.settled
+                .borrow_mut()
+                .push((partial.to_path_buf(), destination.map(Path::to_path_buf)));
+            Ok(())
+        }
+    }
+    let mut session = session();
+    let host = Breaks::default();
+    let error = call(
+        &mut session,
+        &host,
+        &everything(),
+        "export.still",
+        still("/out/frame.png", json!(20)),
+    )
+    .expect_err("the host failed");
+    assert!(error.message.contains("half way"), "{}", error.message);
+    assert_eq!(
+        host.settled.borrow().as_slice(),
+        [(PathBuf::from("/out/frame.partial.png"), None)],
+        "the part that was written is taken away, and nothing is moved into place"
+    );
 }

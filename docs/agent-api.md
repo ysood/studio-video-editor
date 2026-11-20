@@ -217,11 +217,10 @@ subtitle file it needs is not there.
 
 A render is written beside its destination as `name.partial.ext` and moved into place
 only when it is whole, so one that fails or is cancelled leaves nothing behind and never
-destroys a file that was already there. That holds for renders only. A still, a contact
-sheet and a copied range are written straight to their final name, so one that fails
-part way can leave a short file there: known, and not yet fixed, because a host has no
-rename to offer. `export.copy` that fails between its parts leaves those parts behind
-for the same reason. `media.make_proxy` names the proxy in the document when the render
+destroys a file that was already there. A still, a contact sheet and a copied range are
+written the same way: beside the destination, then moved into place by `Host::settle`,
+which takes the part away instead when the job failed. `export.copy` that fails between
+its encoded parts still leaves those parts behind. `media.make_proxy` names the proxy in the document when the render
 starts, not when it ends; the viewer ignores a proxy whose file is missing, but a
 cancelled proxy stays named until `media.set_proxy` clears it. A package cannot be
 cancelled once started.

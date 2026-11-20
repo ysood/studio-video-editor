@@ -291,6 +291,28 @@ pub(crate) fn destination(
     Ok(path.to_path_buf())
 }
 
+/// Write one file whole or not at all: `run` is handed a name beside `output` to
+/// write to, and the file is moved to `output` only if `run` succeeded. A failure
+/// takes away whatever was written and leaves what was at `output` as it was.
+pub(crate) fn written_whole<T>(
+    ctx: &Context<'_>,
+    output: &Path,
+    run: impl FnOnce(&Path) -> Result<T, ToolError>,
+) -> Result<T, ToolError> {
+    let partial = render::partial_path(output);
+    match run(&partial) {
+        Ok(value) => {
+            ctx.host.settle(&partial, Some(output))?;
+            Ok(value)
+        }
+        Err(error) => {
+            // The failure that matters is the one already in hand.
+            let _ = ctx.host.settle(&partial, None);
+            Err(error)
+        }
+    }
+}
+
 pub(crate) fn idle(ctx: &Context<'_>) -> Result<(), ToolError> {
     if let JobStatus::Running { kind, .. } = ctx.host.job() {
         // A package is files being copied, with nothing to stop part way, so the way
@@ -490,7 +512,9 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 .map_err(|e| ToolError::from_select(e, revision))?;
             let plan = render::still_render_plan(session.project(), sequence, frame, &output)
                 .map_err(|e| render_refusal(e, revision))?;
-            ctx.host.render_still(&plan)?;
+            written_whole(ctx, &output, |partial| {
+                ctx.host.render_still(&plan.retargeted(partial))
+            })?;
             Ok(json!({
                 "written": output.display().to_string(),
                 "frame": frame,

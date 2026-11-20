@@ -371,13 +371,15 @@ pub(crate) fn contact_sheet(ctx: &Context<'_>, arguments: Value) -> Result<Value
     let target = Target::find(ctx, &args.clip, args.sequence.as_ref(), Needs::Picture)?;
     offline(ctx, &target)?;
     let window = target.window();
-    ctx.host.ffmpeg(&analysis::contact_sheet_args(
-        &target.media.path,
-        window,
-        frames,
-        args.width.unwrap_or(320),
-        &output.display().to_string(),
-    ))?;
+    crate::areas::export::written_whole(ctx, &output, |partial| {
+        ctx.host.ffmpeg(&analysis::contact_sheet_args(
+            &target.media.path,
+            window,
+            frames,
+            args.width.unwrap_or(320),
+            &partial.display().to_string(),
+        ))
+    })?;
     let (columns, rows) = analysis::sheet_grid(frames);
     // Where on the timeline each frame of the sheet is, in reading order, so that
     // "the third one along" can be turned into a place to cut.
@@ -446,11 +448,13 @@ pub(crate) fn copy_range(ctx: &Context<'_>, arguments: Value) -> Result<Value, T
         )
         .with_remedy("choose another name"));
     }
-    ctx.host.ffmpeg(&analysis::copy_args(
-        &target.media.path,
-        target.window(),
-        &output.display().to_string(),
-    ))?;
+    crate::areas::export::written_whole(ctx, &output, |partial| {
+        ctx.host.ffmpeg(&analysis::copy_args(
+            &target.media.path,
+            target.window(),
+            &partial.display().to_string(),
+        ))
+    })?;
     Ok(json!({
         "clip": target.address,
         "written": output.display().to_string(),
