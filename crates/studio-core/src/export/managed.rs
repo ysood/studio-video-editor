@@ -275,6 +275,145 @@ pub fn table_at(
     Ok(Some(bake.path))
 }
 
+/// A worker kept running for tables that are wanted at once and not kept: a grade
+/// being dragged. Started on the first request and again if it has gone away.
+struct Drafts {
+    child: std::process::Child,
+    send: std::process::ChildStdin,
+    answers: std::process::ChildStdout,
+}
+
+static DRAFTS: std::sync::Mutex<Option<Drafts>> = std::sync::Mutex::new(None);
+
+impl Drafts {
+    fn start() -> io::Result<Self> {
+        let mut child = worker()
+            .arg("serve")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let send = child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("no stdin"))?;
+        let answers = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("no stdout"))?;
+        Ok(Self {
+            child,
+            send,
+            answers,
+        })
+    }
+
+    fn ask(&mut self, bake: &Bake) -> io::Result<Vec<f32>> {
+        use std::io::{Read, Write};
+        let mut line = serde_json::to_vec(bake)?;
+        line.push(b'\n');
+        self.send.write_all(&line)?;
+        self.send.flush()?;
+        let mut head = [0u8; 5];
+        self.answers.read_exact(&mut head)?;
+        let length = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        let mut payload = vec![0u8; length];
+        self.answers.read_exact(&mut payload)?;
+        if head[0] != b'+' {
+            return Err(io::Error::other(
+                String::from_utf8_lossy(&payload).into_owned(),
+            ));
+        }
+        let size = bake.size as usize;
+        if payload.len() != size * size * size * 3 * 4 {
+            return Err(io::Error::other(
+                "the worker answered with a table of the wrong size",
+            ));
+        }
+        Ok(payload
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect())
+    }
+}
+
+/// Start the kept worker if it is not running, without waiting for it, so the first
+/// drag of a grade does not wait for Python to start and its library to load.
+pub fn warm_drafts() {
+    if let Ok(mut slot) = DRAFTS.lock() {
+        if slot.is_none() {
+            *slot = Drafts::start().ok();
+        }
+    }
+}
+
+/// One table for a draft, from the kept worker, which is started or started again as
+/// needed. A worker that fails a request it should have answered is put down, so the
+/// next request starts from a clean one.
+fn draft_values(bake: &Bake) -> io::Result<Vec<f32>> {
+    let mut slot = DRAFTS
+        .lock()
+        .map_err(|_| io::Error::other("draft worker poisoned"))?;
+    for attempt in 0..2 {
+        if slot.is_none() {
+            *slot = Some(Drafts::start()?);
+        }
+        let drafts = slot.as_mut().expect("just started");
+        match drafts.ask(bake) {
+            Ok(values) => return Ok(values),
+            // A refusal of the grade itself is an answer, not a broken worker.
+            Err(error)
+                if error.kind() == io::ErrorKind::Other && drafts.child.try_wait()?.is_none() =>
+            {
+                return Err(error)
+            }
+            Err(error) => {
+                if let Some(mut gone) = slot.take() {
+                    let _ = gone.child.kill();
+                    let _ = gone.child.wait();
+                }
+                if attempt == 1 {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    unreachable!("the loop returns on its second pass")
+}
+
+/// The colour table a clip would read with these nodes, as numbers and at once, for a
+/// grade that is still being dragged: nothing is written to disk and nothing to the
+/// document. `(size, values)`, the values red fastest, three to a point. None when the
+/// nodes leave nothing to do.
+pub fn draft_cube(
+    project: &crate::Project,
+    sequence: &crate::Sequence,
+    clip_id: crate::ClipId,
+    nodes: Vec<crate::color::ColorNode>,
+) -> Result<Option<(u32, Vec<f32>)>, RenderError> {
+    if sequence.managed_color.is_none() {
+        return Ok(None);
+    }
+    crate::color::validate_chain(&nodes).map_err(|why| RenderError::InvalidSettings(why.into()))?;
+    let Some(mut clip) = sequence
+        .clips()
+        .map(|(_, clip)| clip)
+        .find(|clip| clip.id == clip_id)
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let Some(media) = project.media(clip.source.media_id()) else {
+        return Ok(None);
+    };
+    clip.color_nodes = nodes;
+    let Some((bake, _)) = bake_for(media, &clip, false)? else {
+        return Ok(None);
+    };
+    let values = draft_values(&bake).map_err(|e| RenderError::InvalidSettings(e.to_string()))?;
+    Ok(Some((bake.size, values)))
+}
+
 /// Make every table a sequence's clips will want, ahead of the playhead reaching them.
 ///
 /// A table that is only made when its clip comes up leaves the clip showing the last
@@ -339,7 +478,33 @@ fn bake_missing(bakes: &[Bake]) -> io::Result<()> {
         let said = String::from_utf8_lossy(&ran.stderr);
         return Err(io::Error::other(said.trim().to_string()));
     }
+    if let Some(folder) = first.path.parent() {
+        forget_old_tables(folder, bakes);
+    }
     Ok(())
+}
+
+/// How many tables are kept. A table is about a megabyte, and a slider dragged across
+/// its range makes one for every place it passes through.
+const TABLES_KEPT: usize = 96;
+
+/// Keep the newest tables and drop the rest, never one that was just asked for. A
+/// table that is dropped is made again the next time it is wanted.
+fn forget_old_tables(folder: &Path, wanted: &[Bake]) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut tables: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "cube"))
+        .filter(|entry| !wanted.iter().any(|bake| bake.path == entry.path()))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    tables.sort();
+    let spare = tables.len().saturating_sub(TABLES_KEPT);
+    for (_, path) in tables.into_iter().take(spare) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 impl RenderPlan {

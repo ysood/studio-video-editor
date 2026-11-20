@@ -20,10 +20,13 @@ export function NodeInspector({
   histogram,
   disabled,
   update,
+  preview,
   chooseLut,
   upstream,
 }: {
   node: ColorNode;
+  /** Show the node as it would be, without writing it: for a control being dragged. */
+  preview?: (node: ColorNode) => void;
   histogram?: number[][];
   upstream: import("../bindings/LutSpace").LutSpace | null;
   disabled: boolean;
@@ -57,6 +60,7 @@ export function NodeInspector({
           op={op}
           disabled={disabled}
           commit={(operation) => update({ ...node, operation })}
+          preview={preview && ((operation) => preview({ ...node, operation }))}
         />
       )}
       {op.type === "conversion" && (

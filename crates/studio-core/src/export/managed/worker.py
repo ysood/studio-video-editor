@@ -172,7 +172,7 @@ def render_stream(frames, args, ffmpeg):
             tag_srgb_png(Path(args[-1].removeprefix("file:")))
 
 
-def bake(request):
+def bake_table(request):
     # A clip's colour as a table: every lattice point is taken through exactly what a
     # pixel of the clip is taken through, from the values its file decodes to, to the
     # picture the sequence delivers.
@@ -185,9 +185,14 @@ def bake(request):
     scene = grade(scene, request["nodes"], request["profile"])
     # An image file is read as sRGB and video as Rec. 1886, as the frame server has it.
     display = "sRGB - Display" if request.get("still") else DISPLAY
-    out = np.clip(convert(scene, display_transform(display=display)), 0, 1).reshape(
+    return np.clip(convert(scene, display_transform(display=display)), 0, 1).reshape(
         -1, 3
     )
+
+
+def bake(request):
+    out = bake_table(request)
+    size = request["size"]
     path = Path(request["path"])
     # Written beside itself and moved, so a table is either whole or not there.
     partial = path.with_suffix(f".{os.getpid()}.partial")
@@ -197,8 +202,31 @@ def bake(request):
     os.replace(partial, path)
 
 
+def serve():
+    # Tables for a grade that is still being dragged: one request a line on stdin, one
+    # answer on stdout, the process kept for the next. Starting Python and loading the
+    # colour library is most of what a table costs, and a drag wants one every few
+    # frames. An answer is a status byte, a little endian length, then either the
+    # table as 32 bit floats (red fastest) or what went wrong.
+    import struct
+
+    out = sys.stdout.buffer
+    for line in sys.stdin:
+        try:
+            payload = bake_table(json.loads(line)).astype("<f4").tobytes()
+            status = b"+"
+        except Exception as error:
+            payload = str(error).encode()
+            status = b"-"
+        out.write(status + struct.pack("<I", len(payload)) + payload)
+        out.flush()
+
+
 if __name__ == "__main__":
     try:
+        if sys.argv[1] == "serve":
+            serve()
+            sys.exit(0)
         if sys.argv[1] == "bake":
             for request in json.load(sys.stdin)["bakes"]:
                 bake(request)

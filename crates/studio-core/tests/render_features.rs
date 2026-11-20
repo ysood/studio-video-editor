@@ -3433,6 +3433,62 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     );
     let (graded, after) = render(&s, "graded.mp4");
     assert_eq!(graded.managed.as_ref().unwrap().bakes[0].path, live);
+
+    // A grade being dragged is the same table, as numbers from a worker that is kept
+    // running: nothing jumps when the slider is let go, and after the first, one is
+    // quick enough to follow a hand.
+    let nodes = s
+        .project()
+        .first_sequence()
+        .clips()
+        .find(|(_, c)| c.id == clip)
+        .unwrap()
+        .1
+        .color_nodes
+        .clone();
+    let started = std::time::Instant::now();
+    let (size, values) = studio_core::export::managed::draft_cube(
+        s.project(),
+        s.project().first_sequence(),
+        clip,
+        nodes.clone(),
+    )
+    .unwrap()
+    .expect("a graded clip has a table");
+    let first = started.elapsed();
+    let written: Vec<f32> = std::fs::read_to_string(&live)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .flat_map(|line| {
+            line.split_whitespace()
+                .map(|v| v.parse::<f32>().unwrap())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(values.len(), (size * size * size * 3) as usize);
+    let worst = values
+        .iter()
+        .zip(&written)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-5, "the draft and the table differ by {worst}");
+    let again = std::time::Instant::now();
+    for _ in 0..5 {
+        studio_core::export::managed::draft_cube(
+            s.project(),
+            s.project().first_sequence(),
+            clip,
+            nodes.clone(),
+        )
+        .unwrap();
+    }
+    let each = again.elapsed() / 5;
+    eprintln!("draft table: first {first:?}, then {each:?} each");
+    assert!(
+        each < std::time::Duration::from_millis(150),
+        "a kept worker should answer quickly, took {each:?}"
+    );
     let frames = graded.managed.unwrap();
     assert_eq!(frames.bakes.len(), 1);
     assert!(frames.bakes[0].path.is_file(), "the table was made");

@@ -101,8 +101,17 @@ to a grade is seen as soon as its table is made.
   frame agree to within about 2 percent of full scale on grey bars.
 - Blur, masks, titles and the other things the player does not draw are still seen
   only when paused (ADR-0007).
-- A slider tells the document once, when it is let go, so the picture follows a drag
-  on release and not during it.
+- A slider or a wheel still tells the document once, when it is let go, so a drag is
+  one step to undo. While it is being dragged the picture follows it anyway: each
+  position is sent to `viewer_draft_table`, which has a worker that is kept running
+  (`worker.py serve`) work out that grade's table and hand it back as numbers over a
+  pipe, and the player wears it without anything touching the disk or the document.
+  Measured: about 30 ms a table once the worker is up (170 ms for the first, which is
+  started when a managed sequence is shown so a drag does not wait for it), against
+  about 300 ms for a table written as a file by a worker started for it. A draft is the
+  same numbers as the table the commit then makes, to within 1e-5, so nothing moves
+  when the control is let go. Only the latest position is worked out: positions that
+  arrive while one is being made are dropped for the newest.
 
 ## What a review of the tables found, and what was done
 

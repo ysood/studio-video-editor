@@ -37,6 +37,19 @@ const groups = [
   },
 ] as const;
 
+/** The corrector with one of its four wheels moved. */
+function withWheel(op: Serial, index: number, wheel: Serial["wheels"][number]): Serial {
+  const wheels: Serial["wheels"] = [...op.wheels];
+  wheels[index] = wheel;
+  return { ...op, wheels };
+}
+
+/** The corrector with one of its numbers set, from the unit shown to thousandths. */
+function withValue(op: Serial, key: (typeof groups)[number]["rows"][number]["key"], shown: number): Serial {
+  const n = Math.round(shown * 1000);
+  return inGrade(key) ? { ...op, grade: { ...op.grade, [key]: n } } : { ...op, [key]: n };
+}
+
 const inGrade = (key: string): key is "brightness" | "contrast" | "gamma" | "saturation" =>
   key === "brightness" || key === "contrast" || key === "gamma" || key === "saturation";
 
@@ -45,9 +58,12 @@ export function SerialInspector({
   histogram,
   disabled,
   commit,
+  preview,
   chooseLut,
 }: {
   op: Serial;
+  /** Show what the corrector would do with these settings, before they are set. */
+  preview?: (s: Serial) => void;
   histogram?: number[][];
   chooseLut: () => void;
   disabled: boolean;
@@ -128,14 +144,8 @@ export function SerialInspector({
                   step={0.01}
                   precision={2}
                   resetTo={row.rest}
-                  onCommit={(v) => {
-                    const n = Math.round(v * 1000);
-                    commit(
-                      inGrade(row.key)
-                        ? { ...op, grade: { ...op.grade, [row.key]: n } }
-                        : { ...op, [row.key]: n },
-                    );
-                  }}
+                  onChange={(v) => preview?.(withValue(op, row.key, v))}
+                  onCommit={(v) => commit(withValue(op, row.key, v))}
                 />
               ))}
             </Section>
@@ -147,11 +157,8 @@ export function SerialInspector({
                 label={label}
                 value={op.wheels[i]!}
                 disabled={disabled}
-                onCommit={(w) => {
-                  const wheels: Serial["wheels"] = [...op.wheels];
-                  wheels[i] = w;
-                  commit({ ...op, wheels });
-                }}
+                onChange={(w) => preview?.(withWheel(op, i, w))}
+                onCommit={(w) => commit(withWheel(op, i, w))}
               />
             ))}
           </div>

@@ -5,11 +5,12 @@ import type { LutSpace } from "../bindings/LutSpace";
 import { Slider } from "../ui/Field";
 import type { InputProfile } from "../bindings/InputProfile";
 import { videoAt } from "../playback/resolve";
-import type { FrameState } from "../playback/exactFrame";
+import { clearExactFrame, type FrameState } from "../playback/exactFrame";
+import { playsGraded } from "../playback/nativeViewer";
 import type { Clip } from "../bindings/Clip";
 import { ShotStrip, ordinal } from "./ShotStrip";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
 import { PictureViewer } from "../panels/ViewerPanel";
@@ -144,8 +145,29 @@ export function ColorWorkspace() {
     });
     if (report && focus) setSelected({ clip: clip.id, id: focus });
   }
+  const drafting = useRef<{ busy: boolean; next: ColorNode[] | null }>({ busy: false, next: null });
   function update(next: ColorNode) {
     void write(nodes.map((n) => (n.id === next.id ? next : n)));
+  }
+  // A grade being dragged is shown on the player from a table of its own, one at a
+  // time and always the latest: a table takes a fifth of a second, a drag reports
+  // far more often than that, and the ones in between are not worth making.
+  function preview(next: ColorNode) {
+    if (!sequence || !clip || isBrowserPreview || !playsGraded(sequence)) return;
+    const draft = drafting.current;
+    if (!draft.busy && !draft.next) clearExactFrame();
+    draft.next = nodes.map((n) => (n.id === next.id ? next : n));
+    const [sequenceId, clipId] = [sequence.id, clip.id];
+    const pump = async () => {
+      if (draft.busy || !draft.next) return;
+      draft.busy = true;
+      const wanted = draft.next;
+      draft.next = null;
+      await ipc.viewerDraftTable(sequenceId, clipId, wanted).catch(() => {});
+      draft.busy = false;
+      void pump();
+    };
+    void pump();
   }
   function insert(
     operation: ColorOperation,
@@ -348,6 +370,7 @@ export function ColorWorkspace() {
               node={node}
               disabled={locked}
               update={update}
+              preview={preview}
               chooseLut={() => void pickLut(true)}
             />
           ) : (

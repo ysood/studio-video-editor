@@ -591,7 +591,7 @@ export function Switch({ checked, onChange, disabled, ariaLabel }: {
  * `value` and everything else here is in the unit the person reads, a percentage or
  * decibels or pixels. The document's thousandths are the caller's to convert.
  */
-export function Param({ label, unit, value, min, max, step, precision = 0, resetTo, onCommit, disabled, sliderMin, sliderMax }: {
+export function Param({ label, unit, value, min, max, step, precision = 0, resetTo, onCommit, onChange, disabled, sliderMin, sliderMax }: {
   label: string;
   /**
    * What the number is counted in, such as % or dB. Kept out of the label, where it
@@ -606,6 +606,11 @@ export function Param({ label, unit, value, min, max, step, precision = 0, reset
   /** The value the reset button puts back, and a double click on the slider. */
   resetTo: number;
   onCommit: (value: number) => void;
+  /**
+   * Hears every position while the slider is dragged, for showing what the value
+   * would do before it is set. The document is still told once, by `onCommit`.
+   */
+  onChange?: (value: number) => void;
   disabled?: boolean;
   /**
    * A narrower range for the slider than for the number, when the useful part of a
@@ -629,6 +634,7 @@ export function Param({ label, unit, value, min, max, step, precision = 0, reset
         resetTo={resetTo}
         disabled={disabled}
         ariaLabel={label}
+        onChange={onChange}
         onCommit={onCommit}
       />
       <NumberInput

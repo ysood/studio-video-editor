@@ -12,6 +12,7 @@ import type { ChatSettings } from "../bindings/ChatSettings";
 import type { ChatToolRun } from "../bindings/ChatToolRun";
 import type { ChatStatus } from "../bindings/ChatStatus";
 import type { TurnEnd } from "../bindings/TurnEnd";
+import type { ColorNode } from "../bindings/ColorNode";
 import type { CommandError } from "../bindings/CommandError";
 import type { DocumentChanged } from "../bindings/DocumentChanged";
 import type { EditCommand } from "../bindings/EditCommand";
@@ -105,6 +106,12 @@ export const ipc = {
   viewerSetRect: (x: number, y: number, width: number, height: number) =>
     invoke<void>("viewer_set_rect", { x, y, width, height }),
   viewerReview: (sequenceId: string | null, token: number) => invoke<string | null>("viewer_review", {sequenceId, token}),
+  /**
+   * Show a clip's grade as it would be with these nodes, without writing them to the
+   * document: for a control that is still being dragged.
+   */
+  viewerDraftTable: (sequenceId: string, clipId: string, nodes: ColorNode[]) =>
+    invoke<boolean>("viewer_draft_table", { sequenceId, clipId, nodes }),
   /** The font families installed on this machine, for a title to choose from. */
   fontFamilies: () => invoke<string[]>("font_families"),
   /**

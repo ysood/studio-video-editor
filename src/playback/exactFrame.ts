@@ -14,6 +14,7 @@ import type { Sequence } from "../bindings/Sequence";
 import { ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
+import { playsGraded } from "./nativeViewer";
 
 /** How long the playhead has to rest before a frame is worth rendering for it. */
 const REST_MS = 250;
@@ -57,6 +58,15 @@ function nextRequest() {
   return lastRequest;
 }
 
+/**
+ * Take the rendered frame off the picture now. For a control that is about to show
+ * its own effect live on the player, which the frame laid over it would hide.
+ */
+export function clearExactFrame() {
+  if (isBrowserPreview) return;
+  void ipc.viewerExactFrame(null, 0, nextRequest()).catch(() => {});
+}
+
 export type FrameState = "source" | "rendering" | "graded" | "unavailable";
 export function useExactFrame(
   busy: boolean,
@@ -98,7 +108,10 @@ export function useExactFrame(
       previous.current?.frame !== playhead ||
       previous.current?.sequence !== sequenceId;
     previous.current = { frame: playhead, sequence: sequenceId };
-    if (!wanted || moved) clearStill();
+    // Where the player shows the grade itself, the frame from before a change is
+    // taken off at once: left on, it hides the new grade for as long as its
+    // replacement takes to render.
+    if (!wanted || moved || playsGraded(sequence)) clearStill();
     if (!wanted || sequenceId === null) {
       onState?.("source");
       return;

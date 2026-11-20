@@ -785,6 +785,85 @@ pub fn viewer_exact_frame(
     })
 }
 
+/// Counts every request to change the player's table, so one that was overtaken while
+/// its table was being made is not laid over a newer one.
+static TABLE_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The table file the player is wearing, so the same one is not laid twice. The outer
+/// None is "not known": nothing laid yet, or a draft that is not a file. Either way the
+/// next table is laid whatever it is, so a draft never outlives the grade it led to.
+static TABLE_LAID: std::sync::Mutex<Option<Option<std::path::PathBuf>>> =
+    std::sync::Mutex::new(None);
+
+/// Put a table on the player, or with None take it off, unless a newer request has
+/// been made since this one was numbered.
+fn lay_table(window: &tauri::WebviewWindow, asked: u64, table: Option<std::path::PathBuf>) {
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(move |webview| {
+        if TABLE_ASKED.load(std::sync::atomic::Ordering::SeqCst) != asked {
+            return;
+        }
+        let Ok(mut laid) = TABLE_LAID.lock() else {
+            return;
+        };
+        if laid.as_ref() == Some(&table) {
+            return;
+        }
+        crate::viewer::set_table(
+            webview.ns_window(),
+            table.as_ref().map(|path| path.display().to_string()),
+        );
+        *laid = Some(table);
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, asked, table, &TABLE_LAID);
+}
+
+/// Show a clip's grade as it would be with these nodes, without writing them to the
+/// document: what a slider calls while it is being dragged, so the picture follows
+/// the hand and the document hears once, when it is let go.
+#[tauri::command(async)]
+pub fn viewer_draft_table(
+    sequence_id: SequenceId,
+    clip_id: studio_core::ClipId,
+    nodes: Vec<studio_core::color::ColorNode>,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> CommandResult<bool> {
+    let asked = TABLE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let project = {
+        let slot = state.session();
+        slot.as_ref()
+            .ok_or_else(no_project)?
+            .editor
+            .project()
+            .clone()
+    };
+    let Some(sequence) = project.sequence(sequence_id) else {
+        return Ok(false);
+    };
+    let Some((size, values)) =
+        studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)?
+    else {
+        lay_table(&window, asked, None);
+        return Ok(false);
+    };
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(move |webview| {
+        if TABLE_ASKED.load(std::sync::atomic::Ordering::SeqCst) != asked {
+            return;
+        }
+        let Ok(mut laid) = TABLE_LAID.lock() else {
+            return;
+        };
+        crate::viewer::set_table_values(webview.ns_window(), size as usize, values);
+        *laid = None;
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (&window, size, values);
+    let shown = true;
+    Ok(shown)
+}
+
 /// Lay the colour table of the clip under a frame over the player's picture, so a
 /// managed sequence is seen graded while it plays. `live` is false when the player is
 /// showing something already graded, or more than the one clip, and the table comes off.
@@ -799,10 +878,7 @@ pub fn viewer_table(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<bool> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static ASKED: AtomicU64 = AtomicU64::new(0);
-    static LAID: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
-    let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    let asked = TABLE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let table = if live {
         let project = {
             let slot = state.session();
@@ -819,6 +895,10 @@ pub fn viewer_table(
                 // the time the playhead reaches it. Best effort: one that cannot be
                 // made says so when its clip is the one asked for.
                 let _ = studio_core::export::managed::prepare_tables(&project, sequence);
+                // And the worker a drag of the grade will ask, started now.
+                if sequence.managed_color.is_some() {
+                    studio_core::export::managed::warm_drafts();
+                }
                 table
             }
             None => Ok(None),
@@ -833,25 +913,7 @@ pub fn viewer_table(
         Err(error) => (None, Some(error)),
     };
     let shown = table.is_some();
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        if ASKED.load(Ordering::SeqCst) != asked {
-            return;
-        }
-        let Ok(mut laid) = LAID.lock() else {
-            return;
-        };
-        if *laid == table {
-            return;
-        }
-        crate::viewer::set_table(
-            webview.ns_window(),
-            table.as_ref().map(|path| path.display().to_string()),
-        );
-        *laid = table;
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (&window, asked, &LAID);
+    lay_table(&window, asked, table);
     match failed {
         Some(error) => Err(error.into()),
         None => Ok(shown),

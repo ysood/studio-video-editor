@@ -7,11 +7,14 @@ export function BalanceWheel({
   label,
   value,
   onCommit,
+  onChange,
   disabled,
 }: {
   label: string;
   value: ColorWheel;
   onCommit: (wheel: ColorWheel) => void;
+  /** Hears every position while the puck is dragged, for showing it before it is set. */
+  onChange?: (wheel: ColorWheel) => void;
   disabled: boolean;
 }) {
   const [draft, setDraft] = useState<ColorWheel | null>(null);
@@ -47,9 +50,12 @@ export function BalanceWheel({
           e.currentTarget.setPointerCapture(e.pointerId);
           pointer.current = e.pointerId;
           setDraft(read(e));
+          if (!disabled) onChange?.(read(e));
         }}
         onPointerMove={(e) => {
-          if (pointer.current === e.pointerId) setDraft(read(e));
+          if (pointer.current !== e.pointerId) return;
+          setDraft(read(e));
+          if (!disabled) onChange?.(read(e));
         }}
         onPointerUp={(e) => {
           if (pointer.current === e.pointerId && !disabled) onCommit(read(e));

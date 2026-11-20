@@ -1226,12 +1226,12 @@ pub fn font_families(mtm: MainThreadMarker) -> Vec<String> {
 fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut size = 0usize;
-    let mut cube: Vec<u8> = Vec::new();
+    let mut values: Vec<f32> = Vec::new();
     for line in text.lines() {
         let line = line.trim();
         if let Some(count) = line.strip_prefix("LUT_3D_SIZE") {
             size = count.trim().parse().ok()?;
-            cube.reserve(size * size * size * 16);
+            values.reserve(size * size * size * 3);
             continue;
         }
         let mut parts = line.split_ascii_whitespace().map(str::parse::<f32>);
@@ -1239,13 +1239,23 @@ fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
         else {
             continue;
         };
-        // Red fastest, as the file has it, with an alpha the file does not carry.
-        for value in [r, g, b, 1.0] {
+        values.extend([r, g, b]);
+    }
+    cube_filter(size, &values)
+}
+
+/// A table of `size` points a side, three values to a point with red fastest, as the
+/// filter that applies it.
+fn cube_filter(size: usize, values: &[f32]) -> Option<Retained<AnyObject>> {
+    if size < 2 || values.len() != size * size * size * 3 {
+        return None;
+    }
+    // With an alpha the table does not carry, which the filter wants.
+    let mut cube: Vec<u8> = Vec::with_capacity(size * size * size * 16);
+    for point in values.chunks_exact(3) {
+        for value in [point[0], point[1], point[2], 1.0] {
             cube.extend_from_slice(&value.to_ne_bytes());
         }
-    }
-    if size < 2 || cube.len() != size * size * size * 16 {
-        return None;
     }
     let class = objc2::runtime::AnyClass::get(c"CIFilter")?;
     let space = objc2_core_graphics::CGColorSpace::with_name(Some(unsafe {
@@ -1273,11 +1283,18 @@ fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
 /// The graphics card does the looking up, on frames the player has already decoded, so
 /// a grade is seen while the picture plays and the moment it changes.
 pub fn set_table(ns_window: *mut c_void, path: Option<String>) {
+    wear(ns_window, path.as_deref().and_then(table_filter));
+}
+
+/// Lay a table given as numbers over the player's picture: one made for a grade that
+/// is still being dragged, which never touches the disk.
+pub fn set_table_values(ns_window: *mut c_void, size: usize, values: Vec<f32>) {
+    wear(ns_window, cube_filter(size, &values));
+}
+
+fn wear(ns_window: *mut c_void, filter: Option<Retained<AnyObject>>) {
     with_surface(ns_window, |surface, _| {
-        let filters = path
-            .as_deref()
-            .and_then(table_filter)
-            .map(|filter| NSArray::from_retained_slice(&[filter]));
+        let filters = filter.map(|filter| NSArray::from_retained_slice(&[filter]));
         // Safety: the array holds CIFilters, which is what a layer's filters are.
         unsafe { surface.picture.setFilters(filters.as_deref()) };
     });
