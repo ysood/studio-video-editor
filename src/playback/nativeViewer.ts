@@ -6,6 +6,7 @@
 // and the number on screen always matches the frame being shown.
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import type { Sequence } from "../bindings/Sequence";
 
 import { microsToFrames } from "../format";
 import { events, ipc } from "../ipc";
@@ -13,6 +14,32 @@ import { isBrowserPreview } from "../preview/mode";
 import { useOverlaysOpen } from "../ui/overlay";
 import { useActiveSequence, useEditor } from "../store";
 import { sequenceEnd } from "./resolve";
+
+/**
+ * Whether the player can show a managed sequence graded by itself: one track of
+ * picture, so one clip is the whole picture at any frame and its colour table can be
+ * laid over the player. More than one and the layers each want their own table, which
+ * a player cannot do, so the sequence is rendered as a review movie instead.
+ */
+export function playsGraded(sequence: Sequence | null): boolean {
+  if (!sequence?.managedColor) return false;
+  const pictures = sequence.tracks.filter(
+    (track) => track.kind === "video" && track.enabled && track.clips.some((clip) => clip.enabled),
+  );
+  return pictures.length <= 1;
+}
+
+/** The one enabled picture clip under a frame, which is whose table the player wears. */
+function clipUnder(sequence: Sequence | null, frame: number): string | null {
+  for (const track of sequence?.tracks ?? []) {
+    if (track.kind !== "video" || !track.enabled) continue;
+    const clip = track.clips.find(
+      (c) => c.enabled && frame >= c.start && frame < c.start + c.duration,
+    );
+    if (clip) return clip.id;
+  }
+  return null;
+}
 
 let reviewToken = 0;
 const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
@@ -115,7 +142,9 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   // timeline instead of the frame you are on.
   useEffect(() => {
     if (isBrowserPreview || !sequenceId) return;
-    const managed = !!sequence?.managedColor && end > 0;
+    // A sequence the player can show graded by itself needs no review movie, and
+    // that is most of them: a grade is then seen the moment it changes.
+    const managed = !!sequence?.managedColor && end > 0 && !playsGraded(sequence);
     const token = nextReview();
     let current = true;
     useEditor.setState({ reviewState: managed ? "building" : "source" });
@@ -166,7 +195,8 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
 
   useEffect(() => {
     if (isBrowserPreview) return;
-    if (!playing || !sequenceId || (sequence?.managedColor && reviewState !== "ready")) {
+    const awaited = !!sequence?.managedColor && !playsGraded(sequence);
+    if (!playing || !sequenceId || (awaited && reviewState !== "ready")) {
       void ipc.viewerPause();
       return;
     }
@@ -177,6 +207,17 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
     });
     return () => { current = false; };
   }, [playing, sequenceId, sequence?.managedColor, reviewState]);
+
+  // The table follows the clip under the playhead, and is asked for again only when
+  // that is a different clip or the document has changed, not once a frame.
+  const live = playsGraded(sequence);
+  const under = clipUnder(sequence, playhead);
+  const atChange = useRef(playhead);
+  atChange.current = playhead;
+  useEffect(() => {
+    if (isBrowserPreview || !sequenceId) return;
+    void ipc.viewerTable(sequenceId, atChange.current, live).catch(() => {});
+  }, [sequenceId, live, under, snapshot?.project]);
 
   // Scrubbing only. During playback the player is the clock, and a seek per reported
   // frame would flush the decoder.

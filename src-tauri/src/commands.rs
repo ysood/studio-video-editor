@@ -785,6 +785,63 @@ pub fn viewer_exact_frame(
     })
 }
 
+/// Lay the colour table of the clip under a frame over the player's picture, so a
+/// managed sequence is seen graded while it plays. `live` is false when the player is
+/// showing something already graded, or more than the one clip, and the table comes off.
+///
+/// Called as the playhead moves, so the table is only changed when it is a different
+/// one, and one that is overtaken while it was being made is not laid.
+#[tauri::command(async)]
+pub fn viewer_table(
+    sequence_id: SequenceId,
+    frame: i64,
+    live: bool,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> CommandResult<bool> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    static LAID: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+    let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    let table = if live {
+        let project = {
+            let slot = state.session();
+            slot.as_ref()
+                .ok_or_else(no_project)?
+                .editor
+                .project()
+                .clone()
+        };
+        match project.sequence(sequence_id) {
+            Some(sequence) => studio_core::export::managed::table_at(&project, sequence, frame)?,
+            None => None,
+        }
+    } else {
+        None
+    };
+    let shown = table.is_some();
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(move |webview| {
+        if ASKED.load(Ordering::SeqCst) != asked {
+            return;
+        }
+        let Ok(mut laid) = LAID.lock() else {
+            return;
+        };
+        if *laid == table {
+            return;
+        }
+        crate::viewer::set_table(
+            webview.ns_window(),
+            table.as_ref().map(|path| path.display().to_string()),
+        );
+        *laid = table;
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (&window, asked, &LAID);
+    Ok(shown)
+}
+
 /// Fingerprint a LUT selected by the file picker so relinking can verify its contents.
 #[tauri::command(async)]
 pub fn lut_digest(path: String) -> CommandResult<String> {

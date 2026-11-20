@@ -105,6 +105,12 @@ export const ipc = {
   viewerSetRect: (x: number, y: number, width: number, height: number) =>
     invoke<void>("viewer_set_rect", { x, y, width, height }),
   viewerReview: (sequenceId: string | null, token: number) => invoke<string | null>("viewer_review", {sequenceId, token}),
+  /**
+   * Lay the colour table of the clip under a frame over the player's picture, or with
+   * `live` false take it away. Answers whether a table is laid.
+   */
+  viewerTable: (sequenceId: string, frame: number, live: boolean) =>
+    invoke<boolean>("viewer_table", { sequenceId, frame, live }),
   viewerSync: (sequenceId: string, frame: number, reviewKey: string | null = null) =>
     invoke<void>("viewer_sync", {sequenceId, frame, reviewKey}),
   viewerSetHidden: (hidden: boolean) => invoke<void>("viewer_set_hidden", { hidden }),

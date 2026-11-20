@@ -345,6 +345,9 @@ impl Surface {
         let content = window.contentView()?;
         let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
         view.setWantsLayer(true);
+        // Without this a layer's filters are ignored, and a clip's colour table is
+        // laid over the picture as one.
+        view.setLayerUsesCoreImageFilters(true);
 
         let player = unsafe { AVPlayer::new(mtm) };
         let picture = unsafe { AVPlayerLayer::playerLayerWithPlayer(Some(&player)) };
@@ -1201,6 +1204,71 @@ pub fn set_rect(ns_window: *mut c_void, x: f64, y: f64, width: f64, height: f64)
 /// place. Hiding it is how a dialog or a menu over the viewer gets to be seen whole.
 pub fn set_hidden(ns_window: *mut c_void, hidden: bool) {
     with_surface(ns_window, |surface, _| surface.view.setHidden(hidden));
+}
+
+/// A `.cube` file as the filter that applies it, or None if it cannot be read as one.
+///
+/// The numbers in a table are Rec. 709 video values in and out, which is what the
+/// player's picture is once it is told so, and the reason the filter is given a colour
+/// space: without one Core Image would read them as linear light.
+fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut size = 0usize;
+    let mut cube: Vec<u8> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(count) = line.strip_prefix("LUT_3D_SIZE") {
+            size = count.trim().parse().ok()?;
+            cube.reserve(size * size * size * 16);
+            continue;
+        }
+        let mut parts = line.split_ascii_whitespace().map(str::parse::<f32>);
+        let (Some(Ok(r)), Some(Ok(g)), Some(Ok(b))) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        // Red fastest, as the file has it, with an alpha the file does not carry.
+        for value in [r, g, b, 1.0] {
+            cube.extend_from_slice(&value.to_ne_bytes());
+        }
+    }
+    if size < 2 || cube.len() != size * size * size * 16 {
+        return None;
+    }
+    let class = objc2::runtime::AnyClass::get(c"CIFilter")?;
+    let space = objc2_core_graphics::CGColorSpace::with_name(Some(unsafe {
+        objc2_core_graphics::kCGColorSpaceITUR_709
+    }))?;
+    let name = NSString::from_str("CIColorCubeWithColorSpace");
+    let filter: Option<Retained<AnyObject>> =
+        unsafe { objc2::msg_send![class, filterWithName: &*name] };
+    let filter = filter?;
+    let data = objc2_foundation::NSData::from_vec(cube);
+    let dimension = objc2_foundation::NSNumber::new_isize(size as isize);
+    let space: *const AnyObject = objc2_core_foundation::CFRetained::as_ptr(&space)
+        .as_ptr()
+        .cast();
+    unsafe {
+        let _: () = objc2::msg_send![&*filter, setValue: &*dimension, forKey: &*NSString::from_str("inputCubeDimension")];
+        let _: () = objc2::msg_send![&*filter, setValue: &*data, forKey: &*NSString::from_str("inputCubeData")];
+        let _: () = objc2::msg_send![&*filter, setValue: space, forKey: &*NSString::from_str("inputColorSpace")];
+    }
+    Some(filter)
+}
+
+/// Lay a clip's colour table over the player's picture, or with None take it away.
+///
+/// The graphics card does the looking up, on frames the player has already decoded, so
+/// a grade is seen while the picture plays and the moment it changes.
+pub fn set_table(ns_window: *mut c_void, path: Option<String>) {
+    with_surface(ns_window, |surface, _| {
+        let filters = path
+            .as_deref()
+            .and_then(table_filter)
+            .map(|filter| NSArray::from_retained_slice(&[filter]));
+        // Safety: the array holds CIFilters, which is what a layer's filters are.
+        unsafe { surface.picture.setFilters(filters.as_deref()) };
+    });
 }
 
 pub fn set_review(ns_window: *mut c_void, path: &str, at_us: i64) {

@@ -80,3 +80,26 @@ What it costs, and where the frame server is still used:
 
 Not done yet: the native player applying the same table while it plays, so that a
 grade is seen moving and not only when the playhead rests.
+
+## The player wears the table
+
+The native player now lays a clip's table over its own picture
+(`viewer_table`, `set_table` in `src-tauri/src/viewer.rs`): a Core Image colour cube on
+the player layer, told the table's numbers are Rec. 709, so the graphics card does the
+looking up on frames the player has already decoded. A managed sequence with one track
+of picture plays graded at the player's own speed with no review movie, and a change
+to a grade is seen as soon as its table is made.
+
+- One table covers the whole picture, so it is right only while one clip is the
+  picture. A sequence with two or more tracks of picture still builds a review movie
+  (`playsGraded` in `src/playback/nativeViewer.ts`), and at a frame with nothing or
+  more than one clip under it no table is laid.
+- The table is asked for again when the clip under the playhead changes or the
+  document does, not once a frame.
+- The paused frame is still rendered by FFmpeg and laid over the top, and is the
+  exact one. Measured through the same screen capture, the live picture and the exact
+  frame agree to within about 2 percent of full scale on grey bars.
+- Blur, masks, titles and the other things the player does not draw are still seen
+  only when paused (ADR-0007).
+- A slider tells the document once, when it is let go, so the picture follows a drag
+  on release and not during it.

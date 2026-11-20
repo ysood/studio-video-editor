@@ -219,6 +219,40 @@ pub fn stop(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+/// The table the picture under a frame reads its colour from, made if it is not there,
+/// for a player that can apply one while it plays.
+///
+/// None when the sequence is not managed, when nothing or more than one picture is
+/// showing at that frame, or when the one clip there needs no table. A player lays one
+/// table over the whole picture, so it can only be right while one clip is the picture.
+pub fn table_at(
+    project: &crate::Project,
+    sequence: &crate::Sequence,
+    frame: Frame,
+) -> Result<Option<std::path::PathBuf>, RenderError> {
+    if sequence.managed_color.is_none() {
+        return Ok(None);
+    }
+    let mut showing = sequence
+        .tracks
+        .iter()
+        .filter(|track| track.enabled && track.kind == crate::TrackKind::Video)
+        .flat_map(|track| &track.clips)
+        .filter(|clip| clip.enabled && (clip.start..clip.end()).contains(&frame));
+    let (Some(clip), None) = (showing.next(), showing.next()) else {
+        return Ok(None);
+    };
+    let Some(media) = project.media(clip.source.media_id()) else {
+        return Ok(None);
+    };
+    let Some((bake, _)) = bake_for(media, clip)? else {
+        return Ok(None);
+    };
+    bake_missing(std::slice::from_ref(&bake))
+        .map_err(|e| RenderError::InvalidSettings(e.to_string()))?;
+    Ok(Some(bake.path))
+}
+
 /// The worker, started the way this build can start it: the one bundled with the
 /// application, or the development environment's Python given the worker's text.
 fn worker() -> Command {

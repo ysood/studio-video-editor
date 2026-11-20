@@ -3369,7 +3369,20 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         }],
         expected: None,
     });
+    // The same table is what a player wears while it plays: one clip under the frame
+    // has one, and a frame with nothing under it has none.
+    let project = s.project();
+    let sequence = project.first_sequence();
+    let live = studio_core::export::managed::table_at(project, sequence, 3)
+        .unwrap()
+        .expect("one graded clip is the picture");
+    assert!(live.is_file());
+    assert_eq!(
+        studio_core::export::managed::table_at(project, sequence, sequence.duration() + 5).unwrap(),
+        None
+    );
     let (graded, after) = render(&s, "graded.mp4");
+    assert_eq!(graded.managed.as_ref().unwrap().bakes[0].path, live);
     let frames = graded.managed.unwrap();
     assert_eq!(frames.bakes.len(), 1);
     assert!(frames.bakes[0].path.is_file(), "the table was made");
