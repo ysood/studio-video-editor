@@ -38,3 +38,45 @@ Layer resampling and compositing use float32 ACEScg. Finished SDR uses the inver
 Paused grading and masters use original media. The 540p all-intra review movie reduces decode size for interactive scrubbing and playback. Its cache key includes the sequence, media fingerprints, LUT content and renderer revision. Scrubbing coalesces outstanding native seeks and suppresses stale stills. Controls lock during playback. HDR delivery, arbitrary transfer/gamut combinations and matching Resolve's proprietary wheel math are outside this SDR configuration.
 
 Desktop bundle builds stage a platform-specific frame server with its libraries. Development uses the isolated environment installed by `scripts/setup-color.sh`. A headless worker accepts `STUDIO_COLOR_PYTHON` pointing to that environment. Run `.toolchain/color/bin/python -B tools/color/test_pipeline.py` to check Sony code values, ACES middle grey, SDR ramp precision and node-domain semantics.
+
+## A grade is a table, and FFmpeg draws it
+
+The frame server above is exact and slow. Measured on a 4K 10 bit S-Log3 clip in a
+1080p sequence: about one frame a second, 2.3 to 2.9 seconds for a paused frame, and a
+review movie of the whole sequence rebuilt on every change to a grade. That is not a
+tool anybody can grade with.
+
+A grade is the same sum for every pixel of every frame of a clip. So it is worked out
+once, for a 33 point lattice of colours, and written as a `.cube` file: from the values
+the clip's file decodes to, through its enabled nodes, to the Rec. 709 picture the
+sequence delivers. The sum is the frame server's own (`bake` in `managed/worker.py`
+calls the same `lut_domain`, `grade` and `display_transform`), so there is one
+definition of what a node does. The ordinary FFmpeg graph then reads the table where a
+clip's colour goes (`lut3d`, tetrahedral, on 16 bit RGB decoded with the file's own
+matrix and range), and everything else about the clip, its place, its mask, its blend,
+its title, is drawn as for any other sequence.
+
+- A table is named for what is in it (the worker's text, the source profile, the
+  nodes), kept in the temporary folder, and made only when it is not there. The worker
+  is a tenth of a second to start and is not running while FFmpeg draws.
+- FFmpeg is the process a render is, so progress and cancelling are unchanged.
+- Finished Rec. 709 with no node switched on needs no table and gets none.
+- Measured on the same clip: 250 frames in 16.5 seconds (15 frames a second), a paused
+  frame in about a second, and 39.5 dB PSNR against the frame server on the same
+  frames, the difference being where the picture is resized and not the colour.
+
+What it costs, and where the frame server is still used:
+
+- The graph FFmpeg draws carries 8 bits between its steps, so a ProRes master of a
+  managed sequence is still drawn by the frame server, in float, at its speed. H.264,
+  H.265, stills, the paused frame and the review movie read tables.
+- Layers are mixed as Rec. 709 video and not in linear light, as in an unmanaged
+  sequence. A dissolve or a soft mask over a graded clip differs slightly from the
+  master for that reason.
+- A table cannot blur or sharpen, so those stay filters beside it.
+- The scopes were drawn by the frame server and are not drawn for a frame FFmpeg drew.
+- `STUDIO_COLOR_REFERENCE=1` makes the frame server draw everything, for checking a
+  table against it.
+
+Not done yet: the native player applying the same table while it plays, so that a
+grade is seen moving and not only when the playhead rests.

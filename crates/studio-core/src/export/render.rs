@@ -422,6 +422,7 @@ fn build(
     window: Window,
     with_audio: bool,
     review: bool,
+    exact: bool,
 ) -> Result<Graph, RenderError> {
     let format = sequence.format;
     let rate = format.frame_rate;
@@ -439,8 +440,14 @@ fn build(
         scope: None,
         font: title_font(),
         layers: Vec::new(),
+        // A master that keeps more than eight bits is drawn by the frame server,
+        // which works in float: the graph FFmpeg draws carries eight. Everything
+        // looked at, and every delivery that is eight bits anyway, reads tables.
+        piped: exact || managed::reference(),
+        bakes: Vec::new(),
     });
-    if managed.is_some() {
+    let piped = managed.as_ref().is_some_and(|frames| frames.piped);
+    if piped {
         inputs = strings(&[
             "-f",
             "rawvideo",
@@ -494,7 +501,10 @@ fn build(
             }
             inputs.push(format!("file:{}", media.path));
 
-            if let Some(frames) = managed.as_mut().filter(|_| track.kind == TrackKind::Video) {
+            if let Some(frames) = managed
+                .as_mut()
+                .filter(|_| piped && track.kind == TrackKind::Video)
+            {
                 let mut decode = common_args();
                 decode.push("-noautorotate".into());
                 decode.extend(inputs.drain(input_start..));
@@ -573,7 +583,27 @@ fn build(
                     let fitted = format!("v{input}");
                     let stacked = format!("s{input}");
                     let _ = write!(filters, "[{input}:v]");
-                    video_chain(&mut filters, &piece, still, &fps, w, h, rate);
+                    // In a managed sequence the clip's colour is one table, made from
+                    // its nodes, and the graph only has to look it up.
+                    let table = match managed.as_mut() {
+                        Some(frames) => managed::bake_for(media, clip)?.map(|(bake, decoding)| {
+                            let path = bake.path.clone();
+                            if !frames.bakes.iter().any(|known| known.path == path) {
+                                frames.bakes.push(bake);
+                            }
+                            (path, decoding)
+                        }),
+                        None => None,
+                    };
+                    video_chain(
+                        &mut filters,
+                        &piece,
+                        still,
+                        &fps,
+                        (w, h),
+                        rate,
+                        table.as_ref(),
+                    );
                     let (x, y) = if clip.keyframes.is_empty() {
                         let (dx, dy) = centre_offset(clip.transform);
                         (placed("W", "w", dx), placed("H", "h", dy))
@@ -857,9 +887,9 @@ fn video_chain(
     piece: &Piece<'_>,
     still: bool,
     fps: &str,
-    w: u32,
-    h: u32,
+    (w, h): (u32, u32),
     rate: Rational,
+    table: Option<&(PathBuf, String)>,
 ) {
     let clip = piece.clip;
     // A clip with keyframes has no one transform. Its picture is left as fitted here
@@ -991,7 +1021,18 @@ fn video_chain(
             grade(|g| g.gamma)
         ));
     }
-    append_color_nodes(&mut chain, &clip.color_nodes);
+    match table {
+        // To RGB by the file's own matrix and range and at sixteen bits, because a
+        // log picture squeezed into eight has lost what the grade is about to
+        // stretch; through the table; and back to the video the rest of the graph
+        // expects, as Rec. 709.
+        Some((path, decoding)) => chain.push(format!(
+            "scale={decoding},format=gbrp16le,lut3d=file='{}':interp=tetrahedral,\
+             scale=out_color_matrix=bt709:out_range=tv",
+            path.display()
+        )),
+        None => append_color_nodes(&mut chain, &clip.color_nodes),
+    }
     chain.push("format=yuva420p".into());
     if let Some(Effect::ChromaKey {
         color,
@@ -1626,7 +1667,14 @@ pub fn plan_picture(
         mut video,
         managed,
         audio,
-    } = build(project, sequence, window, true, review)?;
+    } = build(
+        project,
+        sequence,
+        window,
+        true,
+        review,
+        !review && settings.codec.is_prores(),
+    )?;
 
     let subtitles = match &settings.subtitles {
         Some(subtitles) if !subtitle_path_ok(&subtitles.path) => {
@@ -1667,7 +1715,7 @@ pub fn plan_picture(
     } else {
         "yuv420p"
     };
-    if managed.is_some() {
+    if managed.as_ref().is_some_and(|frames| frames.piped) {
         let _ = write!(filters, "[{video}]scale=out_color_matrix=bt709:in_range=pc:out_range=tv,format={pix_fmt}[vout];");
     } else {
         let _ = write!(filters, "[{video}]format={pix_fmt}[vout];");
@@ -1738,7 +1786,7 @@ pub fn still_plan(
     output: &Path,
 ) -> Result<Vec<String>, RenderError> {
     let plan = still_render_plan(project, sequence, frame, output)?;
-    if plan.managed.is_some() {
+    if plan.managed.as_ref().is_some_and(|frames| frames.piped) {
         return Err(invalid("managed stills require the color renderer"));
     }
     Ok(plan.args)
@@ -1780,10 +1828,11 @@ pub fn still_render_plan(
         video,
         managed,
         ..
-    } = build(project, sequence, window, false, false)?;
+    } = build(project, sequence, window, false, false, false)?;
     // Flattened onto the black canvas already, so the alpha is spent and plain RGB is
     // what an image file wants.
-    let precision = if managed.is_some() && extension == "png" {
+    let piped = managed.as_ref().is_some_and(|frames| frames.piped);
+    let precision = if piped && extension == "png" {
         "rgb48be"
     } else {
         "rgb24"
@@ -1802,7 +1851,7 @@ pub fn still_render_plan(
         "1",
     ]));
     args.extend(image);
-    if managed.is_some() {
+    if piped {
         args.extend(strings(&[
             "-color_primaries",
             "bt709",

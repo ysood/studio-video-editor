@@ -18,6 +18,80 @@ pub struct ManagedFrames {
     pub scope: Option<std::path::PathBuf>,
     pub font: Option<std::path::PathBuf>,
     pub layers: Vec<Layer>,
+    /// Whether the worker draws every frame and pipes it to the encoder. False is the
+    /// ordinary way: FFmpeg draws the frames and reads each clip's colour from a table.
+    pub piped: bool,
+    /// The tables FFmpeg's graph reads, to be made before it runs if they are not there.
+    pub bakes: Vec<Bake>,
+}
+
+/// One clip's whole colour path as a lookup table: from the values its file decodes
+/// to, through its nodes, to the Rec. 709 picture the sequence delivers.
+///
+/// A grade is the same sum for every pixel of every frame of a clip, so it is worked
+/// out once for a lattice of colours and looked up for the rest. That is what lets
+/// FFmpeg do the drawing at the speed it draws anything else, where working the sum
+/// out again per pixel per frame ran at a frame a second.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Bake {
+    pub profile: LutSpace,
+    pub nodes: Vec<crate::color::ColorNode>,
+    pub size: u32,
+    /// Named for what is in it, so the same grade is never worked out twice and a
+    /// changed one never reads an old table.
+    pub path: std::path::PathBuf,
+}
+
+/// Points along each side of a table. 33 is what grading tools exchange looks at;
+/// between its points FFmpeg interpolates tetrahedrally.
+const BAKE_SIZE: u32 = 33;
+
+/// Whether the frame server draws managed sequences, as it did before tables. Kept as
+/// the reference a table is checked against, and chosen from outside so that no
+/// document or setting can make an export slow by accident.
+pub fn reference() -> bool {
+    std::env::var_os("STUDIO_COLOR_REFERENCE").is_some()
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The table a clip in a managed sequence reads its colour from, and how its file is
+/// to be decoded on the way in. None when there is nothing to do: finished Rec. 709
+/// with no node switched on is already the picture.
+pub(super) fn bake_for(
+    media: &MediaAsset,
+    clip: &Clip,
+) -> Result<Option<(Bake, String)>, RenderError> {
+    let (profile, decoding) = interpretation(media, clip)?;
+    let nodes: Vec<_> = clip
+        .color_nodes
+        .iter()
+        .filter(|node| node.enabled)
+        .cloned()
+        .collect();
+    if nodes.is_empty() && profile == LutSpace::FinishedRec709 {
+        return Ok(None);
+    }
+    // The worker's own text is part of the name: a change to the sums is a change to
+    // every table.
+    let named = serde_json::to_vec(&(WORKER, profile, &nodes, BAKE_SIZE))
+        .map_err(|e| RenderError::InvalidSettings(e.to_string()))?;
+    let path = std::env::temp_dir()
+        .join("studio-color-tables")
+        .join(format!("{:016x}.cube", fnv(&named)));
+    Ok(Some((
+        Bake {
+            profile,
+            nodes,
+            size: BAKE_SIZE,
+            path,
+        },
+        decoding,
+    )))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -145,6 +219,50 @@ pub fn stop(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+/// The worker, started the way this build can start it: the one bundled with the
+/// application, or the development environment's Python given the worker's text.
+fn worker() -> Command {
+    if std::env::var_os("STUDIO_COLOR_PYTHON").is_none() {
+        if let Some(worker) = BUNDLED_WORKER.get() {
+            return Command::new(worker);
+        }
+    }
+    let python = std::env::var_os("STUDIO_COLOR_PYTHON")
+        .or_else(|| {
+            if !cfg!(debug_assertions) {
+                return None;
+            }
+            let local =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.toolchain/color/bin/python");
+            local.is_file().then(|| local.into_os_string())
+        })
+        .unwrap_or_else(|| "python3".into());
+    let mut command = Command::new(python);
+    command.args(["-B", "-c", WORKER]);
+    command
+}
+
+/// Make the tables that are not there yet. A table is a few hundred kilobytes and a
+/// fraction of a second, and is made once for each grade there has ever been.
+fn bake_missing(bakes: &[Bake]) -> io::Result<()> {
+    let missing: Vec<&Bake> = bakes.iter().filter(|bake| !bake.path.is_file()).collect();
+    let Some(first) = missing.first() else {
+        return Ok(());
+    };
+    if let Some(folder) = first.path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut request = tempfile::tempfile()?;
+    serde_json::to_writer(&mut request, &serde_json::json!({ "bakes": missing }))?;
+    request.rewind()?;
+    let ran = worker().arg("bake").stdin(request).output()?;
+    if !ran.status.success() {
+        let said = String::from_utf8_lossy(&ran.stderr);
+        return Err(io::Error::other(said.trim().to_string()));
+    }
+    Ok(())
+}
+
 impl RenderPlan {
     pub fn command(&self, ffmpeg: &Path) -> io::Result<Command> {
         let mut command = self.frame_command(ffmpeg)?;
@@ -153,36 +271,26 @@ impl RenderPlan {
     }
 
     fn frame_command(&self, ffmpeg: &Path) -> io::Result<Command> {
-        let Some(frames) = &self.managed else {
+        let plain = || {
             let mut command = Command::new(ffmpeg);
             command.args(&self.args).stdin(Stdio::null());
-            return Ok(command);
+            command
         };
+        let Some(frames) = &self.managed else {
+            return Ok(plain());
+        };
+        if !frames.piped {
+            // FFmpeg is the process that runs, as for any other render, so progress
+            // and cancelling are what they always were. The worker is needed only
+            // for a grade that has not been seen before.
+            bake_missing(&frames.bakes)?;
+            return Ok(plain());
+        }
         let mut request = tempfile::tempfile()?;
         serde_json::to_writer(&mut request, &(frames, &self.args))?;
         request.rewind()?;
-        if std::env::var_os("STUDIO_COLOR_PYTHON").is_none() {
-            if let Some(worker) = BUNDLED_WORKER.get() {
-                let mut command = Command::new(worker);
-                command.arg(ffmpeg).stdin(request);
-                return Ok(command);
-            }
-        }
-        let python = std::env::var_os("STUDIO_COLOR_PYTHON")
-            .or_else(|| {
-                if !cfg!(debug_assertions) {
-                    return None;
-                }
-                let local =
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.toolchain/color/bin/python");
-                local.is_file().then(|| local.into_os_string())
-            })
-            .unwrap_or_else(|| "python3".into());
-        let mut command = Command::new(python);
-        command
-            .args(["-B", "-c", WORKER])
-            .arg(ffmpeg)
-            .stdin(request);
+        let mut command = worker();
+        command.arg(ffmpeg).stdin(request);
         Ok(command)
     }
 }

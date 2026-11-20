@@ -123,7 +123,11 @@ pub trait Host {
     }
 
     fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
-        if plan.managed.is_some() {
+        if plan
+            .managed
+            .as_ref()
+            .is_some_and(|frames| frames.piped || !frames.bakes.is_empty())
+        {
             return Err(unsupported("managed color rendering"));
         }
         self.ffmpeg(&plan.args).map(|_| ())

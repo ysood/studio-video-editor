@@ -3272,3 +3272,110 @@ fn managed_prores_preserves_a_ten_bit_legal_ramp() {
         );
     }
 }
+
+#[test]
+fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
+    // A grade is the same sum for every pixel of a clip, so it is worked out once as
+    // a table and FFmpeg does the drawing. Nothing here goes through the frame
+    // server, which is what made a managed render run at a frame a second.
+    require_ffmpeg!();
+    let dev_python =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.toolchain/color/bin/python");
+    if std::env::var_os("STUDIO_COLOR_PYTHON").is_none() && !dev_python.is_file() {
+        eprintln!("skipping managed render without the color runtime");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("grey.mp4");
+    run(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x404040:s=160x90:r=24:d=1",
+            "-pix_fmt",
+            "yuv420p",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
+            source.to_str().unwrap(),
+        ],
+    );
+    let mut s = scene();
+    let media = s.import(&source);
+    let clip = s.picture(media, s.v1, 0, 12);
+    s.apply(EditCommand::SetSequenceColor {
+        sequence_id: s.sequence,
+        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+    });
+    let render = |s: &Scene, name: &str| {
+        let output = dir.path().join(name);
+        let planned = plan(
+            s.project(),
+            s.project().first_sequence(),
+            &RenderSettings::new(VideoCodec::H264),
+            &output,
+        )
+        .unwrap();
+        let frames = planned.managed.clone().expect("a managed sequence");
+        assert!(!frames.piped, "an eight bit delivery is drawn by FFmpeg");
+        let result = planned
+            .command(Path::new("ffmpeg"))
+            .unwrap()
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        (planned, luma_at(&output, 0.2))
+    };
+
+    // Finished Rec. 709 with no node is already the picture: no table at all.
+    let (plain, before) = render(&s, "plain.mp4");
+    assert!(plain.managed.unwrap().bakes.is_empty());
+    assert!(!plain.args.iter().any(|a| a.contains("lut3d")));
+
+    let line = || {
+        vec![
+            color::CurvePoint { x: 0, y: 0 },
+            color::CurvePoint { x: 1000, y: 1000 },
+        ]
+    };
+    s.apply(EditCommand::SetClipColorNodes {
+        clip_id: clip,
+        nodes: vec![color::ColorNode {
+            id: ColorNodeId::new(),
+            name: "Lift".into(),
+            enabled: true,
+            operation: color::ColorOperation::Serial {
+                // One stop up.
+                exposure: 1000,
+                warmth: 0,
+                tint: 0,
+                pivot: 435,
+                grade: Grade::NEUTRAL,
+                wheels: [color::ColorWheel::default(); 4],
+                curves: [line(), line(), line(), line()],
+                look: None,
+            },
+        }],
+        expected: None,
+    });
+    let (graded, after) = render(&s, "graded.mp4");
+    let frames = graded.managed.unwrap();
+    assert_eq!(frames.bakes.len(), 1);
+    assert!(frames.bakes[0].path.is_file(), "the table was made");
+    assert!(graded.args.iter().any(|a| a.contains("lut3d")));
+    assert!(
+        after > before + 15,
+        "a stop of exposure should show: {before} then {after}"
+    );
+}

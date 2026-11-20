@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import json
@@ -171,8 +172,33 @@ def render_stream(frames, args, ffmpeg):
             tag_srgb_png(Path(args[-1].removeprefix("file:")))
 
 
+def bake(request):
+    # A clip's colour as a table: every lattice point is taken through exactly what a
+    # pixel of the clip is taken through, from the values its file decodes to, to the
+    # picture the sequence delivers.
+    size = request["size"]
+    axis = np.linspace(0, 1, size, dtype=np.float32)
+    # A .cube file counts red fastest and blue slowest.
+    blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
+    rgb = np.stack([red, green, blue], axis=-1).reshape(-1, 1, 3)
+    scene = lut_domain(rgb, request["profile"], True)
+    scene = grade(scene, request["nodes"], request["profile"])
+    out = np.clip(convert(scene, display_transform()), 0, 1).reshape(-1, 3)
+    path = Path(request["path"])
+    # Written beside itself and moved, so a table is either whole or not there.
+    partial = path.with_suffix(f".{os.getpid()}.partial")
+    with open(partial, "w") as file:
+        file.write(f"LUT_3D_SIZE {size}\n")
+        np.savetxt(file, out, fmt="%.6f")
+    os.replace(partial, path)
+
+
 if __name__ == "__main__":
     try:
+        if sys.argv[1] == "bake":
+            for request in json.load(sys.stdin)["bakes"]:
+                bake(request)
+            sys.exit(0)
         frames, args = json.load(sys.stdin)
         render_stream(frames, args, sys.argv[1])
     except Exception as error:

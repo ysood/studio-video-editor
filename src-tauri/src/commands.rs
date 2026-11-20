@@ -776,12 +776,9 @@ pub fn viewer_exact_frame(
         });
     }
     show(Some(path));
-    let scopes = scope_file
-        .map(|file| {
-            serde_json::from_reader(file)
-                .map_err(|e| CommandError::new(ErrorCode::Tool, e.to_string()))
-        })
-        .transpose()?;
+    // Only the frame server writes scopes. A frame drawn by FFmpeg leaves the file
+    // empty, which is no scopes and not a failure of the frame.
+    let scopes = scope_file.and_then(|file| serde_json::from_reader(file).ok());
     Ok(ExactFrame {
         shown: true,
         scopes,
