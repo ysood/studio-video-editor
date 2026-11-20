@@ -232,6 +232,9 @@ export const events = {
   onChatDelta: (handler: (delta: ChatDelta) => void): Promise<UnlistenFn> =>
     listen<ChatDelta>("chat://delta", (e) => handler(e.payload)),
   /** That the assistant did something, as it happens. */
+  /** The model's reasoning summary as it is written, before it acts or answers. */
+  onChatThinking: (handler: (delta: ChatDelta) => void): Promise<UnlistenFn> =>
+    listen<ChatDelta>("chat://thinking", (e) => handler(e.payload)),
   onChatTool: (handler: (run: ChatToolRun) => void): Promise<UnlistenFn> =>
     listen<ChatToolRun>("chat://tool", (e) => handler(e.payload)),
 };

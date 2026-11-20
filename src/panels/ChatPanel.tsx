@@ -97,6 +97,8 @@ function Conversation() {
   const send = useChat((s) => s.send);
   const append = useChat((s) => s.append);
   const noteTool = useChat((s) => s.noteTool);
+  const think = useChat((s) => s.think);
+  const thinking = useChat((s) => s.thinking);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
 
@@ -106,16 +108,17 @@ function Conversation() {
     const keep = (stop: () => void) => (gone ? stop() : stops.push(stop));
     void events.onChatDelta(({ text }) => append(text)).then(keep);
     void events.onChatTool((run) => noteTool(run)).then(keep);
+    void events.onChatThinking(({ text }) => think(text)).then(keep);
     return () => {
       gone = true;
       stops.forEach((stop) => stop());
     };
-  }, [append, noteTool]);
+  }, [append, noteTool, think]);
 
   // Follow the answer as it is written, the way a terminal does.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [entries, streaming]);
+  }, [entries, streaming, thinking]);
 
   const asking = entries.some((entry) => entry.kind === "asking");
   const answering = streaming !== null || asking;
@@ -163,6 +166,12 @@ function Conversation() {
           {entries.map((entry, i) => (
             <Line key={i} entry={entry} />
           ))}
+          {/* What it is working out, live, until it acts or answers on it. */}
+          {streaming !== null && thinking.trim() !== "" && (
+            <p className="chat-thought" data-live>
+              {latestLine(thinking)}
+            </p>
+          )}
           {streaming !== null && <Said from="studio" text={streaming} pending />}
           <div ref={end} />
         </div>
@@ -177,10 +186,21 @@ function Line({ entry }: { entry: Entry }) {
       return <Said from={entry.from} text={entry.text} />;
     case "did":
       return (
-        <p className="chat-did" data-ok={entry.ok}>
-          <Icon name={entry.ok ? "check" : "warning"} />
+        <p className="chat-did" data-ok={entry.ok} data-running={entry.running || undefined}>
+          {entry.running ? (
+            <span className="chat-thinking" aria-label="Running" />
+          ) : (
+            <Icon name={entry.ok ? "check" : "warning"} />
+          )}
           <span>{entry.detail ? `${entry.title}: ${entry.detail}` : entry.title}</span>
         </p>
+      );
+    case "thought":
+      return (
+        <details className="chat-thought">
+          <summary>{firstLine(entry.text)}</summary>
+          <p>{entry.text}</p>
+        </details>
       );
     case "answered":
       return (
@@ -194,6 +214,17 @@ function Line({ entry }: { entry: Entry }) {
     case "asking":
       return <Asking entry={entry} />;
   }
+}
+
+/** The line a reasoning summary is on now: its newest, which is what changes. */
+function latestLine(text: string): string {
+  const lines = text.trim().split(/\n+/);
+  return (lines[lines.length - 1] ?? "").replace(/\*\*/g, "");
+}
+
+/** What a folded summary is called: its first line, which a summary uses as a title. */
+function firstLine(text: string): string {
+  return (text.trim().split(/\n+/)[0] ?? "Thought").replace(/\*\*/g, "");
 }
 
 /** One thing somebody said. */

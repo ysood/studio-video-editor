@@ -70,6 +70,30 @@
   color: var(--color-status-danger);
 }
 
+/* What the model worked out before acting. Quieter still than what it did: it is the
+   working, not the work. Live, it is one line that changes as the summary is written;
+   afterwards it is folded under its first line, there for anyone who wants it. */
+.chat-thought {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font: var(--type-caption);
+}
+
+.chat-thought[data-live] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-thought summary {
+  cursor: default;
+}
+
+.chat-thought p {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+}
+
 /* The one moment where something is about to happen and has not yet. It is given a
    frame of its own because it is a question, not a remark, and because the arguments
    under it are the thing being agreed to. */

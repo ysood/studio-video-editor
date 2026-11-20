@@ -153,11 +153,15 @@ pub fn request_body(turn: &Turn<'_>) -> Value {
     if !turn.tools.is_empty() {
         body["tools"] = json!(turn.tools);
     }
-    // Left out entirely when nobody has chosen, so the model's own default applies.
-    // Sending a level we guessed would quietly override a default the provider tuned.
+    // A summary of the model's reasoning is always asked for, so the panel can show
+    // what it is working out while it works; every model this route offers reasons.
+    // The effort is left out when nobody has chosen, so the model's own default
+    // applies: sending a level we guessed would override a default the provider tuned.
+    let mut reasoning = json!({ "summary": "auto" });
     if let Some(effort) = turn.effort {
-        body["reasoning"] = json!({ "effort": effort });
+        reasoning["effort"] = json!(effort);
     }
+    body["reasoning"] = reasoning;
     body
 }
 
@@ -166,6 +170,8 @@ pub fn request_body(turn: &Turn<'_>) -> Value {
 pub enum Step {
     /// More of the answer.
     Delta(String),
+    /// More of the summary of the model's reasoning, which comes before the answer.
+    Thinking(String),
     /// One finished output item: a message, a tool call, a model's reasoning.
     Item(Value),
     /// The whole response object, once the model has finished.
@@ -183,6 +189,22 @@ pub fn interpret(event: &Value) -> Step {
             Some(text) => Step::Delta(text.to_string()),
             None => Step::Ignored,
         },
+        "response.reasoning_summary_text.delta" => {
+            match event.get("delta").and_then(Value::as_str) {
+                Some(text) => Step::Thinking(text.to_string()),
+                None => Step::Ignored,
+            }
+        }
+        // A summary comes in parts, each a short paragraph; a break keeps them apart.
+        "response.reasoning_summary_part.added"
+            if event
+                .get("summary_index")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                > 0 =>
+        {
+            Step::Thinking("\n\n".into())
+        }
         "response.output_item.done" => match event.get("item") {
             Some(item) if item.is_object() => Step::Item(item.clone()),
             _ => Step::Ignored,
@@ -275,6 +297,7 @@ pub async fn ask(
     token: &str,
     turn: &Turn<'_>,
     mut on_delta: impl FnMut(&str),
+    mut on_thinking: impl FnMut(&str),
 ) -> ChatResult<Value> {
     let mut response = super::oauth::http()?
         .post(format!("{API}/responses"))
@@ -305,6 +328,7 @@ pub async fn ask(
 
     let mut events = Events::new();
     let mut length = 0usize;
+    let mut thought = 0usize;
     let mut items: Vec<Value> = Vec::new();
     loop {
         let chunk = response.chunk().await.map_err(|_| {
@@ -325,6 +349,13 @@ pub async fn ask(
                         ));
                     }
                     on_delta(&text);
+                }
+                Step::Thinking(text) => {
+                    thought += text.len();
+                    // Shown and not kept, so past a point it is only cut off.
+                    if thought <= MAX_REPLY {
+                        on_thinking(&text);
+                    }
                 }
                 Step::Item(item) => items.push(item),
                 Step::Completed(response) => return Ok(with_items(response, items)),
@@ -512,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_said_about_thinking_unless_somebody_chose() {
+    fn a_summary_of_the_reasoning_is_always_asked_for_and_the_effort_only_when_chosen() {
         let plain = request_body(&Turn {
             model: "m",
             input: &[],
@@ -520,9 +551,10 @@ mod tests {
             tools: &[],
             effort: None,
         });
-        assert!(
-            plain.get("reasoning").is_none(),
-            "the model's default stands"
+        assert_eq!(
+            plain["reasoning"],
+            json!({ "summary": "auto" }),
+            "the model's default effort stands"
         );
 
         let chosen = request_body(&Turn {
@@ -532,7 +564,27 @@ mod tests {
             tools: &[],
             effort: Some("high"),
         });
-        assert_eq!(chosen["reasoning"], json!({ "effort": "high" }));
+        assert_eq!(
+            chosen["reasoning"],
+            json!({ "effort": "high", "summary": "auto" })
+        );
+    }
+
+    #[test]
+    fn the_reasoning_summary_is_read_from_its_own_events_with_a_break_between_parts() {
+        let delta = json!({ "type": "response.reasoning_summary_text.delta", "delta": "Looking" });
+        assert_eq!(interpret(&delta), Step::Thinking("Looking".into()));
+        let first = json!({ "type": "response.reasoning_summary_part.added", "summary_index": 0 });
+        assert_eq!(
+            interpret(&first),
+            Step::Ignored,
+            "nothing before the first part"
+        );
+        let second = json!({ "type": "response.reasoning_summary_part.added", "summary_index": 1 });
+        assert_eq!(interpret(&second), Step::Thinking("\n\n".into()));
+        // The answer is still the answer, and kept apart from the reasoning.
+        let answer = json!({ "type": "response.output_text.delta", "delta": "Done" });
+        assert_eq!(interpret(&answer), Step::Delta("Done".into()));
     }
 
     #[test]
@@ -702,6 +754,7 @@ mod tests {
         for event in events.feed(recorded.as_bytes()) {
             match interpret(&event) {
                 Step::Delta(piece) => text.push_str(&piece),
+                Step::Thinking(_) => {}
                 Step::Item(item) => items.push(item),
                 Step::Completed(response) => return with_items(response, items),
                 other => assert!(matches!(other, Step::Ignored), "{other:?}"),

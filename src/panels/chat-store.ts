@@ -17,7 +17,9 @@ import { useEditor } from "../store";
 export type Entry =
   | { kind: "said"; from: "you" | "studio"; text: string }
   /** Something the assistant did to the document. */
-  | { kind: "did"; tool: string; title: string; ok: boolean; detail: string | null }
+  | { kind: "did"; id: string; tool: string; title: string; running: boolean; ok: boolean; detail: string | null }
+  /** A summary of what the model worked out before acting, kept folded away. */
+  | { kind: "thought"; text: string }
   /** Something it wants to do, waiting to be told whether to. */
   | { kind: "asking"; tool: string; title: string; description: string; arguments: unknown }
   /** How that question was answered, kept so the transcript still reads in order. */
@@ -54,6 +56,8 @@ interface ChatState {
   entries: Entry[];
   /** The answer so far, while it is being written. Null when nothing is in flight. */
   streaming: string | null;
+  /** The model's reasoning summary so far, before it acts or answers. */
+  thinking: string;
   /** True while a sign-in or sign-out is in progress. */
   busy: boolean;
   trouble: Trouble | null;
@@ -71,6 +75,36 @@ interface ChatState {
   append: (text: string) => void;
   /** Called as `chat://tool` arrives. */
   noteTool: (run: ChatToolRun) => void;
+  /** Called as `chat://thinking` arrives. */
+  think: (text: string) => void;
+}
+
+/**
+ * The reasoning written so far, put into the transcript as a folded entry, for the
+ * moment the model acts or answers on it. Nothing when it wrote none.
+ */
+export function withThought(entries: Entry[], thinking: string): Entry[] {
+  const text = thinking.trim();
+  return text === "" ? entries : [...entries, { kind: "thought", text }];
+}
+
+/**
+ * A tool call in the transcript: put up when it starts, and the same row finished when
+ * it ends, so a long call is seen working and is not listed twice.
+ */
+export function withTool(entries: Entry[], run: ChatToolRun): Entry[] {
+  const row: Entry = {
+    kind: "did",
+    id: run.id,
+    tool: run.tool,
+    title: run.title,
+    running: run.running,
+    ok: run.ok,
+    detail: run.detail,
+  };
+  const at = entries.findIndex((entry) => entry.kind === "did" && entry.id === run.id);
+  if (at < 0) return [...entries, row];
+  return entries.map((entry, i) => (i === at ? row : entry));
 }
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -80,6 +114,7 @@ export const useChat = create<ChatState>((set, get) => ({
   toolsOpen: false,
   entries: [],
   streaming: null,
+  thinking: "",
   busy: false,
   trouble: null,
 
@@ -151,6 +186,7 @@ export const useChat = create<ChatState>((set, get) => ({
       // Empty rather than null: the panel reads this to know an answer is coming, and
       // shows the waiting state until the first piece of it arrives.
       streaming: "",
+      thinking: "",
       trouble: null,
     }));
     // Read at the moment of speaking: what was on screen then is what was meant.
@@ -172,6 +208,7 @@ export const useChat = create<ChatState>((set, get) => ({
           : entry,
       ),
       streaming: "",
+      thinking: "",
       trouble: null,
     }));
     await settle(set, () => ipc.chatApprove(approved));
@@ -179,7 +216,7 @@ export const useChat = create<ChatState>((set, get) => ({
 
   reset: async () => {
     await ipc.chatReset().catch(() => undefined);
-    set({ entries: [], streaming: null, trouble: null });
+    set({ entries: [], streaming: null, thinking: "", trouble: null });
   },
 
   append: (text) =>
@@ -187,11 +224,12 @@ export const useChat = create<ChatState>((set, get) => ({
 
   noteTool: (run) =>
     set((state) => ({
-      entries: [
-        ...state.entries,
-        { kind: "did", tool: run.tool, title: run.title, ok: run.ok, detail: run.detail },
-      ],
+      // What it worked out goes in ahead of what it did about it.
+      entries: withTool(run.running ? withThought(state.entries, state.thinking) : state.entries, run),
+      thinking: run.running ? "" : state.thinking,
     })),
+
+  think: (text) => set((state) => ({ thinking: state.thinking + text })),
 }));
 
 function isAsking(entry: Entry): entry is Extract<Entry, { kind: "asking" }> {
@@ -207,6 +245,7 @@ async function settle(
     const end = await run();
     set((state) => ({
       streaming: null,
+      thinking: "",
       entries:
         end.kind === "answered"
           ? // The whole answer replaces what was streamed rather than being added to
@@ -214,13 +253,13 @@ async function settle(
             // turn that said nothing at all is reported rather than dropped: silence
             // looks exactly like a panel that is broken, which is how this went unseen.
             [
-              ...state.entries,
+              ...withThought(state.entries, state.thinking),
               end.text === ""
                 ? { kind: "note", text: "The assistant finished without saying anything." }
                 : { kind: "said", from: "studio", text: end.text },
             ]
           : [
-              ...state.entries,
+              ...withThought(state.entries, state.thinking),
               {
                 kind: "asking",
                 tool: end.tool,

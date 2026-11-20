@@ -259,7 +259,11 @@ command. The only thing the IPC layer adds is a name to call it by and a `Host` 
 few tools that reach outside the document.
 
 **The assistant**, through `src-tauri/src/chat/`, which calls the same `agent::run`.
-See the "The assistant" section of `architecture.md`.
+See the "The assistant" section of `architecture.md`. What it does is shown as it does
+it: each tool call is a row put up as it starts (`chat://tool` with `running`) and
+finished in place, and the summary of the model's reasoning that the provider streams
+(`reasoning.summary: "auto"`, `response.reasoning_summary_text.delta`) is shown as one
+changing line while it works and kept folded in the transcript once it acts.
 
 ## The Model Context Protocol
 
@@ -352,8 +356,10 @@ Known and not yet done, so a caller can allow for them:
   specification asks; a cancel for a request that is not running is ignored. Other
   requests are still handled one at a time, in order, so a request queued behind a long
   call waits for it (unless it is cancelled, in which case it never starts). Cancelling
-  does not reach a render or package, which are jobs: use `export.cancel`. No
-  `notifications/progress` is sent.
+  does not reach a render or package, which are jobs: use `export.cancel`. A caller
+  that puts a `progressToken` in a request's `_meta` is sent `notifications/progress`
+  once a second while that call's FFmpeg runs, counting seconds (an analysis does not
+  know how far along it is); one that does not is sent none.
 - `destructiveHint` marks a tool that loses what was there with no way to name it back
   (a removal, a ripple). A setter that replaces a value in place, such as
   `clip.set_color_nodes`, is not marked, because in the app it is one step of undo. An

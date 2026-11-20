@@ -9,13 +9,21 @@
  */
 export type ChatToolRun = { 
 /**
+ * Which call this is, so the row put up when it started is the one it finishes.
+ */
+id: string, 
+/**
  * The catalogue name, such as `timeline.move_clip`.
  */
 tool: string, 
 /**
  * What it is, in words.
  */
-title: string, ok: boolean, 
+title: string, 
+/**
+ * Still going: sent as a call starts, so a long one is seen to be working.
+ */
+running: boolean, ok: boolean, 
 /**
  * Why not, when it did not work.
  */

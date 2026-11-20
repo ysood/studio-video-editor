@@ -40,6 +40,8 @@ const MAX_STEPS: usize = 8;
 
 pub const EVENT_DELTA: &str = "chat://delta";
 pub const EVENT_TOOL: &str = "chat://tool";
+/// The model's reasoning summary, as it is written. Shaped as a [`ChatDelta`].
+pub const EVENT_THINKING: &str = "chat://thinking";
 
 /// Emitted as `chat://delta` while an answer is being written.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -58,10 +60,14 @@ pub struct ChatDelta {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ChatToolRun {
+    /// Which call this is, so the row put up when it started is the one it finishes.
+    pub id: String,
     /// The catalogue name, such as `timeline.move_clip`.
     pub tool: String,
     /// What it is, in words.
     pub title: String,
+    /// Still going: sent as a call starts, so a long one is seen to be working.
+    pub running: bool,
     pub ok: bool,
     /// Why not, when it did not work.
     pub detail: Option<String>,
@@ -305,6 +311,14 @@ async fn drive(app: &AppHandle, token: &str, model: &str, said: String) -> ChatR
                     },
                 );
             },
+            |text| {
+                let _ = app.emit(
+                    EVENT_THINKING,
+                    ChatDelta {
+                        text: text.to_string(),
+                    },
+                );
+            },
         )
         .await?;
 
@@ -376,13 +390,26 @@ fn work_through(app: &AppHandle, queue: Vec<Call>, revision: Option<u64>) -> Opt
         }
 
         queue.remove(0);
+        let _ = app.emit(
+            EVENT_TOOL,
+            ChatToolRun {
+                id: call.call_id.clone(),
+                tool: name.clone(),
+                title: tool.title.clone(),
+                running: true,
+                ok: true,
+                detail: None,
+            },
+        );
         let ran = perform(app, &call, revision);
         revision = ran.revision;
         let _ = app.emit(
             EVENT_TOOL,
             ChatToolRun {
+                id: call.call_id.clone(),
                 tool: name,
                 title: tool.title.clone(),
+                running: false,
                 ok: ran.ok,
                 // Why not, when it did not work: what went wrong first, since that is
                 // what somebody watching wants to know, and the way out beside it.
