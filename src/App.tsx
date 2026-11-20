@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { runAction } from "./actions";
+import { onDocumentChanged, onJobFinished } from "./documentEvents";
 import { events, ipc } from "./ipc";
 import { useGlobalShortcuts } from "./keyboard";
 import { useEditor } from "./store";
@@ -29,6 +30,12 @@ export function App() {
   // Events from Rust: background jobs and native menu choices.
   useEffect(() => {
     const { setJob, notify } = useEditor.getState();
+    // Read each time, so that what is acted on is the document as it is when the
+    // event arrives and not as it was when the listeners were put up.
+    const asWindow = () => {
+      const { snapshot, setSnapshot, notify, fail, edit } = useEditor.getState();
+      return { snapshot, setSnapshot, notify, fail, edit, read: ipc.snapshot };
+    };
     const subscriptions = [
       events.onJobProgress((p) => setJob({ kind: p.kind, fraction: p.fraction })),
       events.onJobFinished((f) => {
@@ -37,24 +44,10 @@ export function App() {
         if (f.ok) notify("info", `${what} finished: ${f.output}`);
         else if (f.cancelled) notify("info", `${what} cancelled`);
         else notify("error", `${what} failed: ${f.message ?? "unknown error"}`);
+        void onJobFinished(f, asWindow());
       }),
       events.onMenuAction((action) => runAction(action, "menu")),
-      // The assistant edits the document from Rust, where no reply comes back to
-      // this window. The event says only that it moved, so the picture of it is
-      // asked for when it is not the one already shown.
-      events.onDocumentChanged((change) => {
-        const { snapshot, setSnapshot, fail } = useEditor.getState();
-        if (change.source !== "agent" || snapshot?.history.revision === change.revision) return;
-        void ipc
-          .snapshot()
-          .then((next) => {
-            if (!next) return;
-            setSnapshot(next);
-            // Said, so that a timeline changing under the person watching it has a cause.
-            if (change.label) useEditor.getState().notify("info", `Assistant: ${change.label}`);
-          })
-          .catch(fail);
-      }),
+      events.onDocumentChanged((change) => void onDocumentChanged(change, asWindow())),
     ];
     return () => {
       for (const s of subscriptions) void s.then((unlisten) => unlisten());

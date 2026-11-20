@@ -474,12 +474,23 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                 )
                 .with_remedy("choose another name for the output, or move that file"));
             }
-            for step in &copy.steps {
-                ctx.host.ffmpeg(step)?;
-            }
-            ctx.host.write_text(&copy.list_path, &copy.list)?;
             let encoded = copy.encoded_frames;
-            ctx.host.start_render(copy.plan, &output)?;
+            // Once the job has started it takes its working files away itself. Until
+            // then they are this call's to clear up, so a part that would not encode
+            // or a job that would not start leaves nothing beside the output.
+            let working = copy.plan.cleanup.clone();
+            let started = copy
+                .steps
+                .iter()
+                .try_for_each(|step| ctx.host.ffmpeg(step).map(|_| ()))
+                .and_then(|()| ctx.host.write_text(&copy.list_path, &copy.list))
+                .and_then(|()| ctx.host.start_render(copy.plan, &output));
+            if let Err(error) = started {
+                for file in &working {
+                    let _ = ctx.host.settle(file, None);
+                }
+                return Err(error);
+            }
             Ok(json!({
                 "started": true,
                 "output": output.display().to_string(),

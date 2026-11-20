@@ -219,10 +219,12 @@ A render is written beside its destination as `name.partial.ext` and moved into 
 only when it is whole, so one that fails or is cancelled leaves nothing behind and never
 destroys a file that was already there. A still, a contact sheet and a copied range are
 written the same way: beside the destination, then moved into place by `Host::settle`,
-which takes the part away instead when the job failed. `export.copy` that fails between
-its encoded parts still leaves those parts behind. `media.make_proxy` names the proxy in the document when the render
-starts, not when it ends; the viewer ignores a proxy whose file is missing, but a
-cancelled proxy stays named until `media.set_proxy` clears it. A package cannot be
+which takes the part away instead when the job failed. `export.copy` clears its own
+working files the same way when a part will not encode or the job will not start; once
+the job has started they are the job's to remove. `media.make_proxy` names the proxy in the document when the render
+starts, not when it ends; the viewer ignores a proxy whose file is missing. In the app the window takes
+the name back out when that render fails or is cancelled (`src/documentEvents.ts`); a
+caller of the MCP server that cancels a proxy clears it with `media.set_proxy`. A package cannot be
 cancelled once started.
 
 In the app, a tool that only reads the media or only writes a file for somebody else
