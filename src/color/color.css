@@ -124,6 +124,16 @@
   min-height: 0;
   object-fit: cover;
 }
+/* The media's strip of frames, one picture wide each, slid to the shot's frame; a 16:9
+   frame in this wider box is cropped top and bottom, as object-fit: cover would. */
+.color-shot-image img.color-shot-strip {
+  justify-self: start;
+  width: calc(var(--frames) * 100%);
+  max-width: none;
+  height: auto;
+  object-fit: fill;
+  transform: translateX(calc(var(--frame, 0) * -100% / var(--frames)));
+}
 .color-tools {
   margin-left: auto;
   display: flex;

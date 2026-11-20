@@ -23,6 +23,7 @@ import type { InterchangeFormat } from "../bindings/InterchangeFormat";
 import type { JobFinished } from "../bindings/JobFinished";
 import type { JobProgress } from "../bindings/JobProgress";
 import type { MenuAction } from "../bindings/MenuAction";
+import type { Filmstrip } from "../bindings/Filmstrip";
 import type { Peaks } from "../bindings/Peaks";
 import type { Recent } from "../bindings/Recent";
 import type { RenderSettings } from "../bindings/RenderSettings";
@@ -84,6 +85,11 @@ export const ipc = {
    * that. Null when the media has no audio, which is an answer and not a failure.
    */
   mediaPeaks: (mediaId: string) => invoke<Peaks | null>("media_peaks", { mediaId }),
+  /**
+   * A strip of frames across one video, for its bin tile, drawn by FFmpeg on the first
+   * ask and cached on disk after that. Null for anything that is not a video.
+   */
+  mediaFilmstrip: (mediaId: string) => invoke<Filmstrip | null>("media_filmstrip", { mediaId }),
   // Each export names the sequence it is for: the top bar passes the one on screen,
   // and the bin will pass the one that was right-clicked.
   exportInterchange: (sequenceId: string, format: InterchangeFormat, path: string) =>

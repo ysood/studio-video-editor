@@ -1,14 +1,50 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { memo, useEffect, useMemo, useRef } from "react";
 import type { Clip } from "../bindings/Clip";
+import type { MediaAsset } from "../bindings/MediaAsset";
 import type { Sequence } from "../bindings/Sequence";
 import type { Snapshot } from "../bindings/Snapshot";
 import type { Track } from "../bindings/Track";
 import { framesToSeconds, timecode } from "../format";
+import { useFilmstrip } from "../panels/filmstrip";
 import { Icon, PlainButton } from "../ui";
 
 export type Shot = { clip: Clip; track: Track };
 export const ordinal = (index: number) => String(index + 1).padStart(2, "0");
+
+/**
+ * A video shot's picture: the frame of its media's strip nearest where the shot starts,
+ * since the strip is drawn by FFmpeg and reads files the webview cannot. The webview's
+ * video element is the fallback where there is no strip.
+ */
+function ShotVideo({ media, url, startSeconds }: { media: MediaAsset; url: string; startSeconds: number }) {
+  const strip = useFilmstrip(media, false);
+  if (strip) {
+    const seconds = Number(media.durationUs ?? 0) / 1_000_000;
+    const frame =
+      seconds > 0 ? Math.min(strip.frames - 1, Math.max(0, Math.floor((startSeconds / seconds) * strip.frames))) : 0;
+    return (
+      <img
+        className="color-shot-strip"
+        src={strip.url}
+        alt=""
+        style={{ "--frames": strip.frames, "--frame": frame } as React.CSSProperties}
+      />
+    );
+  }
+  if (strip === undefined) return null;
+  return (
+    <video
+      muted
+      playsInline
+      preload="metadata"
+      // A seek inside the opening frame makes WebKit decode its poster even at source
+      // zero. Set here rather than by the strip's lazy loader, which only knows the
+      // videos there were when it started, and this one comes after the strip is asked for.
+      src={url + "#t=" + startSeconds}
+    />
+  );
+}
 
 export const ShotStrip = memo(function ShotStrip({
   shots,
@@ -83,15 +119,13 @@ export const ShotStrip = memo(function ShotStrip({
                   <Icon name="warning" />
                 ) : media?.kind === "image" ? (
                   <img src={url} loading="lazy" alt="" />
-                ) : (
-                  <video
-                    muted
-                    playsInline
-                    preload="metadata"
-                    // A seek inside the opening frame makes WebKit decode its poster even at source zero.
-                    data-poster={url + "#t=" + framesToSeconds(clip.source.sourceStart + 0.5, rate)}
+                ) : media ? (
+                  <ShotVideo
+                    media={media}
+                    url={url}
+                    startSeconds={framesToSeconds(clip.source.sourceStart + 0.5, rate)}
                   />
-                )}
+                ) : null}
               </span>
               <span className="truncate">{clip.name}</span>
             </PlainButton>

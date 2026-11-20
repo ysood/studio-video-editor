@@ -5,6 +5,7 @@ mod agent;
 mod chat;
 mod commands;
 mod error;
+mod filmstrip;
 mod jobs;
 mod menu;
 mod peaks;
@@ -44,6 +45,7 @@ pub fn run() {
             commands::redo,
             commands::media_import,
             peaks::media_peaks,
+            filmstrip::media_filmstrip,
             commands::export_interchange,
             commands::export_package,
             commands::render_start,

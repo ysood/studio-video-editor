@@ -68,6 +68,15 @@
   pointer-events: none;
 }
 
+/* A strip of the clip's frames side by side, one tile wide each, slid so the frame the
+   pointer is over (--frame, set while scrubbing) is the one in view. */
+.bin-tile-picture img.bin-tile-strip {
+  width: calc(var(--frames) * 100%);
+  max-width: none;
+  object-fit: fill;
+  transform: translateX(calc(var(--frame, 0) * -100% / var(--frames)));
+}
+
 .bin-tile-picture[data-kind="audio"] {
   background: var(--color-media-audio);
 }

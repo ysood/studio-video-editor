@@ -158,6 +158,8 @@ export function installMockBackend() {
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     session_snapshot: () => (previewingHome() ? null : snapshot),
     media_peaks: (args) => samplePeaks(snapshot.project, String(args.mediaId ?? "")),
+    // No FFmpeg in a browser: the tiles fall back to the video element.
+    media_filmstrip: () => null,
     tools_status: () => tools,
     undo: () => snapshot,
     edit_all: () => snapshot,
