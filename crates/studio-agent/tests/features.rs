@@ -1720,6 +1720,60 @@ fn render(path: &str, settings: Value) -> Value {
 }
 
 #[test]
+fn nothing_is_written_over_the_projects_own_footage_whatever_overwrite_says() {
+    // A path from a model is plausible rather than considered, and the folder the
+    // footage is in is the likeliest place for it to aim an export.
+    let mut session = session();
+    let source = session.project().media[0].path.clone();
+    let host = Fake {
+        existing: vec![PathBuf::from(&source)],
+        ..Fake::default()
+    };
+    let args = json!({
+        "sequence": "Sequence 1",
+        "path": source,
+        "overwrite": true,
+        "settings": { "codec": "h264" },
+    });
+    let error = refused_on(&mut session, &host, "export.render", args);
+    assert_eq!(error.code, ToolErrorCode::InvalidArgument);
+    assert!(
+        error.message.contains("own media files"),
+        "{}",
+        error.message
+    );
+    assert!(host.ffmpeg_calls.borrow().is_empty());
+    assert!(host.renders.borrow().is_empty());
+}
+
+#[test]
+fn a_render_is_refused_now_for_a_lookup_table_that_is_not_there() {
+    let mut session = session();
+    ok(
+        &mut session,
+        "clip.set_effect",
+        json!({ "clipIds": ["V1#1"], "effect": { "type": "lut", "path": "/luts/gone.cube" } }),
+    );
+    let host = Fake::default();
+    let args = json!({ "sequence": "Sequence 1", "path": "/out/cut.mp4", "settings": { "codec": "h264" } });
+    let error = refused_on(&mut session, &host, "export.render", args.clone());
+    assert_eq!(error.code, ToolErrorCode::NotFound);
+    assert!(
+        error.message.contains("/luts/gone.cube"),
+        "{}",
+        error.message
+    );
+    assert!(host.renders.borrow().is_empty());
+
+    let host = Fake {
+        existing: vec![PathBuf::from("/luts/gone.cube")],
+        ..Fake::default()
+    };
+    ok_on(&mut session, &host, "export.render", args);
+    assert_eq!(host.renders.borrow().len(), 1);
+}
+
+#[test]
 fn a_range_renders_only_that_part_and_says_how_long_it_is() {
     let mut session = session();
     let host = Fake::default();

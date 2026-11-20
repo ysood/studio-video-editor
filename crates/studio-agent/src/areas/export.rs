@@ -253,6 +253,21 @@ pub(crate) fn destination(
             "choose a path inside a folder that is allowed",
         );
     }
+    // Footage is the one thing an export must never land on: everything else here
+    // can be made again, and a source file cannot. Refused whatever `overwrite`
+    // says, since "replace what is there" was never meant to mean the original.
+    if ctx
+        .session
+        .project()
+        .media
+        .iter()
+        .any(|media| Path::new(&media.path) == path)
+    {
+        return refuse(
+            format!("{written} is one of this project's own media files"),
+            "choose another name; a source file is never written over",
+        );
+    }
     if let Some(expected) = extension {
         let found = path
             .extension()
@@ -277,10 +292,17 @@ pub(crate) fn destination(
 }
 
 pub(crate) fn idle(ctx: &Context<'_>) -> Result<(), ToolError> {
-    if matches!(ctx.host.job(), JobStatus::Running { .. }) {
+    if let JobStatus::Running { kind, .. } = ctx.host.job() {
+        // A package is files being copied, with nothing to stop part way, so the way
+        // out that works for a render is not offered for one.
+        let remedy = if kind == "package" {
+            "wait for it, watching export.status; a package cannot be stopped part way"
+        } else {
+            "wait for it, watching export.status, or stop it with export.cancel"
+        };
         return Err(
             ToolError::busy("another export is running", ctx.session.revision())
-                .with_remedy("wait for it, watching export.status, or stop it with export.cancel"),
+                .with_remedy(remedy),
         );
     }
     Ok(())
@@ -312,6 +334,24 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             }
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;
+            // A lookup table that is not there fails the render a moment after it was
+            // said to have started, so it is looked for now, as the subtitles are.
+            for (_, clip) in sequence.clips() {
+                for effect in &clip.effects {
+                    if let studio_core::Effect::Lut { path } = effect {
+                        if !ctx.host.exists(Path::new(path)) {
+                            return Err(ToolError::new(
+                                ToolErrorCode::NotFound,
+                                format!("{} uses a lookup table that is not at {path}", clip.name),
+                                revision,
+                            )
+                            .with_remedy(
+                                "put the file back, or clip.remove_effect takes the lookup table off",
+                            ));
+                        }
+                    }
+                }
+            }
             let plan = render::plan(session.project(), sequence, &args.settings, &output)
                 .map_err(|e| render_refusal(e, revision))?;
             let frames = plan.duration_frames;
@@ -396,6 +436,22 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             // The few frames between an edit and the nearest keyframe, made first.
             // Each is a fraction of a second of picture, so they are done by the time
             // this answers, and the joining is what is left to wait for.
+            // The list and the encoded parts are written beside the output and taken
+            // away afterwards. Nothing asked whether those names were free, so a file
+            // of the caller's that happened to have one would be written over and
+            // then deleted.
+            if let Some(taken) = copy.plan.cleanup.iter().find(|p| ctx.host.exists(p)) {
+                return Err(ToolError::new(
+                    ToolErrorCode::InvalidArgument,
+                    format!(
+                        "this export writes working files beside its output, and there is \
+                         already a file at {}",
+                        taken.display()
+                    ),
+                    revision,
+                )
+                .with_remedy("choose another name for the output, or move that file"));
+            }
             for step in &copy.steps {
                 ctx.host.ffmpeg(step)?;
             }

@@ -388,7 +388,12 @@ fn run_under(
     // the session itself, as it must.
     let detached = studio_agent::find(name).is_some_and(|tool| {
         tool.annotations.open_world
-            && (tool.annotations.read_only || tool.area == studio_agent::Area::Export)
+            && (tool.annotations.read_only
+                || tool.area == studio_agent::Area::Export
+                // Filed under media because they are about one clip's file, but they
+                // write a file and leave the document alone, as an export does, and
+                // run FFmpeg for as long as the stretch is long.
+                || matches!(tool.name.as_str(), "media.contact_sheet" | "media.copy_range"))
     });
     if detached {
         let mut copy = session.editor.detached();

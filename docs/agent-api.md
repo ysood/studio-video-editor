@@ -76,7 +76,9 @@ in the protocol says whose edit is being undone.
 usual way a caller gets worse rather than better, because every entry costs it attention
 on every turn. `Policy { surface, also, except }` widens or narrows it by tool or by
 area. **A tool that is not switched on is not offered and cannot be called**, by name or
-from inside a batch. `Policy::set(name, enabled)` switches one tool or one whole area;
+from inside a batch. The switches govern the assistant and outside callers. The window's
+own panes reach the same tools through `pane_call_tool` with every tool allowed, since
+somebody choosing a thing from a dialog has chosen it. `Policy::set(name, enabled)` switches one tool or one whole area;
 the shell persists the choice in `agent-tools.json` beside the other app config and
 exposes it as `agent_tool_settings` / `agent_set_tool_enabled`.
 
@@ -195,19 +197,35 @@ and a batch cannot reach a tool that is switched off.
 
 ## Export and history
 
-`export.render`, `export.interchange`, `export.package`, `export.status` and
-`export.cancel` are the delivery half. The split is always the same: the catalogue builds
+`export.render`, `export.copy`, `export.still`, `export.interchange`, `export.package`,
+`export.status` and `export.cancel` are the delivery half; `media.make_proxy`,
+`media.contact_sheet` and `media.copy_range` write a file about one clip and go through
+the same checks. The split is always the same: the catalogue builds
 a plan (FFmpeg arguments, files to copy, the text of an interchange file) and a `Host`
 does the writing. A destination from a caller is checked harder than one from the window:
-absolute, no `..`, the extension the format produces, and no existing file unless
-`overwrite` is set.
+absolute, no `..`, inside a folder the host allows (`Host::writable`: the project's
+folder and the person's home in the app, the folders given with `--export-dir` for the
+MCP server), the extension the format produces, and no existing file unless `overwrite`
+is set. One thing `overwrite` never covers: a path that is one of the project's own
+media files is refused outright, because everything else an export writes can be made
+again and footage cannot. `export.copy` also writes a list and a few encoded parts
+beside its output and removes them afterwards; it refuses to start if any of those
+names is already taken. A render is refused before it starts when a lookup table or a
+subtitle file it needs is not there.
 
 A render is written beside its destination as `name.partial.ext` and moved into place
 only when it is whole, so one that fails or is cancelled leaves nothing behind and never
-destroys a file that was already there.
+destroys a file that was already there. That holds for renders only. A still, a contact
+sheet and a copied range are written straight to their final name, so one that fails
+part way can leave a short file there: known, and not yet fixed, because a host has no
+rename to offer. `export.copy` that fails between its parts leaves those parts behind
+for the same reason. `media.make_proxy` names the proxy in the document when the render
+starts, not when it ends; the viewer ignores a proxy whose file is missing, but a
+cancelled proxy stays named until `media.set_proxy` clears it. A package cannot be
+cancelled once started.
 
 In the app, a tool that only reads the media or only writes a file for somebody else
-runs against `Editor::detached()`, a copy of the document at its revision, with the
+(the export area, `media.contact_sheet` and `media.copy_range`) runs against `Editor::detached()`, a copy of the document at its revision, with the
 session released: measuring a long clip does not hold the window's lock.
 
 `history.undo` and `history.redo` are offered in the app only.
