@@ -25,7 +25,7 @@ Last verified: 2026-11-20
 └───────────────▲──────────────────────────────────────────────┬──────────────┘
                 │                                                │
 ┌───────────────┴──────────── studio-core (crates/) ───────────▼──────────────┐
-│  model.rs   schema          edit.rs     commands, overwrite, links           │
+│  model.rs   schema          edit/       commands, by the area they change     │
 │  validate.rs invariants     history.rs  undo/redo snapshots, dirty tracking  │
 │  persist.rs versioned JSON  probe.rs    ffprobe JSON to MediaAsset           │
 │  query.rs   reading         select.rs   naming things in text, not uuids     │
@@ -163,10 +163,11 @@ copies used media next to both files plus a provenance manifest.
 1. Add a `ClipSource` variant in `model.rs` with whatever it needs (provider, prompt, seed,
    take list, active take). Bump `SCHEMA_VERSION` and add a migration in `persist.rs`.
 2. Extend `validate.rs` (for example: the active take must exist).
-3. Give it a baked media representation (the active take's file) so `render.rs`, `otio.rs`,
-   `fcp7.rs` and `package.rs` keep treating every clip as media.
-4. Add commands (`GenerateTake`, `SetActiveTake`) and their tests in `edit.rs`; long jobs
-   go through the shell's job mechanism like renders.
+3. Give it a baked media representation (the active take's file) so `export/render/`,
+   `otio.rs`, `fcp7.rs` and `package.rs` keep treating every clip as media.
+4. Add commands (`GenerateTake`, `SetActiveTake`) to the enum in `edit/mod.rs`, their
+   bodies in the area module they belong to, and their tests in `edit/tests.rs`; long
+   jobs go through the shell's job mechanism like renders.
 5. Regenerate bindings, then add UI.
 
 ## Known limits (milestone 1)
