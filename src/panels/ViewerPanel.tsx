@@ -12,7 +12,8 @@ import { layerStyle } from "../transform";
 import { useExactFrame, type FrameState } from "../playback/exactFrame";
 import { useFraming } from "../viewer/useFraming";
 import { HANDLE_SIZE, type OverlayBox } from "../viewer/framing";
-import { IconButton, Panel, Timecode } from "../ui";
+import { IconButton, Panel } from "../ui";
+import { Timecode } from "../controls";
 import "./viewer.css";
 
 /** Seek a playing element only when it drifts this far, so playback stays smooth. */

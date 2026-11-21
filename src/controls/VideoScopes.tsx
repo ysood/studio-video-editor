@@ -1,6 +1,6 @@
+import { Select } from "../ui";
 import { useEffect, useRef, useState } from "react";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
-import { Select } from "./Field";
 
 export function VideoScopes({ data }: { data: ScopeTrace | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);

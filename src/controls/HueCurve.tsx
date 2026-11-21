@@ -1,6 +1,6 @@
+import { IconButton } from "../ui";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { CurvePoint } from "../bindings/CurvePoint";
-import { IconButton } from "./Button";
 
 /** The middle of the plot: a point there changes nothing. */
 const NEUTRAL = 500;

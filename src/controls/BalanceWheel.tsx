@@ -1,7 +1,6 @@
+import { IconButton, NumberInput } from "../ui";
 import { useRef, useState, type PointerEvent } from "react";
 import type { ColorWheel } from "../bindings/ColorWheel";
-import { NumberInput } from "./Field";
-import { IconButton } from "./Button";
 
 /** A number that reads as text until it is pointed at or typed in. */
 const READOUT = "border-transparent px-1 text-center hover:border-edge-strong focus:border-edge-strong";

@@ -1,8 +1,6 @@
+import { Button, IconButton, NumberInput, Segmented } from "../ui";
 import { useRef, useState, type PointerEvent } from "react";
 import type { CurvePoint } from "../bindings/CurvePoint";
-import { Button, IconButton } from "./Button";
-import { NumberInput } from "./Field";
-import { Segmented } from "./Tabs";
 import {
   channels,
   customCurvePath,

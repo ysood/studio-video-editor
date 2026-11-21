@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Param, Section, Segmented, Select } from "../ui";
-import { BalanceWheel } from "../ui/BalanceWheel";
-import { CustomCurve } from "../ui/CustomCurve";
-import { HueCurve, type CurveAxis } from "../ui/HueCurve";
+import { BalanceWheel } from "../controls";
+import { CustomCurve } from "../controls";
+import { HueCurve, type CurveAxis } from "../controls";
 import { type Serial } from "./grade";
 
 /**

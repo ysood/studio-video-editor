@@ -29,7 +29,8 @@ import {
   xToFrame,
   type View,
 } from "../timeline/geometry";
-import { ContextMenu, IconButton, Menu, type MenuEntry, Panel, PanelBody, PanelToolbar, Slider, Spacer, Timecode, ToolbarRule } from "../ui";
+import { ContextMenu, IconButton, Menu, type MenuEntry, Panel, PanelBody, PanelToolbar, Slider, Spacer, ToolbarRule } from "../ui";
+import { Timecode } from "../controls";
 import "./timeline.css";
 import type { Sequence } from "../bindings/Sequence";
 

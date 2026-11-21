@@ -1,8 +1,7 @@
+import { NumberInput, Segmented } from "../ui";
 import { useRef, useState, type PointerEvent } from "react";
 import type { Tone } from "../bindings/Tone";
 import { bands, channels, curvePath, type Curves } from "../color/grade";
-import { NumberInput } from "./Field";
-import { Segmented } from "./Tabs";
 
 export function CurveEditor({
   value,

@@ -27,8 +27,12 @@ src/theme/
   fonts/            self-hosted font files (the app is offline; no font CDNs)
 
 src/lib/cn.ts       shadcn's `cn`, taught Studio's vocabulary
-src/ui/             the components, built on shadcn/ui and Radix, styled in tokens
-src/panels/         compose those components; their CSS is layout only
+src/ui/             the primitives, built on shadcn/ui and Radix, styled in tokens.
+                    Domain free: `check:design` fails on an import of the bindings,
+                    a store or the colour module from here
+src/controls/       the controls that know what they are controlling: wheels, curves,
+                    scopes, a timecode field. Built out of the primitives
+src/panels/         compose both; their CSS is layout only
 src/timeline/draw.ts paints the canvas from the theme object
 ```
 

@@ -4,9 +4,9 @@ import { ConversionInspector } from "./ConversionInspector";
 import type { ColorNode } from "../bindings/ColorNode";
 import type { Grade } from "../bindings/Grade";
 import { Button, Field, NumberInput, Switch, TextInput } from "../ui";
-import { BalanceWheel } from "../ui/BalanceWheel";
+import { BalanceWheel } from "../controls";
 import { bands } from "./grade";
-import { CurveEditor } from "../ui/CurveEditor";
+import { CurveEditor } from "../controls";
 import { Slider } from "../ui/Field";
 import { neutral, operationNames } from "./grade";
 

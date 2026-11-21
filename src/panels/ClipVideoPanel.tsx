@@ -1,4 +1,4 @@
-import { CurveEditor } from "../ui/CurveEditor";
+import { CurveEditor } from "../controls";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useState } from "react";
 import type { Clip } from "../bindings/Clip";

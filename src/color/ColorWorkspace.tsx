@@ -9,7 +9,7 @@ import { isBrowserPreview } from "../preview/mode";
 import { useDocument, useViewport, useActiveSequence } from "../store";
 import { Button, EmptyState } from "../ui";
 import { Slider } from "../ui/Field";
-import { VideoScopes } from "../ui/VideoScopes";
+import { VideoScopes } from "../controls";
 import { colorSpaces, gammas, sourceOf } from "./grade";
 import { useCameraProfile, useLiveScopes, useNodeThumbs } from "./live";
 import { NodeGraph, useNodeKeys } from "./NodeGraph";

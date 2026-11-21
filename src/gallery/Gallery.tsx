@@ -8,33 +8,8 @@ import { sampleSnapshot } from "../preview/sampleProject";
 import { applyTheme, surfaceColors, themes, useTheme, useThemeRevision, type Theme, type TypeRoleName } from "../theme";
 import { draw } from "../timeline/draw";
 import { contentHeight, layoutRows } from "../timeline/geometry";
-import {
-  Actions,
-  Button,
-  Checkbox,
-  EmptyState,
-  Field,
-  Icon,
-  IconButton,
-  iconNames,
-  Menu,
-  Note,
-  Popover,
-  Segmented,
-  Tabs,
-  NumberInput,
-  ProgressBar,
-  RadioGroup,
-  Section,
-  Select,
-  Param,
-  Slider,
-  Switch,
-  TextArea,
-  TextInput,
-  Timecode,
-  Value,
-} from "../ui";
+import { Actions, Button, Checkbox, EmptyState, Field, Icon, IconButton, iconNames, Menu, Note, Popover, Segmented, Tabs, NumberInput, ProgressBar, RadioGroup, Section, Select, Param, Slider, Switch, TextArea, TextInput, Value } from "../ui";
+import { Timecode } from "../controls";
 import "./gallery.css";
 
 function colorEntries(theme: Theme): [string, string][] {

@@ -1,5 +1,5 @@
 // Fails when a visual value is hardcoded outside src/theme, so every color, size and
-// font stays a theme decision. Add `design-allow` in a comment on a line to exempt it
+// font stays a theme decision, and when the primitive layer reaches for the document. Add `design-allow` in a comment on a line to exempt it
 // (reserve that for values that are not design, such as a 100% width).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -133,7 +133,36 @@ const nativeProblems = [];
   }
 }
 
-const problems = [...vocabularyProblems, ...nativeProblems];
+/**
+ * The primitive layer is domain free, and this is what keeps it so.
+ *
+ * `src/ui` is a button, a slider, a field: things that can be read and changed without
+ * knowing what a clip is. A primitive that imports the generated bindings or a store
+ * grows document logic, and the next person follows the precedent. Controls that do
+ * know what they are controlling live in `src/controls`, built out of the primitives.
+ */
+const DOMAIN = ["bindings", "store", "color", "ipc", "format", "sequences", "edits", "actions",
+                "panels", "workspace", "timeline", "viewer", "playback", "preview", "clip"];
+
+function domainImports() {
+  const found = [];
+  for (const file of walk(join(src, "ui"))) {
+    if (!file.endsWith(".ts") && !file.endsWith(".tsx")) continue;
+    const lines = readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      const from = line.match(/from "\.\.\/([a-z-]+)/);
+      if (from && DOMAIN.includes(from[1])) {
+        found.push(
+          `${relative(root, file)}:${i + 1}  src/ui may not import ../${from[1]}: ` +
+            "a primitive that knows the document is not a primitive (move it to src/controls)",
+        );
+      }
+    });
+  }
+  return found;
+}
+
+const problems = [...vocabularyProblems, ...nativeProblems, ...domainImports()];
 for (const file of walk(src)) {
   const ext = file.split(".").pop();
   if (!["css", "ts", "tsx"].includes(ext) || file.endsWith(".test.ts") || file.endsWith(".d.ts")) continue;
