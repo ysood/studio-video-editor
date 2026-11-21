@@ -323,7 +323,7 @@ export function ColorWorkspace() {
                     inputGamma: arriving.gamma,
                     outputSpace: arriving.space,
                     outputGamma: arriving.gamma,
-                    toneMapping: "none",
+                    toneMapping: "daVinci",
                   }),
               },
             ]

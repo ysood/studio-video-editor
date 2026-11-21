@@ -372,7 +372,10 @@ DaVinci, adaptation 9) against the light of the same shot. A hyperbola,
 most light the input's gamma can hold, fits it to within three levels in 255 on each
 channel from about a stop over middle grey to six over, which is what that shot held.
 Reinhard's extended curve with middle grey held, tried first, was ten levels out through
-the middle. Two things are not matched: Resolve's adaptation and custom maximum controls,
+the middle. It acts only where the output's gamma holds less light than the input's, so it is on for
+every new transform, as it is on a new one in Resolve, and does nothing on the way into
+DaVinci Intermediate or between two encodings of Rec.709. Two things are not matched:
+Resolve's adaptation and custom maximum controls,
 and its Saturation Compression gamut mapping; and the curve below a stop over grey is
 the same hyperbola, unmeasured.
 

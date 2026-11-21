@@ -112,6 +112,8 @@ export const delivery: { space: ColorSpace; gamma: Gamma } = { space: "rec709", 
  * what was shot to where it is graded, and CST OUT from there to the delivery. Log
  * footage is graded in DaVinci Wide Gamut / Intermediate and its highlights rolled off
  * on the way out; anything else is graded as it is, and both transforms change nothing.
+ * Tone mapping is on for every transform, as it is on a new one in Resolve: it only
+ * acts where the output cannot hold the input's light, which is the way out to Rec.709.
  */
 export function startingChain(source: { space: ColorSpace; gamma: Gamma }): ColorNode[] {
   const log = source.gamma === "sLog3";
@@ -129,7 +131,7 @@ export function startingChain(source: { space: ColorSpace; gamma: Gamma }): Colo
       inputGamma: source.gamma,
       outputSpace: graded.space,
       outputGamma: graded.gamma,
-      toneMapping: "none",
+      toneMapping: "daVinci",
     }),
     node("CST OUT", {
       type: "conversion",
@@ -137,7 +139,7 @@ export function startingChain(source: { space: ColorSpace; gamma: Gamma }): Colo
       inputGamma: graded.gamma,
       outputSpace: delivery.space,
       outputGamma: delivery.gamma,
-      toneMapping: log ? "daVinci" : "none",
+      toneMapping: "daVinci",
     }),
   ];
 }

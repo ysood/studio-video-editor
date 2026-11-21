@@ -170,8 +170,13 @@ def color_space_transform(rgb, op):
     if op["inputSpace"] != op["outputSpace"]:
         light = mix(light, space_matrix(op["inputSpace"], op["outputSpace"]))
     if op["toneMapping"] == "daVinci":
+        # Only where there is something to fit: into a gamma that holds at least as
+        # much light as the input's (a camera's log into DaVinci Intermediate) nothing
+        # is mapped, so it can be left on for every transform and acts on the way out.
         white = float(GAMMAS[op["inputGamma"]][0](np.float64(1.0)))
-        light = tone_map(light, white)
+        holds = float(GAMMAS[op["outputGamma"]][0](np.float64(1.0)))
+        if holds < white:
+            light = tone_map(light, white)
     return to_signal(light, op["outputGamma"])
 
 

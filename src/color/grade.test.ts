@@ -16,7 +16,7 @@ describe("the nodes a clip starts with", () => {
       inputGamma: "sLog3",
       outputSpace: "daVinciWideGamut",
       outputGamma: "daVinciIntermediate",
-      toneMapping: "none",
+      toneMapping: "daVinci",
     });
     expect(out).toMatchObject({
       name: "CST OUT",
@@ -35,7 +35,7 @@ describe("the nodes a clip starts with", () => {
         inputGamma: "rec709A",
         outputSpace: "rec709",
         outputGamma: "rec709A",
-        toneMapping: "none",
+        toneMapping: "daVinci",
       });
     }
   });
