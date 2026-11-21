@@ -94,16 +94,20 @@
   white-space: pre-wrap;
 }
 
-/* The one moment where something is about to happen and has not yet. It is given a
-   frame of its own because it is a question, not a remark, and because the arguments
-   under it are the thing being agreed to. */
+/* The one moment where something is about to happen and has not yet. It is set apart
+   because it is a question, not a remark, and because the arguments under it are the
+   thing being agreed to.
+
+   Set apart by a fill rather than by a hairline and a corner: that pair is a card, and
+   this is inside one. A step up in surface is how depth reads on black anyway, where a
+   second outline reads as a box in a box. */
 .chat-asking {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5);
-  border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-panel);
+  background: var(--color-surface-raised);
   color: var(--color-text-primary);
   font: var(--type-body);
 }

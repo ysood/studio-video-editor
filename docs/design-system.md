@@ -36,6 +36,32 @@ src/panels/         compose both; their CSS is layout only
 src/timeline/draw.ts paints the canvas from the theme object
 ```
 
+## Levels
+
+The window has three, and no more.
+
+| Level | What it is | Who draws it |
+|-------|------------|--------------|
+| Window | The black everything rests on, and the gaps between cards | `.dock`, the topbar |
+| Card | A faint outline, the panel corner, the panel fill, a gap round it | the dock, for each docked panel; a `Stack`, for each of its regions |
+| Well | A step in from a card: a fill, a corner, no outline | `Well`, `data-surface="well"` |
+
+**A card never contains a card.** Two outlines a gap-width apart read as a box in a box,
+which is what the colour page looked like while it drew its own regions inside the frame
+its dock panel already had, their outlines touching at the window's edge.
+
+Most pages are one docked panel each, so the dock draws their card. A page that is
+several regions at once wraps itself in `Stack` (`src/ui/Surface.tsx`): it then takes no
+frame of its own, and its regions take one each, at the dock's own gap, so a region sits
+exactly where a docked panel would. `Stack.Row` is regions side by side; it is not a
+card, and what it holds are.
+
+Anything set apart *inside* a card is a well: a fill, not a second outline. On black, a
+step up in surface is what reads as depth anyway. `npm run check:design` fails on a rule
+that draws the strong hairline and the panel corner together anywhere but
+`src/styles.css`, where the one card is defined.
+
+
 Tiers inside a theme:
 
 1. **Primitives**: raw values such as `ash[850]`. Never referenced by components.

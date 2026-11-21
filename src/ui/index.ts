@@ -42,5 +42,6 @@ export {
 } from "./Panel";
 export { ContextMenu, Menu, type MenuEntry } from "./Menu";
 export { Popover } from "./Popover";
+export { Stack } from "./Surface";
 export { Segmented, Tabs, type SegmentOption, type TabSpec } from "./Tabs";
 export { Tooltip, TooltipProvider } from "./Tooltip";

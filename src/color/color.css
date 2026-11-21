@@ -1,30 +1,13 @@
+/* One docked panel that is several. What a region looks like, and how far apart the
+   regions sit, is the stack's (see `Stack` in src/ui/Surface.tsx, and the surfaces
+   section of src/styles.css); this says only how the page divides its height. */
 .color-page {
-  height: 100%;
-  min-height: 0;
-  display: grid;
   grid-template-rows: minmax(0, 3fr) auto minmax(0, 1.3fr);
-  /* One docked panel that is several: each region is a card as a docked panel is, with
-     the window showing between them by the dock's own gap. */
-  gap: var(--space-4);
-  background: var(--color-surface-gutter);
   color: var(--color-text-primary);
   font: var(--type-label);
 }
 .color-top {
-  display: grid;
-  min-height: 0;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-4);
-}
-.color-view,
-.color-inspector,
-.color-shots,
-.color-graph,
-.color-page .scope-panel {
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-panel);
-  background: var(--color-surface-panel);
-  overflow: hidden;
 }
 .color-inspector {
   overflow: auto;
@@ -243,7 +226,6 @@
   font: var(--type-caption);
 }
 .conversion-controls p { margin: 0; color: var(--color-text-secondary); }
-.grade-bottom { display:grid; min-height:0; gap:var(--space-4); }
 .grade-bottom[data-managed="true"] { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); }
 .color-tools { flex-shrink:0; }
 .color-graph .color-heading { flex-wrap:wrap; }

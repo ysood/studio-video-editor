@@ -142,23 +142,66 @@
   display: none;
 }
 
-/* A dock group is a card: a faint outline with a corner, on the same black as the
-   window, and a gap round it. The outline is the one line the frame draws; nothing is
-   ruled inside a panel.
+/* ---------------------------------------------------------------------------
+   Surfaces: what a card is, and where cards sit.
 
-   The gap is made here, by each panel's cell keeping half of it on every side, and not
-   by Dockview's own `gap` option: that one is laid out in script, and in the desktop
-   app the panels came up touching while the browser preview showed them apart. A
-   rule cannot differ between the two. Only a cell
-   that holds a panel is inset; a cell that holds a row of cells would add its own. */
-.app .dv-view:has(> .dv-groupview) {
-  padding: calc(var(--space-4) / 2);
-}
+   The window has three levels and no more. The window itself is the black
+   everything rests on. A card is one step up from it: a faint outline with a
+   corner, the panel colour, and a gap round it. Inside a card, a well is one step
+   in. That is the whole ladder, and the outline is the only line the frame draws;
+   nothing is ruled inside a panel.
 
-.app .dv-groupview {
+   The rule that keeps it honest is that a card never contains a card. A second
+   outline a gap-width inside the first reads as a box in a box, which is what the
+   colour page looked like while it drew its own regions inside its dock panel's
+   frame, their outlines touching at the window's edge.
+
+   So the frame is defined once, here, and claimed by whoever is at that level:
+
+     a docked panel          the dock gives each group the frame
+     a region of a stack     a page whose content is itself cards (`data-stack`)
+                             gives the frame to its regions instead, and takes
+                             none itself
+
+   A stack holds cards, and rows of cards. A row is marked `data-row` and is not a
+   card; its children are. That is the same shape the dock uses one level up, where
+   a cell either holds a panel, and is inset, or holds a row of cells, which inset
+   themselves. `Stack` and `Row` in `src/ui/Surface.tsx` are these two attributes
+   with a name on them.
+   --------------------------------------------------------------------------- */
+
+.app .dv-groupview:not(:has([data-stack])),
+[data-stack] > :not([data-row]),
+[data-stack] > [data-row] > * {
   overflow: hidden;
+  background: var(--color-surface-panel);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-panel);
+}
+
+/* A stack is laid out in the gap the dock uses, so a region of a page sits exactly
+   where a docked panel would. The page says how many rows and how they share the
+   height; this says how far apart they are. */
+[data-stack],
+[data-row] {
+  display: grid;
+  min-height: 0;
+  gap: var(--space-4);
+}
+
+/* The panel whose content is a stack keeps no frame and no fill of its own, so what
+   shows between its cards is the window, as it is between two docked panels. */
+.app .dv-groupview:has([data-stack]) {
+  background: none;
+}
+
+/* The gap round a docked panel is made here, by each panel's cell keeping half of it
+   on every side, and not by Dockview's own `gap` option: that one is laid out in
+   script, and in the desktop app the panels came up touching while the browser
+   preview showed them apart. A rule cannot differ between the two. Only a cell that
+   holds a panel is inset; a cell that holds a row of cells would add its own. */
+.app .dv-view:has(> .dv-groupview) {
+  padding: calc(var(--space-4) / 2);
 }
 
 /* Dockview paints its own root in the panel colour, under the gaps. Clear, so what

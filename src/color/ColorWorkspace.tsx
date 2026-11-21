@@ -7,7 +7,7 @@ import { playsGraded } from "../playback/nativeViewer";
 import { videoAt } from "../playback/resolve";
 import { isBrowserPreview } from "../preview/mode";
 import { useDocument, useViewport, useActiveSequence } from "../store";
-import { Button, EmptyState } from "../ui";
+import { Button, EmptyState, Stack } from "../ui";
 import { Slider } from "../ui/Field";
 import { VideoScopes } from "../controls";
 import { colorSpaces, gammas, sourceOf } from "./grade";
@@ -112,12 +112,8 @@ export function ColorWorkspace() {
     [select, setPlaying, setPlayhead],
   );
   return (
-    <main
-      className="color-page"
-      data-surface="panel"
-      aria-label="Color workspace"
-    >
-      <div className="color-top">
+    <Stack as="main" className="color-page" data-surface="panel" aria-label="Color workspace">
+      <Stack.Row className="color-top">
         <section className="color-view">
           <header className="color-heading">
             <h2>Viewer</h2>
@@ -200,7 +196,7 @@ export function ColorWorkspace() {
             </EmptyState>
           )}
         </section>
-      </div>
+      </Stack.Row>
       <ShotStrip
         shots={shots}
         sequence={sequence}
@@ -208,7 +204,7 @@ export function ColorWorkspace() {
         active={clip?.id}
         onChoose={chooseShot}
       />
-      <div className="grade-bottom" data-managed={managed}>
+      <Stack.Row className="grade-bottom" data-managed={managed}>
         <NodeGraph
           chain={chain}
           clip={clip}
@@ -236,7 +232,7 @@ export function ColorWorkspace() {
                     }[frameState]}
         </NodeGraph>
         {managed && <VideoScopes data={scope} />}
-      </div>
-    </main>
+      </Stack.Row>
+    </Stack>
   );
 }

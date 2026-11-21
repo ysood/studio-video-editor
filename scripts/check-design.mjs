@@ -162,7 +162,38 @@ function domainImports() {
   return found;
 }
 
-const problems = [...vocabularyProblems, ...nativeProblems, ...domainImports()];
+/**
+ * The card is drawn in one place.
+ *
+ * A card is the strong hairline and the panel corner together: the one frame the
+ * window has, claimed by a docked panel or by a region of a stack (see the surfaces
+ * section of `src/styles.css`). A rule elsewhere that draws both is a second card,
+ * and a second card is how the colour page ended up as a box inside a box.
+ */
+function handRolledCards() {
+  const found = [];
+  for (const file of walk(src)) {
+    if (!file.endsWith(".css") || file === join(src, "styles.css")) continue;
+    const text = readFileSync(file, "utf8");
+    for (const block of text.matchAll(/\{[^{}]*\}/g)) {
+      if (block[0].includes("--color-border-strong") && block[0].includes("--radius-panel")) {
+        const line = text.slice(0, block.index).split("\n").length;
+        found.push(
+          `${relative(root, file)}:${line}  a strong hairline and the panel corner together is a card: ` +
+            "let the dock or a Stack draw it (src/styles.css, surfaces)",
+        );
+      }
+    }
+  }
+  return found;
+}
+
+const problems = [
+  ...vocabularyProblems,
+  ...nativeProblems,
+  ...domainImports(),
+  ...handRolledCards(),
+];
 for (const file of walk(src)) {
   const ext = file.split(".").pop();
   if (!["css", "ts", "tsx"].includes(ext) || file.endsWith(".test.ts") || file.endsWith(".d.ts")) continue;
