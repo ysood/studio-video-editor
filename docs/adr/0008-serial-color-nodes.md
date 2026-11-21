@@ -438,3 +438,22 @@ what a clip looks like.
 
 On the colour page each is a hook that asks at the right moment and holds the answer
 (`live.ts`), and what is drawn is one canvas component (`Picture.tsx`).
+
+## How the colour page is put together
+
+The page is in layers, each usable without the one above it:
+
+- `chain.ts`: every change that can be made to a clip's list of nodes, as plain
+  functions, a list in and a list out (insert, move, remove, replace, copy, what the
+  numbers are at a place, a new pass-through transform). Nothing about the page, the
+  store or the shell, and tested by itself. A preset, or anything else that builds or
+  edits a grade, is written with these; an agent reaches the same edit through
+  `clip.set_color_nodes`.
+- `grade.ts`: what a node is made with, the lists of color spaces and gammas, and the
+  nodes a clip starts with.
+- `useChain.ts`: a clip's chain as the page works on it: the selected node, and each
+  change written to the document, with the draft shown while a control is dragged.
+- `live.ts`: what is read back from the picture.
+- `NodeGraph.tsx`, `NodeInspector.tsx`, `ShotStrip.tsx`, `Picture.tsx`: what is drawn.
+  They call the chain; none of them edits a grade itself.
+- `ColorWorkspace.tsx`: which shot is being graded and where the parts sit.
