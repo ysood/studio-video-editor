@@ -5,7 +5,7 @@
   grid-template-rows: minmax(0, 3fr) auto minmax(0, 1.3fr);
   /* One docked panel that is several: each region is a card as a docked panel is, with
      the window showing between them by the dock's own gap. */
-  gap: var(--space-3);
+  gap: var(--space-4);
   background: var(--color-surface-gutter);
   color: var(--color-text-primary);
   font: var(--type-label);
@@ -14,7 +14,7 @@
   display: grid;
   min-height: 0;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 .color-view,
 .color-inspector,
@@ -242,7 +242,7 @@
   font: var(--type-caption);
 }
 .conversion-controls p { margin: 0; color: var(--color-text-secondary); }
-.grade-bottom { display:grid; min-height:0; gap:var(--space-3); }
+.grade-bottom { display:grid; min-height:0; gap:var(--space-4); }
 .grade-bottom[data-managed="true"] { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); }
 .color-tools { flex-shrink:0; }
 .color-graph .color-heading { flex-wrap:wrap; }

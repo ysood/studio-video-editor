@@ -51,9 +51,6 @@ export const neutral = {
 export const ohm = {
   paper: "#000000",
   panel: "#0b0b0b",
-  // Studio's own, between ohm's panel and its menu: a card has to lift off a black
-  // window, and at ohm's menu grey a window of cards read as grey rather than black.
-  card: "#0e0e0e",
   menu: "#111111",
   wash: "#171717",
   raised: "#191919",
@@ -64,7 +61,7 @@ export const ohm = {
   muted: "#a1a1a1",
   inkBright: "#ffffff",
   inkWash: "rgba(237, 237, 237, 0.12)",
-  inkFill: "rgba(237, 237, 237, 0.06)",
+  inkFill: "rgba(237, 237, 237, 0.045)",
   red: "#e5484d",
 } as const;
 

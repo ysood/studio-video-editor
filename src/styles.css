@@ -7,10 +7,11 @@
   height: 100%;
 }
 
-/* The window shows round the panels by the same step it shows between them. */
+/* Half the gap between panels, which with the half each panel keeps round itself
+   (below) puts a whole gap between a panel and the window's edge. */
 .dock {
   min-height: 0;
-  padding: 0 var(--space-3) var(--space-3);
+  padding: 0 calc(var(--space-4) / 2) calc(var(--space-4) / 2);
 }
 
 /* Top bar: the pages on the left, the project's name in the middle of the window, and
@@ -142,8 +143,18 @@
 }
 
 /* A dock group is a card: the panel's surface, a corner, and the window showing in the
-   gap round it (the gap is the Dockview theme's, set in Workspace.tsx). Panels are told
-   apart by that gap and not by a hairline, so nothing in the frame is a drawn line. */
+   gap round it. Panels are told apart by that gap and not by a hairline, so nothing in
+   the frame is a drawn line.
+
+   The gap is made here, by each panel's cell keeping half of it on every side, and not
+   by Dockview's own `gap` option: that one is laid out in script, and in the desktop
+   app the panels came up touching while the browser preview showed them apart. A
+   rule cannot differ between the two. Only a cell
+   that holds a panel is inset; a cell that holds a row of cells would add its own. */
+.app .dv-view:has(> .dv-groupview) {
+  padding: calc(var(--space-4) / 2);
+}
+
 .app .dv-groupview {
   overflow: hidden;
   border-radius: var(--radius-panel);

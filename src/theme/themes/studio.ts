@@ -51,7 +51,9 @@ export const studioTheme: Theme = {
     surface: {
       base: ohm.paper,
       gutter: ohm.paper,
-      panel: ohm.card,
+      // No darker than this: at a step lower the cards could not be told from the
+      // window, and the gaps between them, which are the whole of the layout, went.
+      panel: ohm.menu,
       raised: ohm.lift,
       // Translucent, as the states and hairlines are, so a field is the same step up
       // from whatever it sits on.
@@ -127,7 +129,7 @@ export const studioTheme: Theme = {
 
     // Neutral around the picture and black behind it. Nothing else may sit here.
     viewer: {
-      surround: ohm.card,
+      surround: ohm.menu,
       matte: ohm.paper,
     },
 
@@ -146,7 +148,7 @@ export const studioTheme: Theme = {
   // to black.
   surfaces: {
     well: { surface: { panel: ohm.wash, raised: ohm.line, input: ohm.panel } },
-    stage: { surface: { base: ohm.paper, panel: ohm.card } },
+    stage: { surface: { base: ohm.paper, panel: ohm.menu } },
   },
 
   font: {
