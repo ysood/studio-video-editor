@@ -619,9 +619,7 @@ export function Switch({ checked, onChange, disabled, ariaLabel }: {
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          // On, the knob is the accent's mark: the rail's fill is too dark a green to
-          // say "on" by itself against a black panel.
-          "block aspect-square h-full rounded-round bg-fg-muted data-[state=checked]:bg-accent-mark",
+          "block aspect-square h-full rounded-round bg-fg-muted data-[state=checked]:bg-fg-on-accent",
           "transition-transform duration-quick ease-standard",
           // The knob travels the rail less its own width and the two hairlines.
           "data-[state=checked]:translate-x-[calc(var(--size-switch-width)-var(--size-switch-height))]", // design-allow: derived from two tokens

@@ -5,20 +5,20 @@
 // you think the picture is doing. Premiere, Resolve and Avid all arrive at the same
 // answer, and so does this.
 //
-// The colours are the ohm design system's dark palette (`ohm` in primitives.ts): greys
-// at chroma zero, and one forest green. Colour appears in exactly four places:
+// The colours are the ohm design system's dark palette (`ohm` in primitives.ts), less
+// its green: greys at chroma zero, so there is no hue anywhere in the frame. Colour
+// appears in exactly three places:
 //
 //   1. The clips. Blue, green and violet mean media kind, and they are vivid because
 //      they are the only thing in the product a person reads meaning from colour.
 //   2. The playhead, which is red, because time has to be found without looking for it
 //      and red is the one hue none of the clips occupy.
 //   3. Danger: offline media, destructive menu items.
-//   4. The accent, ohm's green: the action that commits, and a control that is on.
-//      It is a yellower, lighter green than an audio clip's, and the two never share
-//      a surface: one is on the timeline and the other in the chrome around it.
 //
-// Selection stays white. "This is now" is red and "this is on" is green, so white is
-// left meaning only "this is chosen".
+// The primary action is white, and so is selection, which is not a collision: "this
+// is now" is red, so the only two whites in play are "this is chosen" and "this is the
+// action", and they never appear on the same element. The page switch's colour icon
+// is the one drawing in the chrome with a hue, and it is a picture of what it opens.
 
 import {
   geistFaces,
@@ -81,19 +81,21 @@ export const studioTheme: Theme = {
       primary: ohm.ink, // shadcn `foreground`
       secondary: ohm.muted, // shadcn `muted-foreground`
       tertiary: neutral[500],
-      onAccent: ohm.onForest,
+      onAccent: ohm.wash,
       onMedia: "rgba(255, 255, 255, 0.95)",
       heading: ohm.muted,
     },
 
     accent: {
-      base: ohm.forest,
-      hover: ohm.forestHover,
-      mark: ohm.greenLight,
-      wash: ohm.greenLightWash,
+      base: ohm.ink,
+      hover: ohm.inkBright,
+      // The same white as the fill today. It stays a role of its own so that an accent
+      // with a hue can give its fill and its lines different values (a fill dark
+      // enough for white type cannot be seen as a hairline).
+      mark: ohm.ink,
+      wash: ohm.inkWash,
     },
 
-    // ohm's own choice in the dark: its ink, which shows on the green fill as well.
     focus: ohm.ink,
 
     // Lit from inside: the core sits above the ground and the edge below it, so the
@@ -156,7 +158,7 @@ export const studioTheme: Theme = {
   /**
    * The scale is four sizes and it is closed: 11, 12, 13, 20.
    *
-   *   11  caption   what annotates something else: column headings, hints, the status bar
+   *   11  caption   what annotates something else: column headings, hints, status text
    *   12  label     the interface itself: every control, row, field, tab and timecode
    *   13  body      prose meant to be read in sentences, and the project's own name
    *   20  display   the one large readout
@@ -190,10 +192,10 @@ export const studioTheme: Theme = {
   // out: each is a third again on the one before, so no two are confusable.
   space: { hairline: 1, 1: 2, 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 16, 8: 20, 9: 24, 10: 32, 11: 48, 12: 64 },
 
-  // Square enough to read as an instrument, round enough not to read as 2012. A pill
-  // button belongs on a marketing page; a tool with forty controls in view needs them
-  // to tile.
-  radius: { control: 6, button: 6, panel: 8, dialog: 10, clip: 4, round: 9999 },
+  // Buttons are pills and icon buttons circles: what is pressed is round, and what is
+  // typed into or read (a field, a panel, a clip) keeps a small corner, so the two are
+  // told apart by shape before they are read.
+  radius: { control: 6, button: 9999, panel: 8, dialog: 10, clip: 4, round: 9999 },
 
   // 1.25 on a 16 unit grid, which comes out a shade under a pixel and a quarter at the
   // size icons are actually drawn. At 1.5 the set read as heavy next to Geist, which is
@@ -208,10 +210,6 @@ export const studioTheme: Theme = {
     // control is 28, so a bar leaves 8 above and below it: enough that nothing in a bar
     // sits a hair off the rule beside it, which reads as an accident.
     topbar: 44,
-    // The same height as every other bar, now that it carries a control: the
-    // workspace switch is 28 tall and sits 8 clear of both edges, as a control does
-    // in the top bar and in a panel's header.
-    statusbar: 44,
     toolbar: 44,
     tabbar: 44,
     panelFooter: 44,

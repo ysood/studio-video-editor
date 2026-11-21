@@ -1093,10 +1093,10 @@ fn overlay_layer() -> Retained<CALayer> {
 }
 
 fn accent() -> CFRetained<CGColor> {
-    // `color.accent.mark` in src/theme/themes/studio.ts (#7bd389), which is what the
+    // `color.accent.mark` in src/theme/themes/studio.ts (#ededed), which is what the
     // browser preview draws the same box in. `npm run check:design` compares the two,
     // because a constant here cannot be seen from the browser preview.
-    CGColor::new_srgb(0.482, 0.827, 0.537, 1.0)
+    CGColor::new_srgb(0.929, 0.929, 0.929, 1.0)
 }
 
 /// An event's position in the surface's own coordinates, or `None` when it is somewhere

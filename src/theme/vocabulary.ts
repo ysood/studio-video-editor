@@ -32,6 +32,8 @@ export const COLOR_TOKENS = [
   "media-video", "media-video-band",
   "media-audio", "media-audio-band", "media-audio-wave",
   "media-image", "media-image-band",
+  // The channels
+  "grade-red", "grade-green", "grade-blue",
   // shadcn/ui's own names, pointed at the roles above so a pasted component lands
   // wearing this product's clothes
   "background", "foreground", "card", "card-foreground", "popover", "popover-foreground",
@@ -52,7 +54,7 @@ export const TEXT_ROLES = [
 export const SPACING_TOKENS = [
   "0", "hairline", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
   "control", "control-small", "control-large", "icon",
-  "toolbar", "topbar", "statusbar", "tabbar", "panel-footer",
+  "toolbar", "topbar", "tabbar", "panel-footer",
   "play-button", "swatch", "dot", "slider-track", "slider-thumb",
   "switch-width", "switch-height",
   "field-label", "field-number", "menu-min-width", "dialog-width",

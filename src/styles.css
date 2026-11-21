@@ -1,9 +1,9 @@
-/* App frame: top bar, workspace, status bar, shared controls, and Dockview retuned to
+/* App frame: top bar, workspace, shared controls, and Dockview retuned to
    the theme. Values come from theme variables only (see src/theme). */
 
 .app {
   display: grid;
-  grid-template-rows: var(--size-topbar) 1fr var(--size-statusbar);
+  grid-template-rows: var(--size-topbar) 1fr;
   height: 100%;
 }
 
@@ -11,7 +11,9 @@
   min-height: 0;
 }
 
-/* Top bar: the project's name in the middle of the window and nothing beside it. The
+/* Top bar: the pages on the left, the project's name in the middle of the window, and
+   the commands on the right. It is the window's only bar, so the panels run to the
+   bottom edge. The
    sequence's size and rate used to sit against the name, which made one string of two
    unrelated facts; they are in the inspector, where they can also be changed. */
 .topbar {
@@ -85,55 +87,26 @@
   gap: var(--space-2);
 }
 
-/* Status bar */
-/* Three columns, the outer two equal, so the workspace switch is in the middle of the
-   window whatever is written either side of it. The same arrangement as the top bar,
-   for the same reason. */
-.statusbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-7);
-  padding: 0 var(--space-6);
-  border-top: var(--border-width) solid var(--color-border-subtle);
-  background: var(--color-surface-panel);
-  color: var(--color-text-secondary);
-  font: var(--type-caption);
-}
-
-.statusbar-side {
+/* What just happened and what is running, beside the commands in the top bar. Quiet,
+   and the first thing to give way when the window is narrow. */
+.topbar-status {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: var(--space-7);
+  gap: var(--space-4);
+  margin-right: var(--space-4);
+  color: var(--color-text-secondary);
+  font: var(--type-caption);
   white-space: nowrap;
 }
 
-.statusbar-side[data-end] {
-  justify-content: flex-end;
-}
-
-.statusbar-side > span {
+.topbar-status > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* A path gives way from its start, where the folders are, so the file's name stays. */
-.statusbar-path {
-  direction: rtl;
-}
-
-.statusbar .error {
+.topbar-status .error {
   color: var(--color-status-danger);
-}
-
-.statusbar-link {
-  color: var(--color-text-secondary);
-  text-decoration: none;
-}
-
-.statusbar-link:hover {
-  color: var(--color-accent-mark);
 }
 
 /* Dockview, mapped onto the theme. */

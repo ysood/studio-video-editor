@@ -37,7 +37,7 @@ export interface TypeRole {
 }
 
 export type TypeRoleName =
-  | "caption" // small metadata: durations, formats, status bar
+  | "caption" // small metadata: durations, formats, status text
   | "label" // control labels, toolbar buttons, inspector rows
   | "body" // default text
   | "title" // project title, dialog titles
@@ -52,7 +52,7 @@ export type TypeRoleName =
 /**
  * Where a piece of UI sits. Surfaces let a theme color regions differently, for example a
  * saturated chrome frame around dark content wells.
- * - chrome: top bar, status bar, panel tab strips, gaps between panels
+ * - chrome: top bar, panel tab strips, gaps between panels
  * - panel: panel bodies (the default)
  * - well: inset content inside a panel (bin list, inspector groups, dialogs)
  * - stage: picture and time (viewer frame, timeline)
@@ -214,7 +214,6 @@ export interface Theme {
     controlLarge: number; // controls away from the editor, where density is not the point
     control: number; // every button, input, select and segmented control
     topbar: number;
-    statusbar: number;
     toolbar: number;
     tabbar: number;
     /** Bottom strip of a panel: the viewer transport, the bin's view controls. */

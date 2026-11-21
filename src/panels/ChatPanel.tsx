@@ -59,7 +59,7 @@ function SignedOut() {
       ) : (
         <EmptyState
           action={
-            <Button variant="solid" icon="chat" disabled={busy} onClick={() => void signIn()}>
+            <Button variant="solid" icon="assistant" disabled={busy} onClick={() => void signIn()}>
               {busy ? "Waiting for your browser…" : "Sign in with ChatGPT"}
             </Button>
           }

@@ -4,8 +4,29 @@
 import type { SVGProps } from "react";
 import { cn } from "../lib/cn";
 
+/** A four-pointed star about a centre, its sides drawn in toward the middle. */
+function spark(cx: number, cy: number, r: number): string {
+  const k = r * 0.16;
+  const n = (v: number) => Number(v.toFixed(2));
+  return [
+    `M${n(cx)} ${n(cy - r)}`,
+    `Q${n(cx + k)} ${n(cy - k)} ${n(cx + r)} ${n(cy)}`,
+    `Q${n(cx + k)} ${n(cy + k)} ${n(cx)} ${n(cy + r)}`,
+    `Q${n(cx - k)} ${n(cy + k)} ${n(cx - r)} ${n(cy)}`,
+    `Q${n(cx - k)} ${n(cy - k)} ${n(cx)} ${n(cy - r)}z`,
+  ].join("");
+}
+
 const paths = {
-  grade: <><circle cx="6" cy="9.5" r="3.5" /><circle cx="10" cy="9.5" r="3.5" /><circle cx="8" cy="6" r="3.5" /></>,
+  // Red, green and blue lights overlapping, which is the one icon with colours of its
+  // own: they are the theme's, and they add where they cross, as light does.
+  grade: (
+    <g className="isolate" stroke="none">
+      <circle className="fill-grade-red mix-blend-screen" cx="8" cy="5.6" r="3.9" />
+      <circle className="fill-grade-green mix-blend-screen" cx="5.5" cy="9.9" r="3.9" />
+      <circle className="fill-grade-blue mix-blend-screen" cx="10.5" cy="9.9" r="3.9" />
+    </g>
+  ),
   play: <path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none" />,
   pause: (
     <>
@@ -121,7 +142,14 @@ const paths = {
   folder: <path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />,
   stack: <path d="M8 2.5l5.5 3L8 8.5l-5.5-3zM2.5 8.5L8 11.5l5.5-3M2.5 11L8 14l5.5-3" />,
   warning: <path d="M8 2.5l6 11H2zM8 6.5v3.5M8 12h0" />,
-  chat: <path d="M2.5 3.5h11v7.5h-6l-3 2.5v-2.5h-2z" />,
+  // Three sparks, for the assistant: something made rather than something said.
+  assistant: (
+    <g fill="currentColor" stroke="none">
+      <path d={spark(10.2, 10.2, 5.3)} />
+      <path d={spark(4.4, 6.2, 3.1)} />
+      <path d={spark(8.6, 2.6, 1.9)} />
+    </g>
+  ),
   send: <path d="M2.5 8h9M8 4.5L11.5 8 8 11.5" />,
   search: (
     <>

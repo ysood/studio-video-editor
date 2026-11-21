@@ -45,10 +45,9 @@ export const neutral = {
  * point the theme at another set like it.
  *
  * ohm's greys are as neutral as the ramp above (chroma zero), which is what lets a tool
- * for judging colour wear them. Its one hue is a forest green. That green is nearly
- * black, so it is a fill and never a line: `forest` goes under white type, and anything
- * drawn on the surface itself (a slider's range, a toggle that is on, a link) is
- * `greenLight`, which ohm keeps for exactly that.
+ * for judging colour wear them. Its green is not taken: Studio's accent is ohm's ink,
+ * which is to say white, because a brand hue across the chrome of an editor competes
+ * with the picture it is there to show.
  */
 export const ohm = {
   paper: "#000000",
@@ -59,11 +58,8 @@ export const ohm = {
   line: "#262626",
   ink: "#ededed",
   muted: "#a1a1a1",
-  forest: "#013220",
-  forestHover: "#00261a",
-  onForest: "#ffffff",
-  greenLight: "#7bd389",
-  greenLightWash: "rgba(123, 211, 137, 0.14)",
+  inkBright: "#ffffff",
+  inkWash: "rgba(237, 237, 237, 0.12)",
   red: "#e5484d",
 } as const;
 

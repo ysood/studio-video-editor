@@ -9,7 +9,6 @@ import { ExportDialog } from "./workspace/ExportDialog";
 import { HomeScreen } from "./workspace/HomeScreen";
 import { MatchSequenceDialog } from "./workspace/MatchSequenceDialog";
 import { NewProjectDialog } from "./workspace/NewProjectDialog";
-import { StatusBar } from "./workspace/StatusBar";
 import { TopBar } from "./workspace/TopBar";
 import { Workspace } from "./workspace/Workspace";
 
@@ -73,7 +72,6 @@ export function App() {
     <div className="app">
       <TopBar />
       <Workspace />
-      <StatusBar />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       <MatchSequenceDialog />
       <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} />

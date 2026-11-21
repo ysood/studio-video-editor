@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { runAction } from "../actions";
 import { chord } from "../keyboard";
+import { isBrowserPreview } from "../preview/mode";
 import { useActiveSequence, useEditor } from "../store";
-import { Button, IconButton, Menu, type MenuEntry, TextInput } from "../ui";
+import { Button, IconButton, Menu, type MenuEntry, ProgressBar, Segmented, TextInput } from "../ui";
+import type { WorkspaceName } from "./layout";
 
 export function TopBar() {
   const snapshot = useEditor((s) => s.snapshot);
   const nativeMenu = useEditor((s) => s.nativeMenu);
   const edit = useEditor((s) => s.edit);
+  const status = useEditor((s) => s.status);
+  const job = useEditor((s) => s.job);
+  const workspace = useEditor((s) => s.workspace);
+  const setWorkspace = useEditor((s) => s.setWorkspace);
   const sequence = useActiveSequence();
   // Renamed in place, the way the timelines in the bin are: the title itself becomes
   // the field, so there is no dialog to say what is being renamed.
@@ -37,9 +43,21 @@ export function TopBar() {
     <header className="topbar" data-surface="chrome">
       {/* Three cells, so the name is centred on the window and not on whatever happens
           to be left over between the two sides. On macOS the file commands live in the
-          system menu bar, and the leading cell is empty. */}
+          system menu bar, and the leading cell holds the pages alone. */}
       <div className="topbar-side">
         {!nativeMenu && <Menu trigger={<IconButton icon="file" label="File" />} entries={fileMenu} />}
+        {/* The pages change the whole window, so they are in the window's own bar and
+            not in any panel. Icons alone, each named by its tooltip. */}
+        <Segmented
+          label="Workspace"
+          value={workspace}
+          onChange={(next) => setWorkspace(next as WorkspaceName)}
+          options={[
+            { value: "edit", label: "Edit", icon: "timeline", iconOnly: true },
+            { value: "color", label: "Color", icon: "grade", iconOnly: true },
+            { value: "assistant", label: "Assistant", icon: "assistant", iconOnly: true },
+          ]}
+        />
       </div>
       <div className="topbar-title">
         {renaming && snapshot ? (
@@ -62,6 +80,17 @@ export function TopBar() {
         {history?.dirty && <span className="dirty-dot" title="Unsaved changes" />}
       </div>
       <div className="topbar-side" data-end>
+        <div className="topbar-status" role="status">
+          {status && <span className={status.kind === "error" ? "error" : undefined}>{status.text}</span>}
+          {job && (
+            <>
+              <span>{job.kind === "render" ? "Rendering" : "Packaging"}</span>
+              <ProgressBar fraction={job.fraction} />
+              <span className="numeric">{Math.round(job.fraction * 100)}%</span>
+            </>
+          )}
+          {isBrowserPreview && !status && !job && <span>Browser preview</span>}
+        </div>
         <div className="topbar-group">
         <IconButton
           icon="undo"

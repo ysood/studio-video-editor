@@ -77,6 +77,11 @@
   --color-media-image: var(--color-media-image);
   --color-media-image-band: var(--color-media-image-band);
 
+  /* The channels, for a drawing of them. The colour controls read the variables. */
+  --color-grade-red: var(--color-grade-red);
+  --color-grade-green: var(--color-grade-green);
+  --color-grade-blue: var(--color-grade-blue);
+
   /* ------------------------------------------------- shadcn's own token names --
      A component pasted from shadcn/ui reaches for `bg-background`, `text-muted-
      foreground`, `border-input`, `ring-ring`. Pointing those at Studio's roles is
@@ -134,7 +139,6 @@
   --spacing-icon: var(--size-icon);
   --spacing-toolbar: var(--size-toolbar);
   --spacing-topbar: var(--size-topbar);
-  --spacing-statusbar: var(--size-statusbar);
   --spacing-tabbar: var(--size-tabbar);
   --spacing-panel-footer: var(--size-panel-footer);
   --spacing-play-button: var(--size-play-button);

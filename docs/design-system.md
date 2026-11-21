@@ -96,13 +96,14 @@ simply absent in the browser. So `check:design` asserts that `vocabulary.ts` and
 
 ## Colour
 
-The colours are the ohm design system's dark palette (design.ohmmmm.com), held as `ohm`
-in `primitives.ts`. Only its colours are taken: sizes, radii and type stay an editor's.
-The whole idea is that **colour is rationed**, and the chrome gets one hue, sparingly.
+The greys are the ohm design system's dark palette (design.ohmmmm.com), held as `ohm` in
+`primitives.ts`. Only its greys and its red are taken: its green accent was tried and
+taken out again, and sizes, radii and type stay an editor's. The whole idea is that
+**colour is rationed**, and the chrome gets none of it.
 
 | | Values | What it is |
 |---|---|---|
-| `ohm` | 14 | the chrome's greys, the green accent, and danger |
+| `ohm` | 11 | the chrome's greys, the white accent, and danger |
 | `neutral` | 12 steps | the greys ohm does not name: tertiary text, the wordmark |
 | `red` | 1 | the playhead |
 | `mediaBlue`, `mediaGreen`, `mediaViolet` | 2 each | video, audio, stills |
@@ -116,24 +117,27 @@ colour that is the one mistake worth never making.
 
 ohm's names map onto shadcn's semantic tokens, which is what lets a pasted component
 land correctly: `panel` is `background` and `card`, `menu` is `popover`, `wash` is
-`secondary` and `muted`, `muted` is `muted-foreground`, `forest` is `primary`, `ink` is
-`foreground` and `ring`.
+`secondary` and `muted`, `muted` is `muted-foreground`, `ink` is `primary`, `foreground`
+and `ring`.
 
-**The accent is ohm's green, and it is three roles**, because one value cannot do all
-three on a black window:
+**The accent is white** (ohm's ink). It has been amber and it has been ohm's forest
+green, and both times a brand hue turned up on the Export button, the timecode, every
+toggle that was on and every slider, across the chrome of a tool whose whole job is
+showing you someone else's colours. It is still three roles, so that an accent with a
+hue can be tried again by changing values and nothing else:
 
-| Role | Value | Where |
-|---|---|---|
-| `accent.base` (`bg-accent`) | `forest` `#013220` | a fill with white type on it: the primary button, a checked box, a switch that is on |
-| `accent.mark` (`bg-accent-mark`, `text-accent-mark`) | `greenLight` `#7bd389` | the accent drawn on the surface: a slider's range, a toggle that is on, a link, a progress bar, the viewer's handles |
-| `focus` (`focus-ring`) | `ink` `#ededed` | the focus ring, which has to show on the green fill too |
+| Role | Where |
+|---|---|
+| `accent.base` (`bg-accent`) | a fill with type on it: the primary button, a checked box, a switch that is on |
+| `accent.mark` (`bg-accent-mark`, `text-accent-mark`) | the accent drawn on the surface: a slider's range, a toggle that is on, a link, a progress bar, the viewer's handles |
+| `focus` (`focus-ring`) | the focus ring |
 
-Forest is nearly black, so as a hairline or as type on the panel it cannot be seen; that
-is what `accent.mark` is for. A new use picks by asking whether it has type on it.
-The native viewer's clip handles are `accent.mark` as a constant in `viewer.rs`, and
-`check:design` fails when the two differ.
+They are one white today. They differ when the fill is dark (forest green carries white
+type but cannot be seen as a hairline on black), which is why a new use picks by asking
+whether it has type on it. The native viewer's clip handles are `accent.mark` as a
+constant in `viewer.rs`, and `check:design` fails when the two differ.
 
-Four things have a hue, and nothing else gets one:
+Three things have a hue, and nothing else gets one:
 
 1. **Blue, green and violet mean media kind**, on clips, bin swatches and tiles, never on
    chrome. The assignment follows Premiere and Resolve rather than taste: video is blue
@@ -151,12 +155,12 @@ Four things have a hue, and nothing else gets one:
    because an alarm set in type wants less saturation than a one pixel line. The two never
    share a surface.
 
-4. **Green means the action, and on.** It is a lighter, yellower green than an audio
-   clip's, and the two never share a surface: one is on the timeline, the other in the
-   chrome around it.
+The one drawing in the chrome with colours of its own is the Color page's icon in the
+page switch: red, green and blue lights overlapping, in the theme's channel colours.
 
-**Selection is white.** "This is now" is red and "this is on" is green, which leaves
-white meaning only "this is chosen".
+**Selection is white**, and that is not a collision with the accent. "This is now" is the
+red one, so the only two whites in play are "this is chosen" and "this is the action",
+which never appear on the same element.
 
 Each media kind is a pair. `base` fills the clip; `band` is the same hue taken down hard
 and carries the clip's name. The band **darkens** rather than lightening, which is what
@@ -276,7 +280,7 @@ Eight things changed and the rest were kept.
 | Effect on/off | a switch leading the section heading | the same (`Section lead`) | Already matched |
 | Transport | five buttons centred under the picture, 24 apart | five, centred, 30 apart, play filled | Kept: the filled play is the one primary control on the page |
 | Timeline zoom | minus, a 55 rail, plus, right of the tools | minus, a 76 rail, plus, far right | Kept |
-| Workspace switch | a bar along the bottom, 24 tall, the current page underlined | a bar along the bottom, 38 tall, a segmented control | Kept: it is `size.statusbar`, the height of Studio's other bars, and carries the project path as well |
+| Workspace switch | a bar along the bottom, 24 tall, the current page underlined | a bar along the bottom, 38 tall, a segmented control | **Changed**: three icons at the left of the top bar, so the bottom edge belongs to the panels |
 | Tools dialog | an area's switch and its tools in one column read as one list | the same fault | **Changed**: tools sit a step in under their area |
 
 #### Panel by panel
@@ -342,11 +346,12 @@ each one's rows are seen to belong to it.
 
 ### Workspaces
 
-The bar along the bottom of the window is `size.statusbar`, the same height as every
-other bar, and carries the workspace switch in its centre: Edit (every panel) and
-Assistant (the conversation down the left at a quarter of the window, the viewer and the
-timeline beside it). Each workspace keeps its own saved arrangement
-(`src/workspace/layout.ts`). Measured in the built application at a 1400 point window: the conversation is 350 points wide, a quarter of the window and one to three against the rest, and runs the full height between the top bar and the bottom bar; beside it are the viewer and the timeline and nothing else. The same two are in the native Workspace menu
+The top bar is the window's only bar, so the panels run to the bottom edge. It carries
+the page switch at its left: three icons, each named by its tooltip, for Edit (every
+panel), Color and Assistant (the conversation down the left at a quarter of the window,
+the viewer and the timeline beside it). What just happened and what is rendering are
+written at its right, beside the commands. Each workspace keeps its own saved arrangement
+(`src/workspace/layout.ts`). Measured in the built application at a 1400 point window: the conversation is 350 points wide, a quarter of the window and one to three against the rest, and runs the full height under the top bar; beside it are the viewer and the timeline and nothing else. The same two are in the native Workspace menu
 (Cmd+Shift+1 and Cmd+Shift+2), with Assistant Tools under them.
 
 Stacking is `src/theme/layers.ts`, not a theme: `--z-raised`, `--z-sticky`, `--z-overlay`,
@@ -361,7 +366,7 @@ Geist and Geist Mono, bundled. The scale is four sizes and it is closed:
 
 | Size | Role | Used for |
 |---|---|---|
-| 11 | `caption` | what annotates something else: column headings, hints, the status bar |
+| 11 | `caption` | what annotates something else: column headings, hints, status text |
 | 12 | `label` | the interface itself: every control, row, field, tab and timecode |
 | 13 | `body`, `title` | prose meant to be read in sentences, and the project's name |
 | 20 | `timecodeDisplay` | the one large readout |
@@ -503,7 +508,7 @@ the timeline canvas repaints in the right font.
 
 ## Design gallery
 
-Open `#gallery` (link in the status bar) to see every color token, type role, spacing
+Open `#gallery` (add it to the address in the browser preview) to see every color token, type role, spacing
 step, radius, primitive, icon and the real timeline painter under the active theme. It
 works in the desktop app and in the browser preview.
 

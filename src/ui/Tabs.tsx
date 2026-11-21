@@ -72,7 +72,7 @@ const segment = cn(
   controlBase,
   // The height is the trough's, less its inset, so a segment stretches to it rather
   // than restating a calc.
-  "rounded-control bg-transparent px-5 text-label text-fg-muted hover:text-fg",
+  "rounded-button bg-transparent px-5 text-label text-fg-muted hover:text-fg",
   // An explicit width, not `aspect-square`. WebKit resolves an aspect ratio against a
   // stretched flex height as zero width, so in the desktop app every icon-only segment
   // after the first collapsed to nothing and the control showed one icon. Chromium does
