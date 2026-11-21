@@ -36,10 +36,8 @@ pub enum ColorOperation {
         pivot: Milli,
         grade: Grade,
         wheels: [ColorWheel; 4],
-        /// Highlights, shadows, whites and blacks, applied after contrast.
+        /// Highlights, shadows, whites, blacks and faded film, applied after contrast.
         tone: ToneRanges,
-        /// Lumetri's Creative section, applied after Basic Correction with the look.
-        creative: Box<Creative>,
         /// Master, red, green and blue control points in thousandths.
         curves: Box<[Vec<CurvePoint>; 4]>,
         /// Hue and saturation curves, applied after the RGB curves.
@@ -50,9 +48,13 @@ pub enum ColorOperation {
         #[serde(rename = "rangeWheels")]
         #[ts(rename = "rangeWheels")]
         range_wheels: [RangeWheel; 3],
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        look: Option<FileLook>,
+    },
+    /// A creative lookup table in a managed sequence, read between the encodings it
+    /// expects and produces, and blended with the picture before it by `intensity`
+    /// (thousandths, 0 to 1000).
+    Look {
+        file: FileLook,
+        intensity: u16,
     },
     /// An omitted input follows the upstream signal. An explicit input assigns an encoding.
     Conversion {
@@ -153,6 +155,9 @@ pub struct ToneRanges {
     pub shadows: i32,
     pub whites: i32,
     pub blacks: i32,
+    /// A lifted, milky black, tenths from 0 to 1000 (shown as 0 to 100). Lumetri's
+    /// Creative control; built as the black end of a master curve raised.
+    pub faded_film: i32,
 }
 
 impl ToneRanges {
@@ -160,6 +165,7 @@ impl ToneRanges {
         [self.highlights, self.shadows, self.whites, self.blacks]
             .iter()
             .all(|v| (-1000..=1000).contains(v))
+            && (0..=1000).contains(&self.faded_film)
     }
 }
 
@@ -196,58 +202,6 @@ fn valid_hue_curve(points: &[CurvePoint]) -> bool {
     (points.is_empty() || (2..=16).contains(&points.len()))
         && points.iter().all(|p| p.x <= 1000 && p.y <= 1000)
         && points.windows(2).all(|pair| pair[0].x < pair[1].x)
-}
-
-/// Lumetri's Creative section. Adobe publishes none of its maths, so each control is
-/// built from published parts, which `docs/adr/0008-serial-color-nodes.md` names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export)]
-pub struct Creative {
-    /// How much of the look the picture takes, thousandths from 0 to 1000.
-    pub intensity: u16,
-    /// A lifted, milky black, thousandths from 0 to 1000.
-    pub faded_film: u16,
-    /// Saturation that moves muted colours more than saturated ones, thousandths
-    /// from -1000 to 1000.
-    pub vibrance: i32,
-    /// A second saturation, as Lumetri has: thousandths, 1000 changing nothing, to 3000.
-    pub saturation: Milli,
-    /// The colour the shadows are tinted toward.
-    pub shadow_tint: ColorWheel,
-    /// The colour the highlights are tinted toward.
-    pub highlight_tint: ColorWheel,
-    /// Toward the highlights' tint (positive) or the shadows' (negative), thousandths
-    /// from -1000 to 1000.
-    pub tint_balance: i32,
-}
-
-impl Default for Creative {
-    fn default() -> Self {
-        Creative {
-            intensity: 1000,
-            faded_film: 0,
-            vibrance: 0,
-            saturation: 1000,
-            shadow_tint: ColorWheel::default(),
-            highlight_tint: ColorWheel::default(),
-            tint_balance: 0,
-        }
-    }
-}
-
-impl Creative {
-    fn valid(&self) -> bool {
-        self.intensity <= 1000
-            && self.faded_film <= 1000
-            && (-1000..=1000).contains(&self.vibrance)
-            && (0..=3000).contains(&self.saturation)
-            && [self.shadow_tint, self.highlight_tint]
-                .iter()
-                .all(|w| w.hue < 360 && w.strength <= 1000)
-            && (-1000..=1000).contains(&self.tint_balance)
-    }
 }
 
 /// A shadows, midtones or highlights wheel: its colour as hue in degrees and strength
@@ -313,11 +267,9 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                 grade,
                 wheels,
                 curves,
-                look,
                 tone,
                 hue_curves,
                 range_wheels,
-                creative,
             } => {
                 (-16000..=16000).contains(exposure)
                     && crate::white_balance::KELVIN_RANGE.contains(temperature)
@@ -329,10 +281,9 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                     && tone.valid()
                     && hue_curves.all().iter().all(|p| valid_hue_curve(p))
                     && range_wheels.iter().all(RangeWheel::valid)
-                    && creative.valid()
-                    && look.as_ref().is_none_or(FileLook::valid)
             }
             ColorOperation::Conversion { .. } => true,
+            ColorOperation::Look { file, intensity } => file.valid() && *intensity <= 1000,
             ColorOperation::Balance {
                 shadows,
                 midtones,
@@ -398,6 +349,69 @@ mod tests {
         // comes with it; `white_balance` checks the colour is neutralised all the same.
         assert!(temperature > 6500, "{temperature} K");
         assert!(tint.abs() <= 40, "tint {tint}");
+    }
+
+    #[test]
+    fn a_v20_creative_section_folds_into_the_corrector_and_its_look_becomes_a_node() {
+        let mut legacy = serde_json::to_value(sample_edit()).unwrap();
+        legacy["schemaVersion"] = 20.into();
+        legacy["sequences"][0]["managedColor"] = "aces20Rec709AV1".into();
+        let identity = serde_json::json!([{ "x": 0, "y": 0 }, { "x": 1000, "y": 1000 }]);
+        let still = serde_json::json!({ "hue": 0, "strength": 0, "level": 0 });
+        legacy["sequences"][0]["tracks"][0]["clips"][0]["colorNodes"] = serde_json::json!([{
+            "id": ColorNodeId::new(),
+            "name": "Grade",
+            "enabled": false,
+            "operation": {
+                "type": "serial",
+                "exposure": 0, "temperature": 6500, "tint": 0, "pivot": 435,
+                "grade": { "brightness": 0, "contrast": 1000, "gamma": 1000, "saturation": 1200 },
+                "wheels": [{ "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }, { "hue": 0, "strength": 0 }],
+                "tone": { "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0 },
+                "creative": {
+                    "intensity": 600, "fadedFilm": 250, "vibrance": 400, "saturation": 1500,
+                    "shadowTint": { "hue": 200, "strength": 400 },
+                    "highlightTint": { "hue": 40, "strength": 300 },
+                    "tintBalance": 0,
+                },
+                "curves": [identity.clone(), identity.clone(), identity.clone(), identity],
+                "hueCurves": { "hueSat": [], "hueHue": [], "hueLum": [], "lumSat": [], "satSat": [] },
+                "rangeWheels": [still.clone(), still.clone(), still],
+                "look": {
+                    "path": "/luts/film.cube",
+                    "input": "daVinciIntermediate",
+                    "output": "daVinciIntermediate",
+                    "sha256": "a".repeat(64),
+                },
+            },
+        }]);
+        let project = persist::from_json(&legacy.to_string()).expect("migrates and validates");
+        let nodes = &project.first_sequence().tracks[0].clips[0].color_nodes;
+        assert_eq!(
+            nodes.len(),
+            2,
+            "the look is a node of its own, after the corrector"
+        );
+        let ColorOperation::Serial {
+            grade,
+            tone,
+            range_wheels,
+            ..
+        } = &nodes[0].operation
+        else {
+            panic!("the corrector stays first");
+        };
+        // 1.2 and 1.5 multiply; faded film moves to tone; each tint is its wheel's colour.
+        assert_eq!(grade.saturation, 1800);
+        assert_eq!(tone.faded_film, 250);
+        assert_eq!((range_wheels[0].hue, range_wheels[0].strength), (200, 400));
+        assert_eq!((range_wheels[2].hue, range_wheels[2].strength), (40, 300));
+        let ColorOperation::Look { file, intensity } = &nodes[1].operation else {
+            panic!("then the look");
+        };
+        assert_eq!((file.path.as_str(), *intensity), ("/luts/film.cube", 600));
+        // A switched-off corrector's look was switched off with it.
+        assert!(!nodes[1].enabled);
     }
 
     #[test]

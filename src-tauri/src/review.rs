@@ -51,11 +51,8 @@ fn key(project: &Project, sequence: &Sequence) -> CommandResult<String> {
     }
     for (_, clip) in sequence.clips() {
         for node in clip.color_nodes.iter().filter(|node| node.enabled) {
-            if let ColorOperation::Serial {
-                look: Some(look), ..
-            } = &node.operation
-            {
-                let (path, sha256) = (&look.path, &look.sha256);
+            if let ColorOperation::Look { file, .. } = &node.operation {
+                let (path, sha256) = (&file.path, &file.sha256);
                 if crate::commands::lut_digest(path.clone())? != *sha256 {
                     return Err(CommandError::new(
                         ErrorCode::Tool,

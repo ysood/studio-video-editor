@@ -1,3 +1,4 @@
+import { LookInspector } from "./LookInspector";
 import { SerialInspector } from "./SerialInspector";
 import { ConversionInspector } from "./ConversionInspector";
 import type { ColorNode } from "../bindings/ColorNode";
@@ -59,7 +60,6 @@ export function NodeInspector({
       {op.type === "serial" && (
         <SerialInspector
           histogram={histogram}
-          chooseLut={chooseLut}
           op={op}
           disabled={disabled}
           commit={(operation) => update({ ...node, operation })}
@@ -139,6 +139,15 @@ export function NodeInspector({
             );
           })}
         </div>
+      )}
+      {op.type === "look" && (
+        <LookInspector
+          op={op}
+          disabled={disabled}
+          chooseLut={chooseLut}
+          commit={(operation) => update({ ...node, operation })}
+          preview={preview && ((operation) => preview({ ...node, operation }))}
+        />
       )}
       {op.type === "lut" && (
         <Field label="LUT file">

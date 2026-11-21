@@ -5,4 +5,9 @@
  * Each is OpenColorIO's `GradingToneTransform` range of the same name, in its log
  * style on ACEScct, with -100 to 100 spanning the range OpenColorIO allows.
  */
-export type ToneRanges = { highlights: number, shadows: number, whites: number, blacks: number, };
+export type ToneRanges = { highlights: number, shadows: number, whites: number, blacks: number, 
+/**
+ * A lifted, milky black, tenths from 0 to 1000 (shown as 0 to 100). Lumetri's
+ * Creative control; built as the black end of a master curve raised.
+ */
+fadedFilm: number, };

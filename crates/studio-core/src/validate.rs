@@ -191,6 +191,7 @@ impl Project {
                         n.operation,
                         crate::color::ColorOperation::Conversion { .. }
                             | crate::color::ColorOperation::Serial { .. }
+                            | crate::color::ColorOperation::Look { .. }
                     )
                 });
                 if !effects_ok(clip, track.kind)

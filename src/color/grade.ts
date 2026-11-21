@@ -26,6 +26,7 @@ export const operationNames = {
   correction: "Primaries",
   curves: "RGB curves",
   lut: "Lookup table",
+  look: "LUT",
 };
 
 // FFmpeg's five equally spaced knots and natural cubic interpolation. Derivatives
@@ -122,18 +123,9 @@ export function newSerial(): Serial {
     pivot: 435,
     grade: { ...neutral },
     wheels: [wheel(), wheel(), wheel(), wheel()],
-    tone: { highlights: 0, shadows: 0, whites: 0, blacks: 0 },
+    tone: { highlights: 0, shadows: 0, whites: 0, blacks: 0, fadedFilm: 0 },
     hueCurves: { hueSat: [], hueHue: [], hueLum: [], lumSat: [], satSat: [] },
     rangeWheels: [range(), range(), range()],
-    creative: {
-      intensity: 1000,
-      fadedFilm: 0,
-      vibrance: 0,
-      saturation: 1000,
-      shadowTint: wheel(),
-      highlightTint: wheel(),
-      tintBalance: 0,
-    },
     curves: [
       identityCurve(),
       identityCurve(),

@@ -306,66 +306,35 @@ FADE_HOLD = 707
 FADE_FLOOR = 250
 
 
-@lru_cache(maxsize=64)
-def vibrance_processor(amount):
-    # Vibrance: saturation that moves muted colours more than saturated ones, as an
-    # OpenColorIO Sat vs Sat curve, s -> s * (1 + v * (1 - s)).
-    xs = np.linspace(0, 1, 9)
-    flat = [v for x in xs for v in (float(x), float(x * (1 + amount * (1 - x))))]
-    value = ocio.GradingHueCurve(ocio.GRADING_LOG)
-    value.sat_sat = ocio.GradingBSplineCurve(flat, ocio.SAT_SAT)
-    value.validate()
-    transform = ocio.GradingHueCurveTransform(value, ocio.GRADING_LOG)
-    return CONFIG.getProcessor(transform).getDefaultCPUProcessor()
-
-
-def creative(scene, space, op):
-    # Lumetri's Creative section, in its order. Adobe publishes none of it, so each
-    # control is built from the published parts above and named for what it is.
-    c = op["creative"]
-    # The look, blended with the picture before it in the look's own output encoding.
-    if op.get("look") and c["intensity"]:
-        look = op["look"]
-        graded = apply_look(scene.copy(), look)
-        if c["intensity"] < 1000:
-            k = np.float32(c["intensity"] / 1000)
-            before = lut_domain(scene.copy(), look["output"], False)
-            after = lut_domain(graded, look["output"], False)
-            graded = lut_domain(before + (after - before) * k, look["output"], True)
-        scene = graded
+def faded_film(scene, amount):
     # Faded film: the black end of a master curve raised, as a fade is made by hand,
     # with grey and the top half held, on ACEScct values whatever the working space.
-    # The curve is the RGB curves' (Fritsch and Butland's monotone cubic).
-    if c["fadedFilm"]:
-        floor = round(FADE_FLOOR * c["fadedFilm"] / 1000)
-        xp, yp = curve_table(((0, floor), (ACESCCT_GREY, ACESCCT_GREY), (FADE_HOLD, FADE_HOLD), (1000, 1000)))
-
-        def fade(log):
-            log[...] = np.interp(log, xp, yp) + np.minimum(log, 0) + np.maximum(log - 1, 0)
-
-        scene = in_acescct(scene, fade)
-    if c["vibrance"]:
-        scene = in_acescct(scene, vibrance_processor(c["vibrance"] / 1000).applyRGB)
-    # A second saturation, by ASC CDL v1.2 as the first.
-    if c["saturation"] != 1000:
-        rgb = lut_domain(scene, space, False)
-        luma = (rgb @ REC709_LUMA)[..., None]
-        rgb = luma + (rgb - luma) * np.float32(c["saturation"] / 1000)
-        scene = lut_domain(rgb, space, True)
-    # Shadow and highlight tints: OpenColorIO's shadows and highlights ranges per
-    # channel, the balance weighing one against the other.
-    balance = c["tintBalance"] / 1000
-    tints = tuple(
-        (name, (*wheel_channels(w["hue"], w["strength"] * weight), 1.0))
-        for name, w, weight in (
-            ("shadows", c["shadowTint"], min(1.0, 1 - balance)),
-            ("highlights", c["highlightTint"], min(1.0, 1 + balance)),
-        )
-        if w["strength"] and weight
+    # The curve is the RGB curves' (Fritsch and Butland's monotone cubic). Lumetri's
+    # Creative control, whose own maths Adobe does not publish.
+    floor = round(FADE_FLOOR * amount / 1000)
+    xp, yp = curve_table(
+        ((0, floor), (ACESCCT_GREY, ACESCCT_GREY), (FADE_HOLD, FADE_HOLD), (1000, 1000))
     )
-    if tints:
-        scene = in_acescct(scene, tone_processor(tints).applyRGB)
-    return scene
+
+    def fade(log):
+        log[...] = np.interp(log, xp, yp) + np.minimum(log, 0) + np.maximum(log - 1, 0)
+
+    return in_acescct(scene, fade)
+
+
+def look_node(scene, op):
+    # A creative LUT, blended with the picture before it in the LUT's own output
+    # encoding by its intensity.
+    if not op["intensity"]:
+        return scene
+    graded = apply_look(scene.copy(), op["file"])
+    if op["intensity"] < 1000:
+        k = np.float32(op["intensity"] / 1000)
+        output = op["file"]["output"]
+        before = lut_domain(scene.copy(), output, False)
+        after = lut_domain(graded, output, False)
+        graded = lut_domain(before + (after - before) * k, output, True)
+    return graded
 
 
 def serial_correct(scene, space, op, histograms=None, key=None):
@@ -393,13 +362,14 @@ def serial_correct(scene, space, op, histograms=None, key=None):
     )
     if moved:
         scene = in_acescct(scene, tone_processor(moved).applyRGB)
+    if tone["fadedFilm"]:
+        scene = faded_film(scene, tone["fadedFilm"])
     # Saturation by ASC CDL v1.2: Rec. 709 luma weights on the working space's values.
     if g["saturation"] != 1000:
         rgb = lut_domain(scene, space, False)
         luma = (rgb @ REC709_LUMA)[..., None]
         rgb = luma + (rgb - luma) * np.float32(g["saturation"] / 1000)
         scene = lut_domain(rgb, space, True)
-    scene = creative(scene, space, op)
     # Curves: RGB on the working space's values, then hue and saturation.
     active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
     if histograms is not None:
@@ -481,6 +451,9 @@ def grade(scene, nodes, source="acesCct", histograms=None, clip_id=""):
             scene = serial_correct(
                 scene, domain, op, histograms, f"{clip_id}/{node.get('id','')}"
             )
+            continue
+        if kind == "look":
+            scene = look_node(scene, op)
             continue
         if kind == "lut":
             raise ValueError(

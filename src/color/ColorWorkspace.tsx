@@ -226,15 +226,17 @@ export function ColorWorkspace() {
         filters: [{ name: "Lookup table", extensions: ["cube", "3dl"] }],
       });
       if (typeof path !== "string") return;
-      if (replace && node?.operation.type === "serial") {
+      // A managed sequence's LUT is a node that knows the encodings it sits between,
+      // read as the space the chain is in where it is put until told otherwise.
+      if (replace && node?.operation.type === "look") {
         const op = node.operation;
-        const look = {
-          path,
-          input: op.look?.input ?? gradedIn,
-          output: op.look?.output ?? gradedIn,
-          sha256: await ipc.lutDigest(path),
-        };
-        update({ ...node, operation: { ...op, look } });
+        const file = { ...op.file, path, sha256: await ipc.lutDigest(path) };
+        update({ ...node, operation: { ...op, file } });
+      } else if (managed) {
+        // It goes after the selected node, so after a conversion it is in that space.
+        const space = node?.operation.type === "conversion" ? node.operation.output : gradedIn;
+        const file = { path, input: space, output: space, sha256: await ipc.lutDigest(path) };
+        insert({ type: "look", file, intensity: 1000 }, "LUT");
       } else if (replace && node) {
         update({ ...node, operation: { type: "lut", path } });
       } else {
@@ -309,6 +311,7 @@ export function ColorWorkspace() {
                 label: "Serial corrector",
                 onSelect: () => insert(newSerial()),
               },
+              { label: "LUT…", onSelect: () => void pickLut(false) },
               {
                 label: "Color space conversion",
                 onSelect: () =>

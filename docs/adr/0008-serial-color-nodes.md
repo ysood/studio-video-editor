@@ -298,3 +298,17 @@ per-colour table; it belongs with the effects that work over the picture.
 
 The parameter rows' sliders stop growing at `size.paramSlider` and the rows sit in the
 middle of a wide panel, so a slider in a wide inspector is not a long reach.
+
+## A LUT is a node, and Creative folds away (schema 21)
+
+A creative LUT is a `look` node of its own, as a look is a node in a grading tool's node
+graph: it can sit anywhere in the chain, be switched off on its own, and be blended in by
+its intensity. Added from the node menu it reads as the space the chain is in where it is
+put, until told otherwise. The corrector no longer carries one.
+
+The rest of the Creative section is folded away. Vibrance is removed: what made it
+Lumetri's, keeping skin tones, was not part of it. Shadow and highlight tints were the
+same OpenColorIO tone ranges as the shadows and highlights wheels, so they are those
+wheels; the second saturation was the first one again. Faded film stays, as the last of
+Tone. The corrector is three tabs, Basic, Curves and Wheels, top down in the order it
+applies them.

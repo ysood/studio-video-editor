@@ -253,6 +253,37 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 20 {
+            // v21 makes a creative LUT a node of its own and folds the Creative section
+            // into the rest of the corrector: its saturation into Basic's (both are the
+            // CDL's, so they multiply), faded film into tone, and the shadow and highlight
+            // tints, which were the same tone ranges as the shadows and highlights wheels,
+            // into those wheels. Vibrance is dropped.
+            for_each_clip(value, |clip| {
+                let Some(nodes) = clip.get_mut("colorNodes").and_then(Value::as_array_mut) else {
+                    return;
+                };
+                let mut next = Vec::with_capacity(nodes.len());
+                for mut node in std::mem::take(nodes) {
+                    let enabled = node.get("enabled").cloned().unwrap_or(Value::Bool(true));
+                    let lut = node
+                        .get_mut("operation")
+                        .and_then(Value::as_object_mut)
+                        .filter(|op| op.get("type").and_then(Value::as_str) == Some("serial"))
+                        .and_then(fold_creative);
+                    next.push(node);
+                    if let Some(lut) = lut {
+                        next.push(serde_json::json!({
+                            "id": crate::ids::ColorNodeId::new(),
+                            "name": "LUT",
+                            "enabled": enabled,
+                            "operation": lut,
+                        }));
+                    }
+                }
+                *nodes = next;
+            });
+        }
         if version == 19 {
             // v20 gives the serial corrector Lumetri's Creative section. A look already
             // chosen keeps its full strength, and nothing else is moved.
@@ -268,8 +299,13 @@ fn migrate(value: &mut Value, from: u32) {
                     };
                     if op.get("type").and_then(Value::as_str) == Some("serial") {
                         op.entry("creative").or_insert_with(|| {
-                            serde_json::to_value(crate::color::Creative::default())
-                                .expect("serializes")
+                            serde_json::json!({
+                                "intensity": 1000, "fadedFilm": 0, "vibrance": 0,
+                                "saturation": 1000,
+                                "shadowTint": { "hue": 0, "strength": 0 },
+                                "highlightTint": { "hue": 0, "strength": 0 },
+                                "tintBalance": 0,
+                            })
                         });
                     }
                 }
@@ -393,6 +429,75 @@ fn migrate_v3_to_v4(value: &mut Value) {
 }
 
 /// Every clip object in a project document, whatever version it is.
+/// The v21 fold of a v20 serial corrector's Creative section, in place. Returns the
+/// LUT node operation its look becomes, if it had one.
+fn fold_creative(op: &mut serde_json::Map<String, Value>) -> Option<Value> {
+    let creative = op.remove("creative").unwrap_or(Value::Null);
+    let number =
+        |v: &Value, key: &str, default: i64| v.get(key).and_then(Value::as_i64).unwrap_or(default);
+    let saturation = number(&creative, "saturation", 1000);
+    if let Some(grade) = op.get_mut("grade").and_then(Value::as_object_mut) {
+        let basic = grade
+            .get("saturation")
+            .and_then(Value::as_i64)
+            .unwrap_or(1000);
+        grade.insert(
+            "saturation".into(),
+            Value::from((basic * saturation / 1000).clamp(0, 3000)),
+        );
+    }
+    let tone = op.entry("tone").or_insert_with(
+        || serde_json::json!({ "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0 }),
+    );
+    if let Some(tone) = tone.as_object_mut() {
+        tone.insert(
+            "fadedFilm".into(),
+            Value::from(number(&creative, "fadedFilm", 0).clamp(0, 1000)),
+        );
+    }
+    // A tint and a wheel on the same range are gains about 1 along their hues; to first
+    // order they add as vectors, so the wheel takes their sum.
+    let balance = number(&creative, "tintBalance", 0) as f64 / 1000.0;
+    let tints = [
+        ("shadowTint", 0usize, (1.0 - balance).min(1.0)),
+        ("highlightTint", 2usize, (1.0 + balance).min(1.0)),
+    ];
+    if let Some(wheels) = op.get_mut("rangeWheels").and_then(Value::as_array_mut) {
+        for (key, index, weight) in tints {
+            let tint = creative.get(key).cloned().unwrap_or(Value::Null);
+            let strength = number(&tint, "strength", 0) as f64 * weight;
+            let Some(wheel) = wheels.get_mut(index).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            if strength <= 0.0 {
+                continue;
+            }
+            let vector = |hue: f64, strength: f64| {
+                let r = hue.to_radians();
+                (strength * r.cos(), strength * r.sin())
+            };
+            let own = vector(
+                wheel.get("hue").and_then(Value::as_f64).unwrap_or(0.0),
+                wheel.get("strength").and_then(Value::as_f64).unwrap_or(0.0),
+            );
+            let added = vector(number(&tint, "hue", 0) as f64, strength);
+            let (x, y) = (own.0 + added.0, own.1 + added.1);
+            let hue = (y.atan2(x).to_degrees().round() as i64).rem_euclid(360);
+            wheel.insert("hue".into(), Value::from(hue));
+            wheel.insert(
+                "strength".into(),
+                Value::from((x.hypot(y).round() as i64).min(1000)),
+            );
+        }
+    }
+    let look = op.remove("look")?;
+    Some(serde_json::json!({
+        "type": "look",
+        "file": look,
+        "intensity": number(&creative, "intensity", 1000).clamp(0, 1000),
+    }))
+}
+
 fn for_each_clip(value: &mut Value, mut f: impl FnMut(&mut serde_json::Map<String, Value>)) {
     let sequences = value
         .get_mut("sequences")

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Button, Field, Param, Section, Segmented, Select } from "../ui";
+import { Param, Section, Segmented, Select } from "../ui";
 import { BalanceWheel } from "../ui/BalanceWheel";
 import { CustomCurve } from "../ui/CustomCurve";
 import { HueCurve, type CurveAxis } from "../ui/HueCurve";
-import { keeping, lutSpaces, type Serial } from "./grade";
+import { type Serial } from "./grade";
 
 /**
  * The corrector laid out as Lumetri lays its own out, top down in the order it is
@@ -13,10 +13,8 @@ import { keeping, lutSpaces, type Serial } from "./grade";
  *   the light the shot is corrected from, adapted to 6500 K by CAT02 (CIE 159:2004),
  *   tint in Adobe's units. Tone: exposure as 2^stops; contrast about the pivot on the
  *   working space's log values; highlights, shadows, whites and blacks as OpenColorIO's
- *   tone ranges. Saturation by the ASC CDL v1.2.
- * - Creative. The look and its intensity, faded film, vibrance, a second saturation,
- *   and shadow and highlight tints. Adobe publishes none of these; each is built from
- *   the parts here, as `docs/adr/0008-serial-color-nodes.md` sets out.
+ *   tone ranges; faded film, Lumetri's Creative control, as a raised black. Saturation
+ *   by the ASC CDL v1.2. A LUT is a node of its own.
  * - Curves. RGB, then hue and saturation curves (OpenColorIO's).
  * - Color Wheels. Shadows, midtones and highlights (OpenColorIO's tone ranges per
  *   channel), then the log primaries Lumetri does not have: offset, gamma, and lift,
@@ -43,6 +41,7 @@ const basic = [
       { key: "shadows", at: "tone", label: "Shadows", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
       { key: "whites", at: "tone", label: "Whites", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
       { key: "blacks", at: "tone", label: "Blacks", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "tone" },
+      { key: "fadedFilm", at: "tone", label: "Faded Film", scale: 10, step: 0.1, precision: 1, range: [0, 100], slider: [0, 100], rest: 0, ramp: "tone" },
     ],
   },
   {
@@ -51,31 +50,13 @@ const basic = [
   },
 ] as const;
 
-/** Lumetri's Creative adjustments, after the look. */
-const creativeRows = [
-  { key: "fadedFilm", at: "creative", label: "Faded Film", scale: 10, step: 0.1, precision: 1, range: [0, 100], slider: [0, 100], rest: 0, ramp: "tone" },
-  { key: "vibrance", at: "creative", label: "Vibrance", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0, ramp: "saturation" },
-  { key: "saturation", at: "creative", label: "Saturation", scale: 1000, step: 0.01, precision: 2, range: [0, 3], slider: [0, 2], rest: 1, ramp: "saturation" },
-] as const;
-
-/** How much of the look the picture takes, beside the look. */
-const intensity = { key: "intensity", at: "creative", label: "Intensity", unit: "%", scale: 10, step: 1, precision: 0, range: [0, 100], slider: [0, 100], rest: 100 } as const;
-
-/** Toward the highlights' tint or the shadows', under the two tint wheels. */
-const tintBalance = { key: "tintBalance", at: "creative", label: "Tint Balance", scale: 10, step: 0.1, precision: 1, range: [-100, 100], slider: [-100, 100], rest: 0 } as const;
-
 /** The log primaries, after the range wheels. */
 const primaries = [
   { key: "brightness", at: "grade", label: "Offset", scale: 1000, step: 0.001, precision: 3, range: [-1, 1], slider: [-0.5, 0.5], rest: 0 },
   { key: "gamma", at: "grade", label: "Gamma", scale: 1000, step: 0.01, precision: 2, range: [0.1, 10], slider: [0.2, 3], rest: 1 },
 ] as const;
 
-type Row =
-  | (typeof basic)[number]["rows"][number]
-  | (typeof primaries)[number]
-  | (typeof creativeRows)[number]
-  | typeof intensity
-  | typeof tintBalance;
+type Row = (typeof basic)[number]["rows"][number] | (typeof primaries)[number];
 
 /** Lumetri's five hue and saturation curves, by its names. */
 const hueCurves = [
@@ -108,7 +89,6 @@ function withValue(op: Serial, row: Row, shown: number): Serial {
   const n = Math.round(shown * row.scale);
   if (row.at === "grade") return { ...op, grade: { ...op.grade, [row.key]: n } };
   if (row.at === "tone") return { ...op, tone: { ...op.tone, [row.key]: n } };
-  if (row.at === "creative") return { ...op, creative: { ...op.creative, [row.key]: n } };
   return { ...op, [row.key]: n };
 }
 
@@ -119,9 +99,7 @@ function shownValue(op: Serial, row: Row): number {
       ? op.grade[row.key as keyof Serial["grade"]]
       : row.at === "tone"
         ? op.tone[row.key as keyof Serial["tone"]]
-        : row.at === "creative"
-          ? op.creative[row.key as "intensity" | "fadedFilm" | "vibrance" | "saturation" | "tintBalance"]
-          : op[row.key as "exposure" | "temperature" | "tint" | "pivot"];
+        : op[row.key as "exposure" | "temperature" | "tint" | "pivot"];
   return stored / row.scale;
 }
 
@@ -131,13 +109,11 @@ export function SerialInspector({
   disabled,
   commit,
   preview,
-  chooseLut,
 }: {
   op: Serial;
   /** Show what the corrector would do with these settings, before they are set. */
   preview?: (s: Serial) => void;
   histogram?: number[][];
-  chooseLut: () => void;
   disabled: boolean;
   commit: (s: Serial) => void;
 }) {
@@ -170,7 +146,6 @@ export function SerialInspector({
         value={palette}
         options={[
           { value: "basic", label: "Basic" },
-          { value: "creative", label: "Creative" },
           { value: "curves", label: "Curves" },
           { value: "wheels", label: "Wheels" },
         ]}
@@ -271,60 +246,6 @@ export function SerialInspector({
                 />
               ))}
             </div>
-          </Section>
-        </div>
-      )}
-      {palette === "creative" && (
-        <div className="grading-primaries">
-          <Section title="Look">
-            <div className="conversion-controls">
-              <Field label="Lookup table">
-                <Button disabled={disabled} onClick={chooseLut}>
-                  {op.look?.path.split("/").pop() ?? "Choose file…"}
-                </Button>
-              </Field>
-              {op.look && (
-                <>
-                  {(["input", "output"] as const).map((key) => (
-                    <Field key={key} label={key === "input" ? "LUT expects" : "LUT produces"}>
-                      <Select
-                        ariaLabel={"LUT " + key}
-                        disabled={disabled}
-                        options={keeping(lutSpaces, op.look![key])}
-                        value={op.look![key]}
-                        onChange={(v) => commit({ ...op, look: { ...op.look!, [key]: v } })}
-                      />
-                    </Field>
-                  ))}
-                  {param(intensity)}
-                  <Button
-                    disabled={disabled}
-                    onClick={() => {
-                      const { look: _, ...rest } = op;
-                      commit(rest);
-                    }}
-                  >
-                    Remove LUT
-                  </Button>
-                </>
-              )}
-            </div>
-          </Section>
-          <Section title="Adjustments">
-            {creativeRows.map(param)}
-            <div className="balance-wheels serial-wheels">
-              {(["shadowTint", "highlightTint"] as const).map((key) => (
-                <BalanceWheel
-                  key={key}
-                  label={key === "shadowTint" ? "Shadow Tint" : "Highlight Tint"}
-                  value={op.creative[key]}
-                  disabled={disabled}
-                  onChange={(w) => preview?.({ ...op, creative: { ...op.creative, [key]: w } })}
-                  onCommit={(w) => commit({ ...op, creative: { ...op.creative, [key]: w } })}
-                />
-              ))}
-            </div>
-            {param(tintBalance)}
           </Section>
         </div>
       )}
