@@ -195,7 +195,7 @@ impl Project {
                     )
                 });
                 if !effects_ok(clip, track.kind)
-                    || (managed_node && sequence.managed_color.is_none())
+                    || (managed_node && sequence.timeline_color.is_none())
                 {
                     return Err(ValidationError::InvalidEffects { clip: clip.id });
                 }

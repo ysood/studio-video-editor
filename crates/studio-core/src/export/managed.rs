@@ -1,9 +1,9 @@
-//! Frame-server protocol for the pinned OCIO CPU renderer. Jobs use an anonymous
-//! file for the request so long timelines never hit the OS argument size limit.
+//! The colour worker's protocol, for sequences graded with colour nodes. Jobs use an
+//! anonymous file for the request so long timelines never hit the OS argument size
+//! limit.
 use super::render::{RenderError, RenderPlan};
-use crate::color::{ColorOperation, LutSpace};
-use crate::color_management::{ColorMatrix, ColorRange, ColorTransfer, InputProfile};
-use crate::{Clip, Frame, MediaAsset, MediaKind};
+use crate::color_management::{ColorMatrix, ColorRange, TimelineColor};
+use crate::{Clip, Frame, MediaAsset};
 use serde::Serialize;
 use std::io::{self, Seek};
 use std::path::Path;
@@ -37,6 +37,8 @@ pub struct ManagedFrames {
     pub bakes: Vec<Bake>,
     /// What the frame server encodes each frame for, when it draws them.
     pub encoding: Encoding,
+    /// The space the sequence is graded in, for the tools that have to know it.
+    pub timeline: TimelineColor,
 }
 
 /// Whether the frame server draws managed sequences, as it did before tables. Kept as
@@ -56,57 +58,18 @@ pub struct Layer {
     pub length: Frame,
     pub into: Frame,
     pub held: Frame,
-    pub profile: LutSpace,
     pub clip: Clip,
 }
 
-pub(crate) fn interpretation(
-    media: &MediaAsset,
-    clip: &Clip,
-) -> Result<(LutSpace, String), RenderError> {
+/// How a file's values are decoded into the RGB numbers the chain starts from: its
+/// YCbCr matrix and range undone, and nothing else. What those numbers mean (S-Log3,
+/// Rec.709) is for the clip's first colour space transform to say, as in an unmanaged
+/// DaVinci Resolve project.
+pub(crate) fn decoding(media: &MediaAsset) -> Result<String, RenderError> {
     let info = media.video.as_ref().ok_or_else(|| {
         RenderError::InvalidSettings(format!("{} has no video stream", media.name))
     })?;
     let color = info.color.unwrap_or_default();
-    let declared = clip
-        .color_nodes
-        .iter()
-        .find(|node| node.enabled)
-        .and_then(|node| match node.operation {
-            ColorOperation::Conversion { input, .. } => input,
-            _ => None,
-        });
-    let profile = if let Some(space) = declared {
-        space
-    } else if let Some(profile) = color
-        .input_override
-        // What the camera says it shot outranks the standard tags, which a camera
-        // recording log can leave empty or fill with the container's Rec.709.
-        .or_else(|| crate::color_management::camera_profile(std::path::Path::new(&media.path)))
-        .or(color.detected())
-    {
-        match profile {
-            InputProfile::SrgbGraphic => LutSpace::SrgbGraphic,
-            InputProfile::FinishedRec709 => LutSpace::FinishedRec709,
-            InputProfile::ArriLogC4 => LutSpace::ArriLogC4,
-            InputProfile::SonySLog3SGamut3 => LutSpace::SonySLog3SGamut3,
-            InputProfile::SonySLog3SGamut3Cine => LutSpace::SonySLog3SGamut3Cine,
-        }
-    } else if color.transfer.is_some() || color.primaries.is_some() {
-        let message = if matches!(color.transfer, Some(ColorTransfer::Hlg | ColorTransfer::Pq)) {
-            "HDR source interpretation is required"
-        } else {
-            "choose a supported input color profile"
-        };
-        return Err(RenderError::InvalidSettings(format!(
-            "{}: {message}",
-            media.name
-        )));
-    } else if media.kind == MediaKind::Image {
-        LutSpace::SrgbGraphic
-    } else {
-        LutSpace::FinishedRec709
-    };
     let matrix = match color.matrix {
         Some(ColorMatrix::Bt2020Nc) => "bt2020",
         Some(ColorMatrix::Bt470Bg | ColorMatrix::Smpte170M) => "bt601",
@@ -130,9 +93,8 @@ pub(crate) fn interpretation(
             )))
         }
     };
-    Ok((
-        profile,
-        format!("in_color_matrix={matrix}:in_range={range}:out_range=pc"),
+    Ok(format!(
+        "in_color_matrix={matrix}:in_range={range}:out_range=pc"
     ))
 }
 

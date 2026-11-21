@@ -179,7 +179,7 @@ pub fn draft_cube(
     clip_id: crate::ClipId,
     nodes: Vec<crate::color::ColorNode>,
 ) -> Result<Option<(u32, Vec<f32>)>, RenderError> {
-    let Some(color) = sequence.managed_color else {
+    let Some(timeline) = sequence.timeline_color else {
         return Ok(None);
     };
     crate::color::validate_chain(&nodes).map_err(|why| RenderError::InvalidSettings(why.into()))?;
@@ -195,7 +195,7 @@ pub fn draft_cube(
         return Ok(None);
     };
     clip.color_nodes = nodes;
-    let Some((bake, _)) = bake_for(media, &clip, super::tables::Encoding::of(color))? else {
+    let Some((bake, _)) = bake_for(media, &clip, timeline, super::tables::Encoding::Video)? else {
         return Ok(None);
     };
     let values = draft_values(&bake).map_err(|e| RenderError::InvalidSettings(e.to_string()))?;

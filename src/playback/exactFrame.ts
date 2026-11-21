@@ -32,7 +32,7 @@ export function needsRender(sequence: Sequence, frame: number): boolean {
   // Laying one over the player's own graded picture changed what was on screen a
   // moment after a grade was set, because a still image and video are not shown
   // through the same curve. Any other managed sequence plays a rendered review.
-  if (sequence.managedColor) {
+  if (sequence.timelineColor) {
     return !playsGraded(sequence) || beyondColor(sequence, frame);
   }
   return sequence.tracks.some(

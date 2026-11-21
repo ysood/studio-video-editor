@@ -1,12 +1,13 @@
 import type { ColorOperation } from "../bindings/ColorOperation";
-import { Button, Field, Param, Select } from "../ui";
-import { keeping, lutSpaces } from "./grade";
+import { Button, Field, Param } from "../ui";
 
 type Look = Extract<ColorOperation, { type: "look" }>;
 
 /**
- * A creative LUT as a node of its own: the file, the encodings it expects and
- * produces, and how much of it the picture takes. A node rather than part of a
+ * A LUT as a node of its own: the file, and how much of it the picture takes. It maps
+ * whatever numbers reach it, as a LUT node does in DaVinci Resolve, so what it is fed is
+ * decided by the node before it (a colour space transform to Cineon Film Log ahead of
+ * a film print LUT, say). A node rather than part of a
  * corrector, so it can sit anywhere in the chain and be switched off on its own, as a
  * look is in a grading tool's node graph.
  */
@@ -32,21 +33,10 @@ export function LookInspector({
           <span className="truncate">{file ? file.path.split("/").pop() : "Choose file…"}</span>
         </Button>
       </Field>
-      {/* Until a file is chosen the node passes the picture through, and there is
-          nothing yet for the spaces or the intensity to say. */}
+      {/* A LUT maps the numbers that reach it, so there is nothing to tell it about
+          them; until a file is chosen the node passes the picture through. */}
       {file && (
         <>
-          {(["input", "output"] as const).map((key) => (
-            <Field key={key} label={key === "input" ? "LUT expects" : "LUT produces"}>
-              <Select
-                ariaLabel={"LUT " + key}
-                disabled={disabled}
-                options={keeping(lutSpaces, file[key])}
-                value={file[key]}
-                onChange={(v) => commit({ ...op, file: { ...file, [key]: v as typeof file.input } })}
-              />
-            </Field>
-          ))}
           <Param
             label="Intensity"
             unit="%"

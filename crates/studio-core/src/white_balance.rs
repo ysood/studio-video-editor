@@ -1,9 +1,11 @@
-//! White balance as the colour worker applies it, for the parts of the core that have to
-//! reason about it without running the worker: migrating grades from the old channel
-//! gains, and checking the two agree.
+//! White balance in kelvin and tint, for the parts of the core that have to reason about
+//! it without running the colour worker: the range a temperature and tint may take, and
+//! the version 18 migration from the channel gains that came before.
 //!
-//! Every constant is published, and the same one `processor.py` uses:
-//! - ACEScg (AP1) to XYZ: Academy S-2014-004.
+//! The locus, the adaptation and the tint scale are published and are the ones
+//! `processor.py` uses. The worker adapts light in the timeline's colour space; the
+//! migration here works in the AP1 primaries the old gains were applied in:
+//! - AP1 to XYZ: Academy S-2014-004.
 //! - The CAT02 chromatic adaptation matrix: CIE 159:2004 (CIECAM02).
 //! - The Planckian locus in CIE 1960 uv: Krystek's approximation (1985), good to about
 //!   1e-4 from 1000 K to 15000 K.

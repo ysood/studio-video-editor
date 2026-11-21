@@ -1,5 +1,9 @@
 import type { ColorOperation } from "../bindings/ColorOperation";
-import type { LutSpace } from "../bindings/LutSpace";
+import type { ColorSpace } from "../bindings/ColorSpace";
+import type { Gamma } from "../bindings/Gamma";
+import type { InputProfile } from "../bindings/InputProfile";
+import type { TimelineColor } from "../bindings/TimelineColor";
+import type { ToneMapping } from "../bindings/ToneMapping";
 import type { Tone } from "../bindings/Tone";
 
 export const neutral = {
@@ -21,7 +25,7 @@ export const newCurves = (): Curves => ({
 });
 export const operationNames = {
   serial: "Serial",
-  conversion: "Conversion",
+  conversion: "Color Space Transform",
   balance: "Color wheels",
   correction: "Primaries",
   curves: "RGB curves",
@@ -55,54 +59,45 @@ export function curvePath(tone: Tone): string {
 }
 
 /**
- * Every space the core knows, by name, so a value set before the lists below were
- * trimmed still reads as what it is.
+ * Colour spaces and gammas, named as DaVinci Resolve names them and never as one
+ * choice: a colour space is a gamut (a set of primaries), a gamma is the curve the
+ * numbers are on. The lists are short on purpose: what is shot (Sony), what is graded
+ * in (DaVinci Wide Gamut), what film LUTs expect (Cineon) and what is delivered.
  */
-const spaceLabels: Record<LutSpace, string> = {
-  acesCct: "ACES AP1 / ACEScct",
-  daVinciIntermediate: "DaVinci Wide Gamut / Intermediate",
-  daVinciLinear: "DaVinci Wide Gamut / Linear",
-  acesCg: "ACES AP1 / Linear",
-  finishedRec709: "Rec. 709 / BT.1886",
-  srgbGraphic: "Rec. 709 / sRGB graphic",
-  rec709A: "Rec. 709 / Rec. 709-A",
-  sonySLog3SGamut3Cine: "Sony S-Log3 / S-Gamut3.Cine",
-  sonySLog3SGamut3: "Sony S-Log3 / S-Gamut3",
-  arriLogC4: "ARRI LogC4 / Wide Gamut 4",
+export const colorSpaces: { value: ColorSpace; label: string }[] = [
+  { value: "sGamut3Cine", label: "Sony S-Gamut3.Cine" },
+  { value: "sGamut3", label: "Sony S-Gamut3" },
+  { value: "daVinciWideGamut", label: "DaVinci Wide Gamut" },
+  { value: "rec709", label: "Rec.709" },
+];
+export const gammas: { value: Gamma; label: string }[] = [
+  { value: "sLog3", label: "Sony S-Log3" },
+  { value: "daVinciIntermediate", label: "DaVinci Intermediate" },
+  { value: "cineonFilmLog", label: "Cineon Film Log" },
+  { value: "rec709A", label: "Rec.709-A" },
+  { value: "gamma24", label: "Gamma 2.4" },
+  { value: "srgb", label: "sRGB" },
+];
+export const toneMappings: { value: ToneMapping; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "simple", label: "Simple" },
+];
+
+/** The space a sequence is graded in unless it is told otherwise, as in Resolve. */
+export const defaultTimeline: TimelineColor = {
+  space: "daVinciWideGamut",
+  gamma: "daVinciIntermediate",
 };
-const offer = (ids: LutSpace[]) =>
-  ids.map((value) => ({ value, label: spaceLabels[value] }));
 
-/**
- * The cameras a source can be told it came from. Only Sony's S-Log3 is offered: it is
- * what this is shot on. Graphics, titles and phone video are recognised from their
- * files' own tags and need no choice.
- */
-export const cameraProfiles = offer(["sonySLog3SGamut3Cine", "sonySLog3SGamut3"]);
-/**
- * The spaces a LUT can be said to expect or produce: the two working spaces, DaVinci
- * Intermediate first as the default, the Sony camera spaces, and Rec.709-A, which is
- * what everything is delivered in.
- */
-export const lutSpaces = offer([
-  "daVinciIntermediate",
-  "acesCct",
-  "sonySLog3SGamut3Cine",
-  "sonySLog3SGamut3",
-  "rec709A",
-]);
-
-/**
- * A list of options with the current value kept in it, so a space no longer offered
- * still shows as what it is rather than as nothing.
- */
-export function keeping(
-  options: { value: string; label: string }[],
-  value: string | null | undefined,
-) {
-  if (!value || options.some((o) => o.value === value)) return options;
-  if (!(value in spaceLabels)) return options;
-  return [...options, { value, label: spaceLabels[value as LutSpace] }];
+/** What a source was shot in, as the colour space and gamma a transform starts from. */
+export function sourceOf(
+  profile: InputProfile | null,
+  image: boolean,
+): { space: ColorSpace; gamma: Gamma } {
+  if (profile === "sonySLog3SGamut3Cine") return { space: "sGamut3Cine", gamma: "sLog3" };
+  if (profile === "sonySLog3SGamut3") return { space: "sGamut3", gamma: "sLog3" };
+  if (profile === "srgbGraphic" || (!profile && image)) return { space: "rec709", gamma: "srgb" };
+  return { space: "rec709", gamma: "gamma24" };
 }
 
 export type Serial = Extract<ColorOperation, { type: "serial" }>;

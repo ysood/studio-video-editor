@@ -43,11 +43,11 @@ def stop_process(process):
 
 
 def write_scopes(canvas, path, histograms):
-    # Sample the timeline display signal before the monitor conversion or codec.
+    # Sample the signal as it goes to the file, before the codec.
     sample = canvas[
         :: max(1, canvas.shape[0] // 256), :: max(1, canvas.shape[1] // 512)
     ].copy()
-    rgb = np.clip(convert(sample, display_transform()), 0, 1)
+    rgb = np.clip(sample, 0, 1)
     height, width = sample.shape[:2]
     size = 96
     columns = np.broadcast_to(np.arange(width) * size // width, (height, width))
@@ -126,8 +126,7 @@ def render_stream(frames, args, ffmpeg):
                 clip = layer["clip"]
                 offset = local + layer["into"]
                 transform, dynamic_grade = transform_at(clip, offset)
-                profile = layer["profile"]
-                scene = lut_domain(rgb, profile, True)
+                scene = rgb
                 rotation = layer["rotation"] % 360
                 if rotation in (90, 180, 270):
                     scene = np.ascontiguousarray(np.rot90(scene, rotation // 90))
@@ -140,7 +139,7 @@ def render_stream(frames, args, ffmpeg):
                     dynamic_grade,
                     frames["font"],
                     h / min(w / scene.shape[1], h / scene.shape[0]),
-                    profile,
+                    frames["timeline"],
                     histograms,
                 )
                 scene, alpha = resample(scene, alpha, transform, w, h, -rotation)
@@ -160,7 +159,7 @@ def render_stream(frames, args, ffmpeg):
                     del readers[index]
             if frames.get("scope"):
                 write_scopes(canvas, frames["scope"], histograms)
-            rgb = deliver(canvas, frames["encoding"])
+            rgb = finish(canvas, frames["encoding"])
             # Packed RGB48 retains more precision than any target video codec.
             codes = np.rint(np.clip(rgb, 0, 1) * 65535).astype("<u2")
             writer.stdin.write(codes.tobytes())
@@ -174,13 +173,13 @@ def render_stream(frames, args, ffmpeg):
 def bake_table(request):
     # A clip's colour as a table: every lattice point is taken through exactly what a
     # pixel of the clip is taken through, from the values its file decodes to, to the
-    # picture the sequence delivers.
+    # numbers that go in the file.
     size = request["size"]
     axis = np.linspace(0, 1, size, dtype=np.float32)
     # A .cube file counts red fastest and blue slowest.
     blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
     rgb = np.stack([red, green, blue], axis=-1).reshape(-1, 1, 3)
-    scene = lut_domain(rgb, request["profile"], True)
+    scene, timeline = rgb, request["timeline"]
     # The clip's colour and tone curve effects first, exactly as apply_effects does
     # them for the frame server, then its nodes.
     for effect in request.get("effects", []):
@@ -192,10 +191,10 @@ def bake_table(request):
                 "type": "curves",
                 "master": {b: effect[b] for b in ("shadows", "midtones", "highlights")},
             }
-        scene = grade(scene, [{"enabled": True, "operation": operation}])
-    scene = grade(scene, request["nodes"], request["profile"])
-    # Encoded as the frame server encodes a frame, so the two agree.
-    return np.clip(deliver(scene, request["encoding"]), 0, 1).reshape(-1, 3)
+        scene = grade(scene, [{"enabled": True, "operation": operation}], timeline)
+    scene = grade(scene, request["nodes"], timeline)
+    # Finished as the frame server finishes a frame, so the two agree.
+    return np.clip(finish(scene, request["encoding"]), 0, 1).reshape(-1, 3)
 
 
 def bake(request):

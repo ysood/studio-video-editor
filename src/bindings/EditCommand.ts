@@ -8,32 +8,32 @@ import type { Effect } from "./Effect";
 import type { EffectKind } from "./EffectKind";
 import type { Grade } from "./Grade";
 import type { InputProfile } from "./InputProfile";
-import type { ManagedColor } from "./ManagedColor";
 import type { MediaAsset } from "./MediaAsset";
 import type { MediaId } from "./MediaId";
 import type { Offset } from "./Offset";
 import type { Scale } from "./Scale";
 import type { SequenceFormat } from "./SequenceFormat";
 import type { SequenceId } from "./SequenceId";
+import type { TimelineColor } from "./TimelineColor";
 import type { TrackChoice } from "./TrackChoice";
 import type { TrackId } from "./TrackId";
 import type { TrackKind } from "./TrackKind";
 
 export type EditCommand = { "type": "SetSequenceColor", 
 /**
- * The sequence whose output and working space change.
+ * The sequence to change.
  */
 sequenceId: SequenceId, 
 /**
- * The pinned rendering configuration, or null for legacy rendering.
+ * The timeline color space and gamma, usually DaVinci Wide Gamut and DaVinci Intermediate, or null for the original rendering.
  */
-configuration: ManagedColor | null, } | { "type": "SetMediaInputProfile", 
+configuration: TimelineColor | null, } | { "type": "SetMediaInputProfile", 
 /**
  * The asset in the media bin.
  */
 mediaId: MediaId, 
 /**
- * The source gamut and transfer function together, or null for automatic interpretation.
+ * What the asset was shot in, or null for what the file says.
  */
 profile: InputProfile | null, } | { "type": "RenameProject", 
 /**

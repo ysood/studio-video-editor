@@ -253,6 +253,9 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 22 {
+            migrate_v22_to_v23(value);
+        }
         // v22 lets a LUT node exist before its file is chosen (`file` may be null).
         // Every LUT node already written has one, so nothing changes.
         if version == 20 {
@@ -431,6 +434,79 @@ fn migrate_v3_to_v4(value: &mut Value) {
 }
 
 /// Every clip object in a project document, whatever version it is.
+/// v23 is DaVinci Resolve's unmanaged model: a sequence has a timeline colour space
+/// and nothing is converted that a node does not convert. A managed sequence becomes
+/// one graded in DaVinci Wide Gamut / Intermediate. A conversion names a colour space
+/// and a gamma on each side, where it named one combined space and could leave its
+/// input to follow what arrived; a LUT forgets what it expected and produced. The
+/// spaces that are no longer offered become DaVinci Wide Gamut / Intermediate. Grades
+/// are not kept looking the same across this: the picture path itself changed.
+fn migrate_v22_to_v23(value: &mut Value) {
+    // (colour space, gamma) for each of the old combined spaces.
+    fn pair(old: Option<&str>) -> Option<(&'static str, &'static str)> {
+        Some(match old? {
+            "sonySLog3SGamut3Cine" => ("sGamut3Cine", "sLog3"),
+            "sonySLog3SGamut3" => ("sGamut3", "sLog3"),
+            "finishedRec709" => ("rec709", "gamma24"),
+            "srgbGraphic" => ("rec709", "srgb"),
+            "rec709A" => ("rec709", "rec709A"),
+            _ => ("daVinciWideGamut", "daVinciIntermediate"),
+        })
+    }
+    if let Some(sequences) = value["sequences"].as_array_mut() {
+        for sequence in sequences.iter_mut().filter_map(Value::as_object_mut) {
+            let managed = sequence.remove("managedColor").filter(|v| !v.is_null());
+            if managed.is_some() {
+                sequence.insert(
+                    "timelineColor".into(),
+                    serde_json::json!({ "space": "daVinciWideGamut", "gamma": "daVinciIntermediate" }),
+                );
+            }
+        }
+    }
+    for_each_clip(value, |clip| {
+        let nodes = clip
+            .get_mut("colorNodes")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten();
+        // What the chain is in as it goes: a camera's S-Log3 until a conversion says.
+        let mut arriving = ("sGamut3Cine", "sLog3");
+        for node in nodes {
+            let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            match op.get("type").and_then(Value::as_str) {
+                Some("conversion") => {
+                    let input = pair(op.get("input").and_then(Value::as_str)).unwrap_or(arriving);
+                    let output = pair(op.get("output").and_then(Value::as_str))
+                        .unwrap_or(("daVinciWideGamut", "daVinciIntermediate"));
+                    // Into Rec.709 from anything wider is where highlights need room.
+                    let mapped = output.0 == "rec709" && input.0 != "rec709";
+                    op.remove("input");
+                    op.remove("output");
+                    op.insert("inputSpace".into(), input.0.into());
+                    op.insert("inputGamma".into(), input.1.into());
+                    op.insert("outputSpace".into(), output.0.into());
+                    op.insert("outputGamma".into(), output.1.into());
+                    op.insert(
+                        "toneMapping".into(),
+                        if mapped { "simple" } else { "none" }.into(),
+                    );
+                    arriving = output;
+                }
+                Some("look") => {
+                    if let Some(file) = op.get_mut("file").and_then(Value::as_object_mut) {
+                        file.remove("input");
+                        file.remove("output");
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+}
+
 /// The v21 fold of a v20 serial corrector's Creative section, in place. Returns the
 /// LUT node operation its look becomes, if it had one.
 fn fold_creative(op: &mut serde_json::Map<String, Value>) -> Option<Value> {

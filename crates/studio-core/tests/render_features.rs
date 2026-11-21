@@ -3290,7 +3290,7 @@ fn managed_prores_preserves_a_ten_bit_legal_ramp() {
     s.picture(media, s.v1, 0, 1);
     s.apply(EditCommand::SetSequenceColor {
         sequence_id: s.sequence,
-        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+        configuration: Some(color_management::TimelineColor::default()),
     });
     let output = dir.path().join("master.mov");
     let planned = plan(
@@ -3362,7 +3362,7 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     let clip = s.picture(media, s.v1, 0, 12);
     s.apply(EditCommand::SetSequenceColor {
         sequence_id: s.sequence,
-        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+        configuration: Some(color_management::TimelineColor::default()),
     });
     let render = |s: &Scene, name: &str| {
         let output = dir.path().join(name);
@@ -3388,7 +3388,7 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         (planned, luma_at(&output, 0.2))
     };
 
-    // Finished Rec. 709 with no node is already the picture: no table at all.
+    // A clip with no node is already the picture: no table at all.
     let (plain, before) = render(&s, "plain.mp4");
     assert!(plain.managed.unwrap().bakes.is_empty());
     assert!(!plain.args.iter().any(|a| a.contains("lut3d")));
@@ -3435,18 +3435,37 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
     );
     let (graded, after) = render(&s, "graded.mp4");
 
-    // Rec.709-A: the same picture encoded for macOS, which decodes Rec.709 video with a
-    // gamma of 1.961 rather than 2.4. A level v becomes v^(2.4/1.961), darker in the
-    // file so that the Mac shows the light a 2.4 display would.
-    s.apply(EditCommand::SetSequenceColor {
-        sequence_id: s.sequence,
-        configuration: Some(color_management::ManagedColor::Aces20Rec709AV1),
+    // A colour space transform does what it says and nothing is done that a node does
+    // not do: read as gamma 2.4 and written as Rec.709-A, which a Mac shows with 1.961,
+    // a level v becomes v^(2.4 / 1.961).
+    let only_the_corrector = s
+        .project()
+        .first_sequence()
+        .clips()
+        .find(|(_, c)| c.id == clip)
+        .unwrap()
+        .1
+        .color_nodes
+        .clone();
+    let mut with_transform = only_the_corrector.clone();
+    with_transform.push(color::ColorNode {
+        id: ColorNodeId::new(),
+        name: "CST".into(),
+        enabled: true,
+        operation: color::ColorOperation::Conversion {
+            input_space: color_management::ColorSpace::Rec709,
+            input_gamma: color_management::Gamma::Gamma24,
+            output_space: color_management::ColorSpace::Rec709,
+            output_gamma: color_management::Gamma::Rec709A,
+            tone_mapping: color_management::ToneMapping::None,
+        },
     });
-    let (for_mac, mac) = render(&s, "for-mac.mp4");
-    assert!(
-        for_mac.managed.as_ref().unwrap().bakes[0].encoding
-            == studio_core::export::managed::Encoding::MacVideo
-    );
+    s.apply(EditCommand::SetClipColorNodes {
+        clip_id: clip,
+        nodes: with_transform,
+        expected: None,
+    });
+    let (_, mac) = render(&s, "for-mac.mp4");
     // `luma_at` reads the frame back as full-range grey, 0 to 255.
     let level = |code: u8| f64::from(code) / 255.0;
     let expected = level(after).powf(2.4 / 1.961);
@@ -3455,9 +3474,10 @@ fn a_managed_delivery_reads_each_grade_from_a_table_and_the_grade_shows() {
         "{after} becomes {mac}; expected about {:.0}",
         expected * 255.0
     );
-    s.apply(EditCommand::SetSequenceColor {
-        sequence_id: s.sequence,
-        configuration: Some(color_management::ManagedColor::Aces20Rec709V1),
+    s.apply(EditCommand::SetClipColorNodes {
+        clip_id: clip,
+        nodes: only_the_corrector,
+        expected: None,
     });
     assert_eq!(graded.managed.as_ref().unwrap().bakes[0].path, live);
 

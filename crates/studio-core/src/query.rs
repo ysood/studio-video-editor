@@ -34,7 +34,7 @@ use ts_rs::TS;
 pub struct SequenceSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub managed_color: Option<crate::color_management::ManagedColor>,
+    pub timeline_color: Option<crate::color_management::TimelineColor>,
     pub id: SequenceId,
     pub name: String,
     pub format: SequenceFormat,
@@ -166,7 +166,7 @@ pub fn sequence_summary(sequence: &Sequence) -> SequenceSummary {
     let rate = sequence.format.frame_rate;
     let duration = sequence.duration();
     SequenceSummary {
-        managed_color: sequence.managed_color,
+        timeline_color: sequence.timeline_color,
         id: sequence.id,
         name: sequence.name.clone(),
         format: sequence.format,

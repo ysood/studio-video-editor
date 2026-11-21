@@ -312,3 +312,61 @@ same OpenColorIO tone ranges as the shadows and highlights wheels, so they are t
 wheels; the second saturation was the first one again. Faded film stays, as the last of
 Tone. The corrector is three tabs, Basic, Curves and Wheels, top down in the order it
 applies them.
+
+## DaVinci's unmanaged model replaces color management (schema 23)
+
+Everything above about ACES, working spaces a tool converts into, LUTs with declared
+spaces and a delivery appended to the chain is superseded. It described a color-managed
+pipeline, and it decided the same things in several places: a clip's input in four, the
+working space by whichever conversion came last, the output on the sequence and again in
+a node. It is replaced by the model of an unmanaged DaVinci Resolve project (DaVinci
+YRGB), which is how the grades this is built for are made:
+
+- The numbers a file decodes to go through the clip's nodes in order. What leaves the
+  last node goes in the file, tagged 1-1-1. Nothing else converts anything.
+- A color space transform names a color space and a gamma on each side, as Resolve's
+  does, and converts between them. A color space is a gamut and a gamma is a curve; the
+  interface never offers them as one choice.
+- A LUT node is a file and an intensity. It maps what reaches it. Feeding it what it
+  was made for is done by the node before it, a transform to Cineon Film Log ahead of a
+  film print LUT for example.
+- A corrector works on the numbers as they arrive. Exposure and white balance are
+  defined on light, so those two read what the numbers are from the sequence's timeline
+  color space, as Resolve's color space aware tools read its timeline color space.
+- A new chain is CST In (from what the clip was shot in, read from the camera's metadata
+  where it is there, to the timeline's space), a corrector, and CST Out (to Rec.709,
+  Rec.709-A, tone mapped).
+
+The lists are short on purpose, and every definition is published:
+
+| | | Source |
+|---|---|---|
+| Color space | Sony S-Gamut3.Cine, S-Gamut3 | Sony, Technical Summary for S-Gamut3.Cine/S-Log3 and S-Gamut3/S-Log3 |
+| | DaVinci Wide Gamut | Blackmagic Design, DaVinci Wide Gamut Intermediate |
+| | Rec.709 | ITU-R BT.709 |
+| Gamma | Sony S-Log3 | the same Sony summary |
+| | DaVinci Intermediate | the same Blackmagic paper |
+| | Cineon Film Log | Kodak's Cineon: code 685 white, 95 black, 300 codes a decade |
+| | Rec.709-A | a gamma of 1.961, how macOS shows Rec.709 video |
+| | Gamma 2.4 | ITU-R BT.1886 |
+| | sRGB | IEC 61966-2-1 |
+
+All four color spaces share a D65 white, so a transform between two is one matrix
+(SMPTE RP 177) with no adaptation. S-Log3 puts 18% grey at 420/1023 and DaVinci
+Intermediate at 0.336043, as their papers say, and the Sony to DaVinci Wide Gamut /
+Intermediate transform agrees with OpenColorIO's own to within 0.00001. OpenColorIO is
+still used, with an empty configuration, for its grading tools and to read LUT files; it
+manages no color.
+
+Tone mapping is None or Simple. Simple is Reinhard's extended curve (Reinhard et al.,
+2002) on each channel, with the most light the input's gamma can hold landing on the
+output's white and a gain ahead of it that keeps middle grey. It is this app's choice of
+a published curve and is not DaVinci's tone mapping, which is not published; a grade
+moved from Resolve will sit differently in the highlights.
+
+A still is the one place something is done after the last node: an image file is read as
+sRGB where video on a Mac is read with a gamma of 1.961, so a still is re-encoded to
+look as the video does there.
+
+Compositing, titles and keys now work on the numbers that leave the nodes rather than
+in scene-linear light, as FFmpeg's graph already did for every eight bit delivery.

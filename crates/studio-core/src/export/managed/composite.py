@@ -154,8 +154,9 @@ def composite_title(scene, alpha, effect, font, sequence_height):
     affected = (glyph[..., 0] + box[..., 0]) > 0
     if not affected.any():
         return scene, alpha
-    # Render covered pixels in display-linear light so antialiased text retains its authored color.
-    display = lut_domain(scene[affected], "srgbGraphic", False)
+    # A title is laid over the picture after its nodes, where the numbers are the
+    # ones a display is given: blended in light so antialiased text keeps its colour.
+    display = scene[affected]
 
     def linear(values):
         return np.where(
@@ -177,7 +178,7 @@ def composite_title(scene, alpha, effect, font, sequence_height):
         12.92 * light,
         1.055 * np.maximum(light, 0) ** (1 / 2.4) - 0.055,
     )
-    scene[affected] = lut_domain(encoded, "srgbGraphic", True)
+    scene[affected] = encoded
     alpha = alpha.copy()
     alpha[affected] = coverage
     return scene, alpha
@@ -210,10 +211,10 @@ def gaussian(scene, sigma):
 
 
 def apply_effects(
-    scene, alpha, clip, dynamic_grade, font, target_height, profile, histograms
+    scene, alpha, clip, dynamic_grade, font, target_height, timeline, histograms
 ):
     def one(operation):
-        return grade(scene, [{"enabled": True, "operation": operation}])
+        return grade(scene, [{"enabled": True, "operation": operation}], timeline)
 
     for effect in clip["effects"]:
         kind = effect["type"]
@@ -235,10 +236,10 @@ def apply_effects(
             scene = scene + (scene - gaussian(scene, 1.0)) * (effect["amount"] / 1000)
     if dynamic_grade:
         scene = one({"type": "correction", "grade": dynamic_grade})
-    scene = grade(scene, clip["colorNodes"], profile, histograms, clip["id"])
+    scene = grade(scene, clip["colorNodes"], timeline, histograms, clip["id"])
     for effect in clip["effects"]:
         if effect["type"] == "chromaKey":
-            encoded = convert(scene.copy(), display_transform())
+            encoded = scene
             key = np.array(
                 [effect["color"][k] / 255 for k in ("r", "g", "b")], dtype=np.float32
             )

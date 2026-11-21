@@ -128,7 +128,7 @@ pub fn viewer_review(
     let sequence = project
         .sequence(id)
         .ok_or_else(|| CommandError::new(ErrorCode::NotFound, "sequence was removed"))?;
-    if sequence.managed_color.is_none() || sequence.duration() == 0 {
+    if sequence.timeline_color.is_none() || sequence.duration() == 0 {
         return Ok(None);
     }
     let key = key(&project, sequence)?;

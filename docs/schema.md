@@ -19,7 +19,7 @@ Project
 │     audio? { sampleRate, channels, codec },
 │     fingerprint { sizeBytes, modifiedUnixMs }
 └── sequences: Sequence[]      (at least one; shown in the bin)
-      id, name, managedColor?,
+      id, name, timelineColor? { space, gamma },
       format { width, height, frameRate: Rational, sampleRate },
       tracks: Track[]
             id, kind (video | audio), name, enabled, locked,
@@ -118,11 +118,52 @@ each piece the speed and the ramp that play its stretch as the whole did, to wit
 the one frame that rounding a speed to a thousandth can cost. Linked clips share a
 ramp as they share a speed. A still has none.
 
-## Managed color
+## Color nodes
 
-Version 14 adds optional sequence `managedColor` and media `video.color`. Migrated sequences use their previous renderer. Selecting `aces20Rec709V1` opts into the pinned ACES 2 SDR pipeline. Version 16 adds `aces20Rec709AV1`: the same picture encoded for how macOS decodes Rec.709 (1-1-1) video, with a gamma of 1.961 rather than BT.1886's 2.4, which DaVinci Resolve calls Rec.709-A. Each video level v of the BT.1886 encoding is written as v^(2.4/1.961), and the file is tagged 1-1-1 like the other. Version 17 adds the `rec709A` color space, so a conversion node or a LUT can name that encoding. Source primaries, transfer, matrix and range retain missing or unsupported tags. An explicit `inputOverride` applies to every use of the asset. Untagged images default to sRGB and untagged video to finished Rec.709, unless the camera says otherwise in the file: Sony XAVC cameras write `CaptureGammaEquation` and `CaptureColorPrimaries` into a NonRealTimeMeta XML document and leave the standard tags empty, and an S-Log3 pair named there is the clip's profile. It is read from the file when needed, not stored, so media imported before it was read is right too. An `inputOverride` still comes first. Untagged camera footage needs its recorded profile assigned. Tagged unsupported HDR requires interpretation before rendering.
+A sequence with a `timelineColor` is graded with color nodes, on the model of an
+unmanaged DaVinci Resolve project (DaVinci YRGB): the numbers a clip's file decodes to go
+through the clip's `colorNodes` in order, and what leaves the last node is what goes in
+the file. Nothing is converted that a node does not convert. A sequence without one
+renders its older color effects as it always did.
 
-A managed `conversion` stores an optional input and a required output encoding. A `serial` corrector stores exposure (thousandths of a stop), `temperature` (whole kelvins, 1000 to 15000, 6500 changing nothing), `tint` (Adobe units, -150 to 150, positive magenta), contrast pivot, grade, four wheels and master/R/G/B curves. In a serial corrector, `grade.brightness` is the ASC CDL offset and is shown as Offset. Version 18 replaced `warmth` and `tint`, which were gains in thousandths of a stop on the AP1 channels: the migration finds the temperature and tint that make the same colour neutral and moves `exposure` so that colour keeps its level. Version 19 adds Lumetri's controls to a serial corrector: `tone` (`highlights`, `shadows`, `whites`, `blacks`, tenths from -1000 to 1000), `hueCurves` (`hueSat`, `hueHue`, `hueLum`, `lumSat`, `satSat`, each empty or 2 to 16 points with x and y from 0 to 1000, 500 changing nothing) and `rangeWheels` (shadows, midtones and highlights, each a hue, a strength and a `level` in tenths). The migration gives existing correctors these at rest. Version 20 adds `creative` (Lumetri's Creative section): `intensity` (how much of the look is taken, 0 to 1000), `fadedFilm` (0 to 1000), `vibrance` (-1000 to 1000), `saturation` (thousandths, 1000 changing nothing, to 3000), `shadowTint` and `highlightTint` (hue and strength) and `tintBalance` (-1000 to 1000). The migration sets `intensity` to 1000, so a look already chosen keeps its full strength, and the rest at rest. Version 21 removes `creative` and a serial corrector's `look`. A creative LUT is a `look` node of its own (`file`: path, input, output and SHA-256; `intensity`, 0 to 1000), allowed only in a managed sequence. `tone.fadedFilm` (tenths, 0 to 1000) takes faded film. The migration multiplies Creative's saturation into `grade.saturation`, adds the shadow and highlight tints, weighed by their balance, to the shadows and highlights `rangeWheels` as vectors, moves faded film into `tone`, puts a corrector's look into a `look` node directly after it with the corrector's enabled state and the old intensity, and drops vibrance. Version 22 lets a `look` node's `file` be null: the node is in the chain before its LUT is chosen, and passes the picture through until it is. Curve coordinates are thousandths, with two to 32 points, increasing x and fixed endpoint x values of 0 and 1000. The optional `look` in a Serial node stores the file path, SHA-256 and both encoding domains. These operations require a managed sequence. See [the rendering and node semantics](adr/0008-serial-color-nodes.md).
+`timelineColor` is `{ space, gamma }`, the space the sequence is graded in, usually
+`daVinciWideGamut` and `daVinciIntermediate`. It converts nothing. A corrector's exposure
+and white balance are defined on light, so those two read what the numbers are from it;
+every other tool works on the numbers as they arrive.
+
+A color space (`sGamut3Cine`, `sGamut3`, `daVinciWideGamut`, `rec709`) is a set of
+primaries. A gamma (`sLog3`, `daVinciIntermediate`, `cineonFilmLog`, `rec709A`,
+`gamma24`, `srgb`) is the curve the numbers are on. They are never one value.
+
+Node operations:
+
+- `conversion`, a color space transform: `inputSpace`, `inputGamma`, `outputSpace`,
+  `outputGamma` and `toneMapping` (`none`, or `simple`, which rolls highlights off into
+  the output's white and holds middle grey).
+- `serial`, a corrector: exposure (thousandths of a stop), `temperature` (kelvin, 1000 to
+  15000, 6500 changing nothing), `tint` (-150 to 150, positive magenta), contrast pivot,
+  `grade`, `tone` (`highlights`, `shadows`, `whites`, `blacks`, tenths from -1000 to
+  1000, and `fadedFilm`, 0 to 1000), master and R, G, B `curves` (thousandths, 2 to 32
+  points, increasing x, ends at 0 and 1000), `hueCurves` (each empty or 2 to 16 points,
+  500 changing nothing), `rangeWheels` and four log `wheels`. `grade.brightness` is the
+  ASC CDL offset.
+- `look`, a LUT: `file` (`path` and `sha256`, or null before one is chosen, when the node
+  passes the picture through) and `intensity` (0 to 1000). A LUT maps whatever numbers
+  reach it; what it is fed is the chain's job.
+
+Media `video.color` holds the file's color tags and an optional `inputOverride`. Neither
+converts anything. What a clip was shot in (the override, else what its camera wrote into
+the file, as Sony's XAVC cameras do in NonRealTimeMeta, else Rec.709) is what a new
+chain's first color space transform is filled in with. See
+[the node semantics](adr/0008-serial-color-nodes.md).
+
+Versions 14 to 22 built this up under a color-managed ACES pipeline (`managedColor`),
+which version 23 replaced. The migration turns a managed sequence into one graded in
+DaVinci Wide Gamut / Intermediate, gives each `conversion` a color space and gamma on
+both sides (an input that followed what arrived becomes what the node before produced),
+drops what a LUT said it expected and produced, and maps spaces that are no longer
+offered to DaVinci Wide Gamut / Intermediate. Grades are not kept looking the same
+across it, since the picture path itself changed.
 
 ## Serial color nodes
 

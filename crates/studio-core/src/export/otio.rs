@@ -43,8 +43,8 @@ pub fn export(project: &Project, sequence: &Sequence) -> String {
             "children": tracks,
         }
     });
-    if let Some(configuration) = sequence.managed_color {
-        timeline["metadata"]["studio"]["managedColor"] = json!(configuration);
+    if let Some(configuration) = sequence.timeline_color {
+        timeline["metadata"]["studio"]["timelineColor"] = json!(configuration);
     }
     serde_json::to_string_pretty(&timeline).expect("json values always serialize")
 }

@@ -22,7 +22,7 @@ import { sequenceEnd } from "./resolve";
  * a player cannot do, so the sequence is rendered as a review movie instead.
  */
 export function playsGraded(sequence: Sequence | null): boolean {
-  if (!sequence?.managedColor) return false;
+  if (!sequence?.timelineColor) return false;
   const pictures = sequence.tracks.filter(
     (track) => track.kind === "video" && track.enabled && track.clips.some((clip) => clip.enabled),
   );
@@ -144,7 +144,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
     if (isBrowserPreview || !sequenceId) return;
     // A sequence the player can show graded by itself needs no review movie, and
     // that is most of them: a grade is then seen the moment it changes.
-    const managed = !!sequence?.managedColor && end > 0 && !playsGraded(sequence);
+    const managed = !!sequence?.timelineColor && end > 0 && !playsGraded(sequence);
     const token = nextReview();
     let current = true;
     useEditor.setState({ reviewState: managed ? "building" : "source" });
@@ -195,7 +195,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
 
   useEffect(() => {
     if (isBrowserPreview) return;
-    const awaited = !!sequence?.managedColor && !playsGraded(sequence);
+    const awaited = !!sequence?.timelineColor && !playsGraded(sequence);
     if (!playing || !sequenceId || (awaited && reviewState !== "ready")) {
       void ipc.viewerPause();
       return;
@@ -206,7 +206,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
       if (current) return ipc.viewerPlay();
     });
     return () => { current = false; };
-  }, [playing, sequenceId, sequence?.managedColor, reviewState]);
+  }, [playing, sequenceId, sequence?.timelineColor, reviewState]);
 
   // The table follows the clip under the playhead, and is asked for again only when
   // that is a different clip or the document has changed, not once a frame.

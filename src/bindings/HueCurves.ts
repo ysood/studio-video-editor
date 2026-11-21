@@ -3,7 +3,7 @@ import type { CurvePoint } from "./CurvePoint";
 
 /**
  * Lumetri's hue and saturation curves, each OpenColorIO's `GradingHueCurveTransform`
- * curve of the same name, in its log style on ACEScct. An empty curve changes
+ * curve of the same name, in its log style on the numbers that reach the corrector. An empty curve changes
  * nothing. Points run 0 to 1000 across the axis (hue as OpenColorIO measures it, red at
  * a sixth of the way round) and 0 to 1000 up it, 500 changing nothing: a gain of 0 to
  * 2 for the saturation and luma curves, a shift of half a turn either way for hue.

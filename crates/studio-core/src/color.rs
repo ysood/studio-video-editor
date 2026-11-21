@@ -1,5 +1,6 @@
 //! Serial corrections are ordered by the editor, and neutral nodes remain editable.
 
+use crate::color_management::{ColorSpace, Gamma, ToneMapping};
 use crate::effect::{lut_path_ok, Grade, Tone};
 use crate::ids::ColorNodeId;
 use crate::Milli;
@@ -49,17 +50,22 @@ pub enum ColorOperation {
         #[ts(rename = "rangeWheels")]
         range_wheels: [RangeWheel; 3],
     },
-    /// A creative lookup table in a managed sequence, read between the encodings it
-    /// expects and produces, and blended with the picture before it by `intensity`
-    /// (thousandths, 0 to 1000). Without a file yet it passes the picture through.
+    /// A lookup table, applied to the numbers that reach it and blended with the
+    /// picture before it by `intensity` (thousandths, 0 to 1000). Without a file yet it
+    /// passes the picture through.
     Look {
-        file: Option<FileLook>,
+        file: Option<LutFile>,
         intensity: u16,
     },
-    /// An omitted input follows the upstream signal. An explicit input assigns an encoding.
+    /// A colour space transform: the numbers that reach it are read as the input
+    /// colour space and gamma and written as the output's.
+    #[serde(rename_all = "camelCase")]
     Conversion {
-        input: Option<LutSpace>,
-        output: LutSpace,
+        input_space: ColorSpace,
+        input_gamma: Gamma,
+        output_space: ColorSpace,
+        output_gamma: Gamma,
+        tone_mapping: ToneMapping,
     },
     Balance {
         shadows: ColorWheel,
@@ -80,40 +86,19 @@ pub enum ColorOperation {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum LutSpace {
-    DaVinciIntermediate,
-    DaVinciLinear,
-    AcesCg,
-    SrgbGraphic,
-    AcesCct,
-    FinishedRec709,
-    /// The finished Rec.709 picture encoded for how macOS decodes it (gamma 1.961):
-    /// DaVinci Resolve's Rec.709-A.
-    #[serde(rename = "rec709A")]
-    #[ts(rename = "rec709A")]
-    Rec709A,
-    ArriLogC4,
-    SonySLog3SGamut3,
-    SonySLog3SGamut3Cine,
-}
-
-/// The two encoded domains and content identity of a creative lookup table.
+/// A lookup table file and what was in it when it was chosen. A table maps whatever
+/// numbers reach it; feeding it the ones it was made for is the chain's job, as a
+/// colour space transform before it does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-pub struct FileLook {
+pub struct LutFile {
     pub path: String,
-    pub input: LutSpace,
-    pub output: LutSpace,
     pub sha256: String,
 }
 
-impl FileLook {
+impl LutFile {
     fn valid(&self) -> bool {
         lut_path_ok(&self.path)
             && !self.path.chars().any(char::is_control)
@@ -145,7 +130,7 @@ fn valid_curve(points: &[CurvePoint]) -> bool {
 
 /// Lumetri's tone ranges, each in tenths from -1000 to 1000 (shown as -100 to 100).
 /// Each is OpenColorIO's `GradingToneTransform` range of the same name, in its log
-/// style on ACEScct, with -100 to 100 spanning the range OpenColorIO allows.
+/// style on the numbers that reach the corrector, with -100 to 100 spanning the range OpenColorIO allows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -170,7 +155,7 @@ impl ToneRanges {
 }
 
 /// Lumetri's hue and saturation curves, each OpenColorIO's `GradingHueCurveTransform`
-/// curve of the same name, in its log style on ACEScct. An empty curve changes
+/// curve of the same name, in its log style on the numbers that reach the corrector. An empty curve changes
 /// nothing. Points run 0 to 1000 across the axis (hue as OpenColorIO measures it, red at
 /// a sixth of the way round) and 0 to 1000 up it, 500 changing nothing: a gain of 0 to
 /// 2 for the saturation and luma curves, a shift of half a turn either way for hue.
@@ -284,7 +269,7 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
             }
             ColorOperation::Conversion { .. } => true,
             ColorOperation::Look { file, intensity } => {
-                file.as_ref().is_none_or(FileLook::valid) && *intensity <= 1000
+                file.as_ref().is_none_or(LutFile::valid) && *intensity <= 1000
             }
             ColorOperation::Balance {
                 shadows,

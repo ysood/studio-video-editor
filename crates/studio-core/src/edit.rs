@@ -62,18 +62,18 @@ pub enum TrackChoice {
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 #[ts(export)]
 pub enum EditCommand {
-    /// Selects the sequence color pipeline. Omitting the configuration restores the original rendering.
+    /// Sets the color space a sequence is graded in, which turns on color nodes for its clips. Nothing is converted for it: nodes work on the numbers that reach them, and exposure and white balance read what those numbers are from here. Null restores the original effect-based rendering.
     SetSequenceColor {
-        /// The sequence whose output and working space change.
+        /// The sequence to change.
         sequence_id: SequenceId,
-        /// The pinned rendering configuration, or null for legacy rendering.
-        configuration: Option<crate::color_management::ManagedColor>,
+        /// The timeline color space and gamma, usually DaVinci Wide Gamut and DaVinci Intermediate, or null for the original rendering.
+        configuration: Option<crate::color_management::TimelineColor>,
     },
-    /// Assigns a camera or display profile to every use of a media asset. Clear it to restore its detected interpretation.
+    /// Records what a media asset was shot in, when the file does not say or says it wrongly. It converts nothing by itself: it is what a clip's first color space transform is filled in with when its nodes are set up. Clear it to go back to what the file says.
     SetMediaInputProfile {
         /// The asset in the media bin.
         media_id: MediaId,
-        /// The source gamut and transfer function together, or null for automatic interpretation.
+        /// What the asset was shot in, or null for what the file says.
         profile: Option<crate::color_management::InputProfile>,
     },
     /// Renames the project. The name is trimmed and must be 1 to 256 characters.
@@ -389,7 +389,7 @@ pub enum EditCommand {
         /// quieter, 6000 is 6 dB louder. From -60000 to 24000.
         gain: Milli,
     },
-    /// Replaces the ordered serial color corrections on a picture clip. Each node has its own id within the clip. Disabled nodes retain their settings.
+    /// Replaces the ordered color nodes on a picture clip. The numbers the file decodes to go through the nodes in order and what leaves the last one goes in the file, so a clip usually starts with a color space transform from what it was shot in to the timeline color space and ends with one to Rec.709. Each node has its own id within the clip. Disabled nodes retain their settings.
     SetClipColorNodes {
         /// The picture clip whose grade to edit.
         clip_id: ClipId,
@@ -579,7 +579,7 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
         } => {
             p.sequence_mut(*sequence_id)
                 .ok_or_else(|| not_found("sequence", sequence_id))?
-                .managed_color = *configuration;
+                .timeline_color = *configuration;
         }
         EditCommand::SetMediaInputProfile { media_id, profile } => {
             let asset = p

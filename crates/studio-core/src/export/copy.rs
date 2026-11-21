@@ -161,7 +161,7 @@ pub fn track_to_copy<'a>(
     project: &'a Project,
     sequence: &'a Sequence,
 ) -> Result<(&'a Track, bool), RenderError> {
-    if sequence.managed_color.is_some() {
+    if sequence.timeline_color.is_some() {
         return refuse("managed color requires rendering the output transform");
     }
     let with_clips = |kind| {

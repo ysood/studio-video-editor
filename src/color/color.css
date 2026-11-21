@@ -216,6 +216,8 @@
 .grade-bottom[data-managed="true"] { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); }
 .color-tools { flex-shrink:0; }
 .color-graph .color-heading { flex-wrap:wrap; }
-.grade-mode, .grade-source { flex:0 0 auto; max-width:100%; }
+/* The timeline's colour space and gamma, side by side as one setting in two parts. */
+.grade-mode { flex:0 1 calc(var(--size-param-slider) * 2); min-width:0; display:flex; align-items:center; gap:var(--space-3); }
+.grade-mode > * { flex:1 1 0; min-width:0; }
 .grade-target { white-space:nowrap; }
 .grade-scrub { padding-inline:var(--space-7); }

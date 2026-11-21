@@ -61,7 +61,7 @@ describe("needsRender in a managed sequence", () => {
   const managed = (tracks: Clip[][]): Sequence =>
     ({
       ...sequence([]),
-      managedColor: "aces20Rec709V1",
+      timelineColor: { space: "daVinciWideGamut", gamma: "daVinciIntermediate" },
       tracks: tracks.map((clips, i) => ({
         id: `t${i}`,
         kind: "video" as const,

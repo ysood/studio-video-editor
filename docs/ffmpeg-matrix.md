@@ -41,7 +41,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Loudness normalisation (`loudnorm`) | Yes | `clip.set_effect` (`loudness`) |
 | Colour: brightness, contrast, saturation, gamma (`eq`) | Yes | `clip.set_effect` (`color`) |
 | Serial color nodes (ordered correction, tonal color balance, master/RGB curves and LUT) | Yes, including bypass and repeated operations | `clip.set_color_nodes` |
-| ACES 2 managed SDR delivered as Rec.709-A for Macs (BT.1886 kept for older projects), graded in DaVinci Intermediate by default, float camera decode, serial primaries, wheels, curves, scoped LUTs and 10-bit ProRes output | Yes, pinned OCIO CPU renderer and FFmpeg. Each clip's colour is worked out once as a 33 point table and read by `lut3d`, so H.264, H.265, stills and previews are drawn by FFmpeg at its own speed (about 15 frames a second from 4K 10 bit, against one). A ProRes master is still drawn frame by frame in float, to keep its 10 bits (ADR-0008) | `sequence.set_color`, `media.set_input_profile`, `clip.set_color_nodes`, `export.still`, `export.render` |
+| Color nodes on DaVinci Resolve's unmanaged model: color space transforms (Sony S-Gamut3 and S-Gamut3.Cine, DaVinci Wide Gamut, Rec.709; S-Log3, DaVinci Intermediate, Cineon Film Log, Rec.709-A, Gamma 2.4, sRGB), correctors, curves and LUT nodes, with 10-bit ProRes output | Yes, the color worker and FFmpeg. Each clip's colour is worked out once as a 33 point table and read by `lut3d`, so H.264, H.265, stills and previews are drawn by FFmpeg at its own speed (about 15 frames a second from 4K 10 bit, against one). A ProRes master is still drawn frame by frame in float, to keep its 10 bits (ADR-0008) | `sequence.set_color`, `media.set_input_profile`, `clip.set_color_nodes`, `export.still`, `export.render` |
 | Lookup table (`lut3d`) | Yes | `clip.set_effect` (`lut`) |
 | Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
@@ -56,7 +56,7 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Tone curve: shadows, midtones and highlights, for all channels and for red, green and blue separately (`curves`) | Yes, through three points a channel | `clip.set_effect` (`curves`) |
 | Colour-space conversion of a source to Rec. 709 (`colorspace`; `zscale` and `tonemap` for HLG and PQ) | Yes. HDR needs an FFmpeg built with zimg. Rec. 709 is the only output space | `clip.set_effect` (`colorSpace`) |
 
-Managed sequences play rendered review media. The following describes the legacy renderer.
+Sequences graded with color nodes play rendered review media. The following describes the legacy renderer.
 
 Effects are applied in a fixed order (see `docs/schema.md`, "Effects"). While playing,
 the native preview shows speed, fades and level but not picture effects. Paused, it

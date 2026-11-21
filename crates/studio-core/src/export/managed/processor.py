@@ -1,4 +1,10 @@
-"""Float ACES processors shared by stills, review and delivery."""
+"""A clip's colour as an unmanaged DaVinci Resolve project has it (DaVinci YRGB).
+
+The numbers a file decodes to go through the clip's nodes in order, and what leaves the
+last node is what goes in the file. Nothing is converted that a node does not convert:
+a colour space transform says what the numbers are and what they become, a LUT maps
+whatever reaches it, and a corrector works on what it is given.
+"""
 
 from functools import lru_cache
 from pathlib import Path
@@ -7,46 +13,184 @@ import numpy as np
 import PyOpenColorIO as ocio
 
 
-CONFIG = ocio.Config.CreateFromBuiltinConfig("studio-config-v4.0.0_aces-v2.0_ocio-v2.5")
-DISPLAY = "Rec.1886 Rec.709 - Display"
-# BT.1886's reference display gamma, and the gamma macOS decodes Rec.709 (1-1-1) video
-# with. Encoding for the second is what DaVinci Resolve calls Rec.709-A.
-REFERENCE_GAMMA = 2.4
-MAC_VIDEO_GAMMA = 1.961
+# OpenColorIO is here for its grading tools and for reading LUT files, with an empty
+# configuration: it manages no colour.
+CONFIG = ocio.Config.CreateRaw()
 
-
-def deliver(scene, encoding):
-    # The finished picture in the numbers its file carries: sRGB for an image file,
-    # BT.1886 video, or the same video re-encoded so that macOS, decoding it with
-    # 1.961, shows the light a 2.4 display would.
-    if encoding == "still":
-        return convert(scene, display_transform(display="sRGB - Display"))
-    rgb = convert(scene, display_transform())
-    if encoding == "macVideo":
-        rgb = np.clip(rgb, 0, 1) ** (REFERENCE_GAMMA / MAC_VIDEO_GAMMA)
-    return rgb
-VIEW = "ACES 2.0 - SDR 100 nits (Rec.709)"
-SCENE_SPACES = {
-    "acesCct": "ACEScct",
-    "daVinciIntermediate": "DaVinci Intermediate WideGamut",
-    "daVinciLinear": "Linear DaVinci WideGamut",
-    "arriLogC4": "ARRI LogC4",
-    "sonySLog3SGamut3": "S-Log3 S-Gamut3",
-    "sonySLog3SGamut3Cine": "S-Log3 S-Gamut3.Cine",
+# Colour spaces: each a set of primaries as CIE xy, all with a D65 white (0.3127,
+# 0.3290), so no adaptation is needed between them.
+#   Sony S-Gamut3.Cine and S-Gamut3: Sony, "Technical Summary for S-Gamut3.Cine/S-Log3
+#   and S-Gamut3/S-Log3".
+#   DaVinci Wide Gamut: Blackmagic Design, "DaVinci Wide Gamut Intermediate".
+#   Rec.709: ITU-R BT.709.
+D65 = (0.3127, 0.3290)
+PRIMARIES = {
+    "sGamut3Cine": ((0.766, 0.275), (0.225, 0.800), (0.089, -0.087)),
+    "sGamut3": ((0.730, 0.280), (0.140, 0.855), (0.100, -0.050)),
+    "daVinciWideGamut": ((0.8000, 0.3130), (0.1682, 0.9877), (0.0790, -0.1155)),
+    "rec709": ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060)),
 }
 
 
-@lru_cache(maxsize=32)
-def conversion(source, destination):
-    return CONFIG.getProcessor(source, destination).getDefaultCPUProcessor()
+def xyz_of(xy):
+    x, y = xy
+    return np.array([x / y, 1.0, (1 - x - y) / y])
 
 
-@lru_cache(maxsize=8)
-def display_transform(inverse=False, display=DISPLAY):
-    transform = ocio.DisplayViewTransform(src="ACEScg", display=display, view=VIEW)
-    if inverse:
-        transform.setDirection(ocio.TRANSFORM_DIR_INVERSE)
-    return CONFIG.getProcessor(transform).getDefaultCPUProcessor()
+@lru_cache(maxsize=None)
+def rgb_to_xyz(space):
+    # The normalised primary matrix of SMPTE RP 177: the primaries as columns, scaled
+    # so that equal red, green and blue is the white.
+    primaries = np.array([xyz_of(xy) for xy in PRIMARIES[space]]).T
+    return primaries * np.linalg.solve(primaries, xyz_of(D65))
+
+
+@lru_cache(maxsize=None)
+def space_matrix(source, target):
+    return (np.linalg.inv(rgb_to_xyz(target)) @ rgb_to_xyz(source)).astype(np.float32)
+
+
+def mix(rgb, matrix):
+    # Three channels through a matrix. macOS's Accelerate raises floating point flags
+    # in a float matmul that mean nothing, and a worker's stderr is read as its error.
+    with np.errstate(all="ignore"):
+        return rgb @ matrix.T
+
+
+# Gammas: each a pair of functions between a signal and the light it stands for.
+
+# Sony S-Log3, from the same Technical Summary.
+SLOG3_BREAK = 171.2102946929 / 1023
+
+
+def slog3_decode(v):
+    low = (v * 1023 - 95) * 0.01125000 / (171.2102946929 - 95)
+    high = 10 ** ((np.maximum(v, SLOG3_BREAK) * 1023 - 420) / 261.5) * 0.19 - 0.01
+    return np.where(v >= SLOG3_BREAK, high, low)
+
+
+def slog3_encode(x):
+    low = (x * (171.2102946929 - 95) / 0.01125000 + 95) / 1023
+    high = (420 + np.log10((np.maximum(x, 0.01125000) + 0.01) / 0.19) * 261.5) / 1023
+    return np.where(x >= 0.01125000, high, low)
+
+
+# DaVinci Intermediate, from Blackmagic's paper.
+DI_A, DI_B, DI_C, DI_M = 0.0075, 7.0, 0.07329248, 10.44426855
+DI_LIN_CUT, DI_LOG_CUT = 0.00262409, 0.02740668
+
+
+def intermediate_decode(v):
+    high = 2 ** (np.maximum(v, DI_LOG_CUT) / DI_C - DI_B) - DI_A
+    return np.where(v > DI_LOG_CUT, high, v / DI_M)
+
+
+def intermediate_encode(x):
+    high = (np.log2(np.maximum(x, DI_LIN_CUT) + DI_A) + DI_B) * DI_C
+    return np.where(x > DI_LIN_CUT, high, x * DI_M)
+
+
+# Cineon film log, Kodak's: 10 bit code 685 is white, 95 is black, 0.002 density a
+# code and a gamma of 0.6, so 300 codes to a decade of light.
+CINEON_BLACK = 10 ** ((95 - 685) / 300)
+
+
+def cineon_decode(v):
+    return (10 ** ((v * 1023 - 685) / 300) - CINEON_BLACK) / (1 - CINEON_BLACK)
+
+
+def cineon_encode(x):
+    light = np.maximum(x * (1 - CINEON_BLACK) + CINEON_BLACK, 1e-6)
+    return (685 + 300 * np.log10(light)) / 1023
+
+
+def power(exponent):
+    # A display's gamma. Light below black is black; there is no signal for it.
+    return (
+        lambda v: np.maximum(v, 0) ** exponent,
+        lambda x: np.maximum(x, 0) ** (1 / exponent),
+    )
+
+
+def srgb_decode(v):
+    v = np.maximum(v, 0)
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def srgb_encode(x):
+    x = np.maximum(x, 0)
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
+
+
+# macOS shows Rec.709 video with a gamma of 1.961, which is what DaVinci Resolve's
+# Rec.709-A is; a reference display's is 2.4 (ITU-R BT.1886).
+MAC_VIDEO_GAMMA = 1.961
+GAMMAS = {
+    "sLog3": (slog3_decode, slog3_encode),
+    "daVinciIntermediate": (intermediate_decode, intermediate_encode),
+    "cineonFilmLog": (cineon_decode, cineon_encode),
+    "rec709A": power(MAC_VIDEO_GAMMA),
+    "gamma24": power(2.4),
+    "srgb": (srgb_decode, srgb_encode),
+}
+
+
+def to_light(rgb, gamma):
+    return np.asarray(GAMMAS[gamma][0](rgb), dtype=np.float32)
+
+
+def to_signal(light, gamma):
+    return np.asarray(GAMMAS[gamma][1](light), dtype=np.float32)
+
+
+MIDDLE_GREY = 0.18
+
+
+@lru_cache(maxsize=None)
+def grey_gain(white):
+    # The gain ahead of the curve that leaves middle grey where it is: bisected, since
+    # the curve has no tidy inverse.
+    low, high = 1.0, 4.0
+    for _ in range(60):
+        gain = (low + high) / 2
+        x, w = MIDDLE_GREY * gain, white * gain
+        if x * (1 + x / (w * w)) / (1 + x) < MIDDLE_GREY:
+            low = gain
+        else:
+            high = gain
+    return (low + high) / 2
+
+
+def tone_map(light, white):
+    # "Simple": Reinhard's extended curve (Reinhard et al., 2002) on each channel, with
+    # the most light the input can hold landing on the output's white, and a gain
+    # ahead of it that keeps middle grey. It is not DaVinci's tone mapping, which is
+    # not published.
+    if white <= 1:
+        return light
+    gain = grey_gain(white)
+    x, w = np.maximum(light, 0) * gain, white * gain
+    return x * (1 + x / (w * w)) / (1 + x)
+
+
+def color_space_transform(rgb, op):
+    # The numbers read as the input colour space and gamma, written as the output's.
+    light = to_light(rgb, op["inputGamma"])
+    if op["inputSpace"] != op["outputSpace"]:
+        light = mix(light, space_matrix(op["inputSpace"], op["outputSpace"]))
+    if op["toneMapping"] == "simple":
+        white = float(GAMMAS[op["inputGamma"]][0](np.float64(1.0)))
+        light = tone_map(light, white)
+    return to_signal(light, op["outputGamma"])
+
+
+def finish(rgb, encoding):
+    # Video is the numbers as they left the last node. An image file is read as sRGB
+    # where video on a Mac is read with a gamma of 1.961, so a still is re-encoded to
+    # look as the video does there.
+    if encoding == "still":
+        return to_signal(np.clip(rgb, 0, 1) ** MAC_VIDEO_GAMMA, "srgb")
+    return rgb
 
 
 def convert(rgb, processor):
@@ -130,15 +274,6 @@ def record_histogram(pixels, store, key):
 
 
 # White balance, from published constants only.
-# ACEScg (AP1) to CIE XYZ: Academy S-2014-004. Its second row is AP1's luminance.
-AP1_TO_XYZ = np.array(
-    [
-        [0.6624541811, 0.1340042065, 0.1561876870],
-        [0.2722287168, 0.6740817658, 0.0536895174],
-        [-0.0055746495, 0.0040607335, 1.0103391003],
-    ]
-)
-XYZ_TO_AP1 = np.linalg.inv(AP1_TO_XYZ)
 # CIECAM02's chromatic adaptation space: CIE 159:2004.
 CAT02 = np.array(
     [
@@ -187,19 +322,20 @@ def illuminant_xyz(kelvin, tint):
 
 
 @lru_cache(maxsize=256)
-def white_balance(kelvin, tint):
+def white_balance(kelvin, tint, space):
     # A von Kries adaptation in CAT02 space, complete (D = 1), from the named light to
     # the reference: what is that light's white becomes the reference's. As a matrix on
-    # scene-linear AP1.
+    # light in the timeline's colour space.
     source = CAT02 @ illuminant_xyz(kelvin, tint)
     target = CAT02 @ illuminant_xyz(REFERENCE_KELVIN, 0)
     adapt = np.linalg.inv(CAT02) @ np.diag(target / source) @ CAT02
-    return (XYZ_TO_AP1 @ adapt @ AP1_TO_XYZ).astype(np.float32)
+    to_xyz = rgb_to_xyz(space)
+    return (np.linalg.inv(to_xyz) @ adapt @ to_xyz).astype(np.float32)
 
 
 # Lumetri's tone ranges, hue curves and range wheels are OpenColorIO's grading
-# transforms in their log style, which is made for ACEScct values: applied there
-# whatever the working space, so a slider means the same in every one.
+# transforms in their log style, applied to the numbers that reach the corrector as
+# every other tool is.
 TONE_RANGE = 0.8  # OpenColorIO allows each range 0.2 to 1.8 about 1.
 
 
@@ -292,69 +428,59 @@ def wheel_channels(hue, strength):
     return tuple(float(v) for v in 1 + TONE_RANGE * strength / 1000 * np.cos(angle))
 
 
-def in_acescct(scene, apply):
-    log = convert(scene, conversion("ACEScg", "ACEScct"))
-    apply(log)
-    return convert(log, conversion("ACEScct", "ACEScg"))
+# Faded film's curve: grey is held, the top half is held from halfway between grey and
+# white, and a full fade lifts the floor to 0.15.
+FADE_FLOOR = 150
 
 
-# Faded film's curve, in thousandths of ACEScct: 18% grey is 0.4136 there, the top
-# half is held from halfway between grey and white, and a full fade lifts the floor to
-# a quarter.
-ACESCCT_GREY = 414
-FADE_HOLD = 707
-FADE_FLOOR = 250
-
-
-def faded_film(scene, amount):
+def faded_film(rgb, amount, gamma):
     # Faded film: the black end of a master curve raised, as a fade is made by hand,
-    # with grey and the top half held, on ACEScct values whatever the working space.
-    # The curve is the RGB curves' (Fritsch and Butland's monotone cubic). Lumetri's
+    # with middle grey (where the timeline's gamma puts it) and the top half held. The
+    # curve is the RGB curves' (Fritsch and Butland's monotone cubic). Lumetri's
     # Creative control, whose own maths Adobe does not publish.
+    grey = round(float(GAMMAS[gamma][1](np.float64(MIDDLE_GREY))) * 1000)
+    grey = min(max(grey, 100), 800)
+    hold = (grey + 1000) // 2
     floor = round(FADE_FLOOR * amount / 1000)
-    xp, yp = curve_table(
-        ((0, floor), (ACESCCT_GREY, ACESCCT_GREY), (FADE_HOLD, FADE_HOLD), (1000, 1000))
-    )
-
-    def fade(log):
-        log[...] = np.interp(log, xp, yp) + np.minimum(log, 0) + np.maximum(log - 1, 0)
-
-    return in_acescct(scene, fade)
+    xp, yp = curve_table(((0, floor), (grey, grey), (hold, hold), (1000, 1000)))
+    faded = np.interp(rgb, xp, yp) + np.minimum(rgb, 0) + np.maximum(rgb - 1, 0)
+    return np.asarray(faded, dtype=np.float32)
 
 
-def look_node(scene, op):
-    # A creative LUT, blended with the picture before it in the LUT's own output
-    # encoding by its intensity.
-    # A LUT node waiting for its file passes the picture through.
+def look_node(rgb, op):
+    # A LUT maps the numbers that reach it, blended with the picture before it by its
+    # intensity. A LUT node waiting for its file passes the picture through.
     if not op["intensity"] or not op.get("file"):
-        return scene
-    graded = apply_look(scene.copy(), op["file"])
+        return rgb
+    file = op["file"]
+    mapped = convert(rgb.copy(), file_processor(file["path"], file["sha256"]))
     if op["intensity"] < 1000:
-        k = np.float32(op["intensity"] / 1000)
-        output = op["file"]["output"]
-        before = lut_domain(scene.copy(), output, False)
-        after = lut_domain(graded, output, False)
-        graded = lut_domain(before + (after - before) * k, output, True)
-    return graded
+        mapped = rgb + (mapped - rgb) * np.float32(op["intensity"] / 1000)
+    return mapped
 
 
-def serial_correct(scene, space, op, histograms=None, key=None):
+def serial_correct(rgb, timeline, op, histograms=None, key=None):
     # In Lumetri's order, top down: Basic Correction, Curves, Color Wheels, then the
-    # log primaries Lumetri does not have.
-    # Basic: in scene-linear light, where a stop and a light's colour mean what they
-    # say, exposure, then white balance.
-    if op["exposure"]:
-        scene *= np.float32(np.exp2(op["exposure"] / 1000))
-    if op["temperature"] != REFERENCE_KELVIN or op["tint"]:
-        scene = scene @ white_balance(op["temperature"], op["tint"]).T
+    # log primaries Lumetri does not have. Everything works on the numbers as they
+    # arrive, except exposure and white balance, which are defined on light: a stop
+    # and a light's colour only mean what they say there, so those two read what the
+    # numbers are from the timeline's colour space and gamma.
+    balanced = op["temperature"] != REFERENCE_KELVIN or op["tint"]
+    if op["exposure"] or balanced:
+        light = to_light(rgb, timeline["gamma"])
+        if op["exposure"]:
+            light = light * np.float32(np.exp2(op["exposure"] / 1000))
+        if balanced:
+            light = mix(
+                light, white_balance(op["temperature"], op["tint"], timeline["space"])
+            )
+        rgb = to_signal(light, timeline["gamma"])
     g = op["grade"]
     tone = op["tone"]
-    # Contrast about the pivot, on the working space's log values.
+    # Contrast about the pivot.
     if g["contrast"] != 1000:
-        rgb = lut_domain(scene, space, False)
         pivot = op["pivot"] / 1000
-        rgb = (rgb - pivot) * (g["contrast"] / 1000) + pivot
-        scene = lut_domain(rgb, space, True)
+        rgb = (rgb - pivot) * np.float32(g["contrast"] / 1000) + np.float32(pivot)
     # Highlights, shadows, whites and blacks: OpenColorIO's tone ranges.
     moved = tuple(
         (name, (1.0, 1.0, 1.0, tone_value(tone[name])))
@@ -362,21 +488,19 @@ def serial_correct(scene, space, op, histograms=None, key=None):
         if tone[name]
     )
     if moved:
-        scene = in_acescct(scene, tone_processor(moved).applyRGB)
+        rgb = convert(rgb, tone_processor(moved))
     if tone["fadedFilm"]:
-        scene = faded_film(scene, tone["fadedFilm"])
-    # Saturation by ASC CDL v1.2: Rec. 709 luma weights on the working space's values.
+        rgb = faded_film(rgb, tone["fadedFilm"], timeline["gamma"])
+    # Saturation by ASC CDL v1.2: Rec. 709 luma weights.
     if g["saturation"] != 1000:
-        rgb = lut_domain(scene, space, False)
         luma = (rgb @ REC709_LUMA)[..., None]
         rgb = luma + (rgb - luma) * np.float32(g["saturation"] / 1000)
-        scene = lut_domain(rgb, space, True)
-    # Curves: RGB on the working space's values, then hue and saturation.
-    active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
+    # Curves: RGB, then hue and saturation.
     if histograms is not None:
-        record_histogram(lut_domain(sample_pixels(scene), space, False), histograms, key)
+        record_histogram(sample_pixels(rgb), histograms, key)
+    active_curves = [any(p["x"] != p["y"] for p in points) for points in op["curves"]]
     if any(active_curves):
-        rgb = lut_domain(scene, space, False)
+        rgb = np.array(rgb, dtype=np.float32)
         for index, active in enumerate(active_curves):
             if active:
                 channel = rgb if index == 0 else rgb[..., index - 1]
@@ -388,14 +512,13 @@ def serial_correct(scene, space, op, histograms=None, key=None):
                     + np.minimum(channel, 0)
                     + np.maximum(channel - 1, 0)
                 )
-        scene = lut_domain(rgb, space, True)
     curves = tuple(
         (key_, tuple((p["x"], p["y"]) for p in op["hueCurves"][key_]))
         for _, key_, _ in HUE_CURVES
         if op["hueCurves"][key_]
     )
     if curves:
-        scene = in_acescct(scene, hue_curve_processor(curves).applyRGB)
+        rgb = convert(rgb, hue_curve_processor(curves))
     # Color Wheels: shadows, midtones and highlights, each a colour and a level.
     ranges = tuple(
         (name, (*wheel_channels(w["hue"], w["strength"]), tone_value(w["level"])))
@@ -403,11 +526,11 @@ def serial_correct(scene, space, op, histograms=None, key=None):
         if w["strength"] or w["level"]
     )
     if ranges:
-        scene = in_acescct(scene, tone_processor(ranges).applyRGB)
+        rgb = convert(rgb, tone_processor(ranges))
     # Log primaries: the ASC CDL offset, gamma with black and white held as Nuke's
     # Grade, and lift, gamma, gain and offset wheels.
     if g["brightness"] or g["gamma"] != 1000 or any(w["strength"] for w in op["wheels"]):
-        rgb = lut_domain(scene, space, False) + np.float32(g["brightness"] / 1000)
+        rgb = rgb + np.float32(g["brightness"] / 1000)
         if g["gamma"] != 1000:
             rgb = np.sign(rgb) * np.abs(rgb) ** (1000 / g["gamma"])
         for index, wheel in enumerate(op["wheels"]):
@@ -419,102 +542,67 @@ def serial_correct(scene, space, op, histograms=None, key=None):
                 * np.cos(np.deg2rad(wheel["hue"] - np.array([0, 120, 240])))
             ).astype(np.float32)
             if index == 0:
-                rgb += (1 - rgb) * delta * 0.25
+                rgb = rgb + (1 - rgb) * delta * 0.25
             elif index == 1:
                 rgb = np.sign(rgb) * np.abs(rgb) ** np.exp2(-delta)
             elif index == 2:
-                rgb *= np.exp2(delta)
+                rgb = rgb * np.exp2(delta)
             else:
-                rgb += delta * 0.25
-        scene = lut_domain(rgb, space, True)
-    return scene
+                rgb = rgb + delta * 0.25
+    return np.asarray(rgb, dtype=np.float32)
 
 
-def grade(scene, nodes, source="acesCct", histograms=None, clip_id=""):
-    # Keep scene-linear pixels between nodes. Matching boundary transforms cancel
-    # analytically until a tool actually needs values in the declared encoding.
-    enabled = [node for node in nodes if node["enabled"]]
-    domain = (
-        source
-        if enabled and enabled[0]["operation"]["type"] == "conversion"
-        else "acesCct"
-    )
-    for node in enabled:
+# The pivot of the older contrast effect, DaVinci Resolve's default.
+EFFECT_PIVOT = 0.435
+
+
+def grade(rgb, nodes, timeline, histograms=None, clip_id=""):
+    # The nodes in order, each on what the one before it left.
+    for node in nodes:
+        if not node["enabled"]:
+            continue
         op = node["operation"]
         kind = op["type"]
         if kind == "conversion":
-            if op["input"] and op["input"] != domain:
-                encoded = lut_domain(scene, domain, False)
-                scene = lut_domain(encoded, op["input"], True)
-            domain = op["output"]
-            continue
-        if kind == "serial":
-            scene = serial_correct(
-                scene, domain, op, histograms, f"{clip_id}/{node.get('id','')}"
+            rgb = color_space_transform(rgb, op)
+        elif kind == "serial":
+            rgb = serial_correct(
+                rgb, timeline, op, histograms, f"{clip_id}/{node.get('id','')}"
             )
-            continue
-        if kind == "look":
-            scene = look_node(scene, op)
-            continue
-        if kind == "lut":
-            raise ValueError(
-                "Assign the input and output spaces of the legacy LUT before managed rendering"
-            )
-        log = convert(scene, conversion("ACEScg", "ACEScct"))
-        if kind == "correction":
+        elif kind == "look":
+            rgb = look_node(rgb, op)
+        elif kind == "lut":
+            raise ValueError("Replace the legacy LUT with a LUT node before rendering")
+        elif kind == "correction":
+            # The older colour effect: contrast, brightness, gamma and saturation.
             g = op["grade"]
-            pivot = 0.4135884  # ACEScct value of scene-linear 18% grey.
-            log = (
-                (log - pivot) * (g["contrast"] / 1000) + pivot + g["brightness"] / 1000
+            rgb = (
+                (rgb - EFFECT_PIVOT) * (g["contrast"] / 1000)
+                + EFFECT_PIVOT
+                + g["brightness"] / 1000
             )
             if g["gamma"] != 1000:
-                log = np.sign(log) * np.abs(log) ** (1000 / g["gamma"])
+                rgb = np.sign(rgb) * np.abs(rgb) ** (1000 / g["gamma"])
             if g["saturation"] != 1000:
-                linear = convert(log, conversion("ACEScct", "ACEScg"))
-                luma = linear @ np.array(
-                    [0.27222872, 0.67408177, 0.05368952], dtype=np.float32
-                )
-                scene = luma[..., None] + (linear - luma[..., None]) * (
-                    g["saturation"] / 1000
-                )
-                continue
+                luma = (rgb @ REC709_LUMA)[..., None]
+                rgb = luma + (rgb - luma) * (g["saturation"] / 1000)
         elif kind == "curves":
-            log = np.asarray(curve(log, op["master"]), dtype=np.float32)
+            rgb = np.array(curve(rgb, op["master"]), dtype=np.float32)
             for i, name in enumerate(("red", "green", "blue")):
-                log[..., i] = curve(log[..., i], op[name])
+                rgb[..., i] = curve(rgb[..., i], op[name])
         elif kind == "balance":
+            rgb = np.array(rgb, dtype=np.float32)
             for i in range(3):
                 tone = {
                     band: op[band]["strength"]
                     * np.cos(np.deg2rad(op[band]["hue"] - 120 * i))
                     for band in ("shadows", "midtones", "highlights")
                 }
-                log[..., i] = curve(log[..., i], tone)
+                rgb[..., i] = curve(rgb[..., i], tone)
         else:
             raise ValueError(f"Unknown grade operation: {kind}")
-        scene = convert(log, conversion("ACEScct", "ACEScg"))
-    return scene
-
-
-def lut_domain(scene, space, inverse):
-    if space == "acesCg":
-        return scene
-    if space == "rec709A":
-        # Rec.709-A is BT.1886 video re-encoded for a 1.961 decode, so its numbers are
-        # BT.1886's through one power, either way.
-        exponent = REFERENCE_GAMMA / MAC_VIDEO_GAMMA
-        if inverse:
-            video = np.clip(scene, 0, 1) ** (1 / exponent)
-            return convert(video, display_transform(inverse=True))
-        video = np.clip(convert(scene, display_transform()), 0, 1)
-        return video**exponent
-    if space in ("finishedRec709", "srgbGraphic"):
-        display = DISPLAY if space == "finishedRec709" else "sRGB - Display"
-        return convert(scene, display_transform(inverse=inverse, display=display))
-    name = SCENE_SPACES[space]
-    return convert(
-        scene, conversion(name, "ACEScg") if inverse else conversion("ACEScg", name)
-    )
+        rgb = np.asarray(rgb, dtype=np.float32)
+    return rgb
 
 
 @lru_cache(maxsize=64)
@@ -532,9 +620,3 @@ def file_processor(path, digest):
             src=str(snapshot), interpolation=ocio.INTERP_TETRAHEDRAL
         )
         return CONFIG.getProcessor(transform).getDefaultCPUProcessor()
-
-
-def apply_look(scene, op):
-    rgb = lut_domain(scene, op["input"], False)
-    rgb = convert(rgb, file_processor(op["path"], op["sha256"]))
-    return lut_domain(rgb, op["output"], True)

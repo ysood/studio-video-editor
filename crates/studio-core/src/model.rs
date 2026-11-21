@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 22;
+pub const SCHEMA_VERSION: u32 = 23;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -235,7 +235,7 @@ pub struct Fingerprint {
 pub struct Sequence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub managed_color: Option<crate::color_management::ManagedColor>,
+    pub timeline_color: Option<crate::color_management::TimelineColor>,
     pub id: SequenceId,
     pub name: String,
     pub format: SequenceFormat,
@@ -249,7 +249,7 @@ impl Sequence {
     pub fn new(name: impl Into<String>, format: SequenceFormat) -> Self {
         Self {
             id: SequenceId::new(),
-            managed_color: None,
+            timeline_color: None,
             name: name.into(),
             format,
             tracks: vec![

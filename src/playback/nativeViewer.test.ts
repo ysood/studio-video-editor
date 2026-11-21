@@ -22,7 +22,7 @@ const sequence = (tracks: Clip[][], managed = true): Sequence =>
     id: "s",
     name: "s",
     format: { width: 1920, height: 1080, frameRate: { num: 24, den: 1 }, sampleRate: 48000 },
-    managedColor: managed ? "aces20Rec709V1" : null,
+    timelineColor: managed ? { space: "daVinciWideGamut", gamma: "daVinciIntermediate" } : null,
     tracks: tracks.map((clips, i) => ({
       id: `t${i}`,
       kind: "video" as const,

@@ -783,7 +783,7 @@ pub fn viewer_exact_frame(
     // to, and a file being rewritten under it would be read half written.
     let path = tempfile::Builder::new()
         .prefix("viewer-frame-")
-        .suffix(if sequence.managed_color.is_some() {
+        .suffix(if sequence.timeline_color.is_some() {
             ".png"
         } else {
             ".jpg"
@@ -792,7 +792,7 @@ pub fn viewer_exact_frame(
         .map_err(|e| CommandError::new(ErrorCode::Io, e.to_string()))?
         .into_temp_path();
     let mut plan = render::still_render_plan(&project, sequence, frame, &path)?;
-    let sequence_managed = sequence.managed_color.is_some();
+    let sequence_managed = sequence.timeline_color.is_some();
     let scope_file = if scopes == Some(true) && plan.managed.is_some() {
         Some(tempfile::NamedTempFile::new()?)
     } else {
@@ -1124,7 +1124,7 @@ pub fn viewer_table(
                 // made says so when its clip is the one asked for.
                 let _ = studio_core::export::managed::prepare_tables(&project, sequence);
                 // And the worker a drag of the grade will ask, started now.
-                if sequence.managed_color.is_some() {
+                if sequence.timeline_color.is_some() {
                     studio_core::export::managed::warm_drafts();
                 }
                 table

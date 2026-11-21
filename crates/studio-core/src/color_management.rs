@@ -2,26 +2,76 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Identifies the complete rendering configuration. Changing transforms requires a new variant.
+/// A colour space in the sense a colour space transform uses the words: a set of
+/// primaries, a gamut. Which curve the numbers are on is a `Gamma`, and the two are
+/// never one choice. The list is short on purpose: what is shot (Sony), what is graded
+/// in (DaVinci Wide Gamut) and what is delivered (Rec.709).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub enum ManagedColor {
-    /// OCIO Studio Config v4.0.0, ACES 2.0, Rec.709 SDR 100 nit output, encoded for a
-    /// BT.1886 (gamma 2.4) reference display: the broadcast standard.
-    Aces20Rec709V1,
-    /// The same picture, encoded for how macOS shows Rec.709 (1-1-1) video: QuickTime
-    /// and the system's video path decode it with a gamma of about 1.961, not 2.4, so
-    /// the picture is encoded with that gamma for it to be seen as graded. This is what
-    /// DaVinci Resolve calls Rec.709-A. Tagged 1-1-1 like the other.
-    Aces20Rec709AV1,
+pub enum ColorSpace {
+    /// Sony S-Gamut3.Cine.
+    SGamut3Cine,
+    /// Sony S-Gamut3.
+    SGamut3,
+    DaVinciWideGamut,
+    Rec709,
 }
 
-impl ManagedColor {
-    /// Whether the picture is encoded for macOS's decoding of Rec.709 video.
-    pub fn for_mac(self) -> bool {
-        matches!(self, ManagedColor::Aces20Rec709AV1)
+/// The curve a picture's numbers are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Gamma {
+    /// Sony S-Log3.
+    SLog3,
+    DaVinciIntermediate,
+    /// Kodak's Cineon log, which film print LUTs expect.
+    CineonFilmLog,
+    /// Rec.709 video as macOS shows it, a gamma of 1.961: DaVinci Resolve's Rec.709-A.
+    #[serde(rename = "rec709A")]
+    #[ts(rename = "rec709A")]
+    Rec709A,
+    /// Rec.709 video for a reference display.
+    Gamma24,
+    /// Images and graphics.
+    Srgb,
+}
+
+/// How a colour space transform fits a wide range of light into its output's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToneMapping {
+    /// The light is converted as it is; what the output cannot hold clips.
+    #[default]
+    None,
+    /// Highlights roll off into the output's white and middle grey stays where it is.
+    Simple,
+}
+
+/// The space a sequence is graded in. Nodes work on whatever numbers reach them; the
+/// few tools that have to know what those numbers mean (exposure in stops, white
+/// balance in kelvin) read it from here, as DaVinci Resolve's read its timeline colour
+/// space. A sequence with one is graded with colour nodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct TimelineColor {
+    pub space: ColorSpace,
+    pub gamma: Gamma,
+}
+
+impl Default for TimelineColor {
+    fn default() -> Self {
+        TimelineColor {
+            space: ColorSpace::DaVinciWideGamut,
+            gamma: Gamma::DaVinciIntermediate,
+        }
     }
 }
 

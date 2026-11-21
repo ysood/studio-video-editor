@@ -3,7 +3,7 @@
 /**
  * Lumetri's tone ranges, each in tenths from -1000 to 1000 (shown as -100 to 100).
  * Each is OpenColorIO's `GradingToneTransform` range of the same name, in its log
- * style on ACEScct, with -100 to 100 spanning the range OpenColorIO allows.
+ * style on the numbers that reach the corrector, with -100 to 100 spanning the range OpenColorIO allows.
  */
 export type ToneRanges = { highlights: number, shadows: number, whites: number, blacks: number, 
 /**

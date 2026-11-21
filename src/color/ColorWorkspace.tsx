@@ -1,7 +1,8 @@
 import { VideoScopes } from "../ui/VideoScopes";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
-import type { LutSpace } from "../bindings/LutSpace";
+import type { ColorSpace } from "../bindings/ColorSpace";
+import type { Gamma } from "../bindings/Gamma";
 import { Slider } from "../ui/Field";
 import type { InputProfile } from "../bindings/InputProfile";
 import { videoAt } from "../playback/resolve";
@@ -27,9 +28,11 @@ import {
   Select,
 } from "../ui";
 import {
-  cameraProfiles,
-  keeping,
+  colorSpaces,
+  defaultTimeline,
+  gammas,
   newSerial,
+  sourceOf,
   neutral,
   newCurves,
   operationNames,
@@ -111,7 +114,7 @@ export function ColorWorkspace() {
   const [scope, setScope] = useState<ScopeTrace | null>(null);
   const [before, setBefore] = useState<string | null>(null);
   const locked = !clip || !!shot?.track.locked || playing;
-  const managed = !!sequence?.managedColor;
+  const managed = !!sequence?.timelineColor;
   const live = !isBrowserPreview && managed && playsGraded(sequence);
   // The scopes of the frame at rest, as the document grades it: read once from the
   // file, then a few milliseconds through the table, so they keep up with the playhead.
@@ -133,53 +136,20 @@ export function ColorWorkspace() {
   const media = snapshot?.project.media.find(
     (asset) => asset.id === clip?.source.mediaId,
   );
-  const tags = media?.video?.color;
   const camera = useCameraProfile(media);
-  const automatic = camera
-    ? "Camera · " + (cameraProfiles.find((p) => p.value === camera)?.label ?? camera)
-    : tags?.primaries === "bt709" && tags?.transfer === "bt709"
-      ? "Detected · Rec. 709"
-      : tags?.primaries === "bt709" && tags?.transfer === "srgb"
-        ? "Detected · sRGB"
-        : tags?.transfer || tags?.primaries
-          ? "Choose an input profile"
-          : media?.kind === "image"
-            ? "Assumed · sRGB"
-            : "Assumed · Rec. 709";
+  // What the clip was shot in: what was said of the media, else what its camera wrote
+  // into the file, else Rec.709. It converts nothing; it is what a new chain's first
+  // colour space transform starts from, and what the start of the graph is labelled.
+  const source = sourceOf(
+    media?.video?.color?.inputOverride ?? camera,
+    media?.kind === "image",
+  );
+  const named = (list: { value: string; label: string }[], value: string) =>
+    list.find((o) => o.value === value)?.label ?? value;
+  const sourceLabel = `${named(colorSpaces, source.space)} · ${named(gammas, source.gamma)}`;
+  // The space the sequence is graded in.
+  const timeline = sequence?.timelineColor ?? defaultTimeline;
   const { select, setPlayhead, setPlaying, edit, fail } = useEditor.getState();
-
-  const previousConversion = nodes
-    .slice(0, index)
-    .reverse()
-    .find((n) => n.enabled && n.operation.type === "conversion");
-  const sourceProfile =
-    tags?.inputOverride ??
-    camera ??
-    (tags?.transfer === "srgb" || media?.kind === "image"
-      ? "srgbGraphic"
-      : automatic.includes("Rec. 709")
-        ? "finishedRec709"
-        : null);
-  // Where a node's signal comes from: the media's own profile, or a node before it.
-  const upstreamFrom: "source" | "node" =
-    previousConversion?.operation.type === "conversion" ||
-    (index > 0 && nodes.slice(0, index).some((n) => n.enabled))
-      ? "node"
-      : "source";
-  const upstream: LutSpace | null =
-    previousConversion?.operation.type === "conversion"
-      ? previousConversion.operation.output
-      : index === 0
-        ? sourceProfile
-        : nodes.slice(0, index).some((n) => n.enabled)
-          ? "acesCct"
-          : sourceProfile;
-  // The space a node grades in, as the worker reads it: the last conversion's output,
-  // or ACEScct when no conversion comes before.
-  const gradedIn: LutSpace =
-    previousConversion?.operation.type === "conversion"
-      ? previousConversion.operation.output
-      : "acesCct";
   const end =
     sequence?.tracks.reduce(
       (last, track) =>
@@ -256,21 +226,12 @@ export function ColorWorkspace() {
         filters: [{ name: "Lookup table", extensions: ["cube", "3dl"] }],
       });
       if (typeof path !== "string") return;
-      // A managed sequence's LUT is a node that knows the encodings it sits between,
-      // read as the space the chain is in where it is put until told otherwise.
+      // A LUT node holds the file and what was in it; it maps whatever reaches it.
       if (replace && node?.operation.type === "look") {
-        const op = node.operation;
-        // A first file reads as the space the chain is in here; a new file keeps the
-        // spaces the last one was set to.
-        const sha256 = await ipc.lutDigest(path);
-        const file = op.file
-          ? { ...op.file, path, sha256 }
-          : { path, input: gradedIn, output: gradedIn, sha256 };
-        update({ ...node, operation: { ...op, file } });
+        const file = { path, sha256: await ipc.lutDigest(path) };
+        update({ ...node, operation: { ...node.operation, file } });
       } else if (managed) {
-        // It goes after the selected node, so after a conversion it is in that space.
-        const space = node?.operation.type === "conversion" ? node.operation.output : gradedIn;
-        const file = { path, input: space, output: space, sha256: await ipc.lutDigest(path) };
+        const file = { path, sha256: await ipc.lutDigest(path) };
         insert({ type: "look", file, intensity: 1000 }, "LUT");
       } else if (replace && node) {
         update({ ...node, operation: { type: "lut", path } });
@@ -296,14 +257,17 @@ export function ColorWorkspace() {
     next.splice(target, 0, moved);
     void write(next, moved.id);
   }
+  // A clip's nodes as they are set up in an unmanaged DaVinci Resolve project: a
+  // colour space transform from what was shot into the timeline's space, a corrector,
+  // and a transform out to Rec.709 as a Mac shows it, with the highlights rolled off.
   async function setupChain() {
     if (!sequence || !clip || locked || nodes.length) return;
     if (
-      sequence.managedColor !== "aces20Rec709AV1" &&
+      !sequence.timelineColor &&
       !(await edit({
         type: "SetSequenceColor",
         sequenceId: sequence.id,
-        configuration: "aces20Rec709AV1",
+        configuration: defaultTimeline,
       }))
     )
       return;
@@ -313,19 +277,25 @@ export function ColorWorkspace() {
       enabled: true,
       operation,
     });
-    const corrector = make("Primary balance", newSerial());
+    const corrector = make("Primary", newSerial());
     await write(
       [
-        make("Input conversion", {
+        make("CST In", {
           type: "conversion",
-          input: null,
-          output: "daVinciIntermediate",
+          inputSpace: source.space,
+          inputGamma: source.gamma,
+          outputSpace: timeline.space,
+          outputGamma: timeline.gamma,
+          toneMapping: "none",
         }),
         corrector,
-        make("Output conversion", {
+        make("CST Out", {
           type: "conversion",
-          input: null,
-          output: "rec709A",
+          inputSpace: timeline.space,
+          inputGamma: timeline.gamma,
+          outputSpace: "rec709",
+          outputGamma: "rec709A",
+          toneMapping: "simple",
         }),
       ],
       corrector.id,
@@ -349,17 +319,22 @@ export function ColorWorkspace() {
               // A LUT node goes in at once; its file is chosen in the inspector.
               { label: "LUT", onSelect: () => insert({ type: "look", file: null, intensity: 1000 }) },
               {
-                label: "Color space conversion",
+                // Starts as the way out of the timeline's space, the one a chain most
+                // often still needs; both ends are set in the inspector.
+                label: "Color Space Transform",
                 onSelect: () =>
                   insert({
                     type: "conversion",
-                    input: null,
-                    output: "daVinciIntermediate",
+                    inputSpace: timeline.space,
+                    inputGamma: timeline.gamma,
+                    outputSpace: "rec709",
+                    outputGamma: "rec709A",
+                    toneMapping: "simple",
                   }),
               },
               ...(nodes.length
                 ? []
-                : [{ label: "Input → Serial → Output", onSelect: setupChain }]),
+                : [{ label: "CST In → Corrector → CST Out", onSelect: setupChain }]),
             ]
           : [
               {
@@ -447,8 +422,6 @@ export function ColorWorkspace() {
             <NodeInspector
               histogram={scope?.histograms[clip.id + "/" + node.id]}
               key={clip.id + node.id}
-              upstream={upstream}
-              upstreamFrom={upstreamFrom}
               node={node}
               disabled={locked}
               update={update}
@@ -483,25 +456,57 @@ export function ColorWorkspace() {
         <section className="color-graph" aria-label="Serial nodes">
           <header className="color-heading">
             <h2>Nodes</h2>
-            {/* Every graded sequence delivers Rec.709-A; one that does not yet is
-                offered the switch, and nothing else. */}
-            {sequence && sequence.managedColor !== "aces20Rec709AV1" && (
-              <div className="grade-mode">
-                <Button
-                  size="small"
-                  disabled={playing || isBrowserPreview}
-                  onClick={() =>
-                    void edit({
-                      type: "SetSequenceColor",
-                      sequenceId: sequence.id,
-                      configuration: "aces20Rec709AV1",
-                    })
-                  }
-                >
-                  Use Rec. 709-A
-                </Button>
-              </div>
-            )}
+            {/* The timeline colour space, as a project has one in Resolve: nodes work
+                on what reaches them, and exposure and white balance read what those
+                numbers are from here. A sequence without one still renders its older
+                colour effects, and is offered the switch. */}
+            {sequence &&
+              (sequence.timelineColor ? (
+                <div className="grade-mode">
+                  <Select
+                    ariaLabel="Timeline color space"
+                    disabled={playing || isBrowserPreview}
+                    options={colorSpaces}
+                    value={timeline.space}
+                    onChange={(space) =>
+                      void edit({
+                        type: "SetSequenceColor",
+                        sequenceId: sequence.id,
+                        configuration: { ...timeline, space: space as ColorSpace },
+                      })
+                    }
+                  />
+                  <Select
+                    ariaLabel="Timeline gamma"
+                    disabled={playing || isBrowserPreview}
+                    options={gammas}
+                    value={timeline.gamma}
+                    onChange={(gamma) =>
+                      void edit({
+                        type: "SetSequenceColor",
+                        sequenceId: sequence.id,
+                        configuration: { ...timeline, gamma: gamma as Gamma },
+                      })
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="grade-mode">
+                  <Button
+                    size="small"
+                    disabled={playing || isBrowserPreview}
+                    onClick={() =>
+                      void edit({
+                        type: "SetSequenceColor",
+                        sequenceId: sequence.id,
+                        configuration: defaultTimeline,
+                      })
+                    }
+                  >
+                    Use color nodes
+                  </Button>
+                </div>
+              ))}
             <span className="truncate">{clip?.name}</span>
             <div className="color-tools">
               {add}
@@ -555,31 +560,9 @@ export function ColorWorkspace() {
           <div className="color-chain">
             {clip && (
               <>
-                {managed && media ? (
-                  <div className="grade-source">
-                    <Select
-                      ariaLabel="Source input color profile"
-                      disabled={locked}
-                      options={keeping(
-                        [{ value: "auto", label: automatic }, ...cameraProfiles],
-                        tags?.inputOverride,
-                      )}
-                      value={tags?.inputOverride ?? "auto"}
-                      onChange={(profile) =>
-                        void edit({
-                          type: "SetMediaInputProfile",
-                          mediaId: media.id,
-                          profile:
-                            profile === "auto"
-                              ? null
-                              : (profile as InputProfile),
-                        })
-                      }
-                    />
-                  </div>
-                ) : (
-                  <span>Input</span>
-                )}
+                {/* What the file was shot in, where its camera says: a label, not a
+                    setting. The clip's first colour space transform is what reads it. */}
+                <span className="grade-target">{managed && media ? sourceLabel : "Input"}</span>
                 <i />
                 {nodes.map((n, i) => (
                   <Fragment key={n.id}>
@@ -636,11 +619,7 @@ export function ColorWorkspace() {
                   </Fragment>
                 ))}
                 <span className="grade-target">
-                  {sequence?.managedColor === "aces20Rec709AV1"
-                    ? "Rec. 709-A"
-                    : managed
-                      ? "Rec. 709 (BT.1886)"
-                      : "Output"}
+                  Output
                 </span>
               </>
             )}

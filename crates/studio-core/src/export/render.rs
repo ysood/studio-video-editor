@@ -432,7 +432,8 @@ fn build(
 
     let mut inputs = strings(&["-f", "lavfi", "-i"]);
     inputs.push(format!("color=c=black:s={w}x{h}:r={fps}:d={length_s}"));
-    let mut managed = sequence.managed_color.map(|color| ManagedFrames {
+    let mut managed = sequence.timeline_color.map(|timeline| ManagedFrames {
+        timeline,
         width: w,
         height: h,
         frames: window.len(),
@@ -446,7 +447,7 @@ fn build(
         piped: exact || managed::reference(),
         bakes: Vec::new(),
         encoding: if with_audio {
-            managed::Encoding::of(color)
+            managed::Encoding::Video
         } else {
             managed::Encoding::Still
         },
@@ -513,12 +514,12 @@ fn build(
                 let mut decode = common_args();
                 decode.push("-noautorotate".into());
                 decode.extend(inputs.drain(input_start..));
-                let (profile, decoding) = managed::interpretation(media, clip)?;
+                let decoding = managed::decoding(media)?;
                 let mut filters = Vec::new();
                 if clip.effect(EffectKind::ColorSpace).is_some()
                     || clip.effect(EffectKind::Lut).is_some()
                 {
-                    return Err(invalid(format!("{}: replace the legacy input conversion or LUT with a source profile or a LUT with declared spaces", clip.name)));
+                    return Err(invalid(format!("{}: replace the legacy input conversion or LUT effect with a color space transform or LUT node", clip.name)));
                 }
                 if clip.effect(EffectKind::Deinterlace).is_some() {
                     filters.push("yadif".into());
@@ -577,7 +578,6 @@ fn build(
                     into: piece.into,
                     length: piece.length,
                     held: piece.held,
-                    profile,
                     clip: clip.clone(),
                 });
                 continue;
@@ -591,15 +591,17 @@ fn build(
                     // In a managed sequence the clip's colour is one table, made from
                     // its nodes, and the graph only has to look it up.
                     let table = match managed.as_mut() {
-                        Some(frames) => managed::bake_for(media, clip, frames.encoding)?.map(
-                            |(bake, decoding)| {
-                                let path = bake.path.clone();
-                                if !frames.bakes.iter().any(|known| known.path == path) {
-                                    frames.bakes.push(bake);
-                                }
-                                (path, decoding)
-                            },
-                        ),
+                        Some(frames) => {
+                            managed::bake_for(media, clip, frames.timeline, frames.encoding)?.map(
+                                |(bake, decoding)| {
+                                    let path = bake.path.clone();
+                                    if !frames.bakes.iter().any(|known| known.path == path) {
+                                        frames.bakes.push(bake);
+                                    }
+                                    (path, decoding)
+                                },
+                            )
+                        }
                         None => None,
                     };
                     video_chain(
