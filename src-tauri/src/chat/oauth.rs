@@ -37,19 +37,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::error::{ChatError, ChatErrorCode, ChatResult};
-
-/// The provider. Every discovered endpoint is required to be on this origin.
-pub const ISSUER: &str = "https://auth.openai.com";
-
-/// What the tokens are for. Sent on every authorize, exchange and refresh, because the
-/// grant is scoped to it.
-pub const RESOURCE: &str = "https://api.openai.com/v1";
-
-/// The name a person will see in their ChatGPT settings, where they can revoke this.
-const AGENT_NAME: &str = "Studio";
-
-/// The client id used only until a real one is issued. Never stored, never exchanged.
-const FIRST_SIGN_IN: &str = "dynamic_agent_client";
+use super::provider::{AGENT_NAME, FIRST_SIGN_IN, ISSUER, RESOURCE};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 

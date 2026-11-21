@@ -17,8 +17,7 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use super::error::{ChatError, ChatErrorCode, ChatResult};
-
-const API: &str = "https://api.openai.com/v1";
+use super::provider::API;
 
 /// A model can think for a while before it says anything. Long enough to let it, short
 /// enough that a connection which has quietly died does not hang the panel forever.

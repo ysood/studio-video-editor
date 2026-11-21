@@ -15,6 +15,7 @@ mod client;
 pub mod credentials;
 mod error;
 mod oauth;
+mod provider;
 mod settings;
 mod turn;
 
@@ -27,28 +28,9 @@ use tauri::AppHandle;
 use client::ChatModel;
 use credentials::{ChatStatus, Credentials};
 pub use error::{ChatError, ChatErrorCode, ChatResult};
+pub use provider::{SCOPES, SCOPE_INFERENCE};
 use settings::ChatSettings;
 use turn::TurnEnd;
-
-/// Sign-in is through a person's own ChatGPT plan rather than an API key, so the scopes
-/// are the two halves of that: who you are, and permission to spend your plan.
-///
-/// `offline_access` is what makes a refresh token possible, which is what makes signing
-/// in once rather than every launch possible.
-pub const SCOPES: &[&str] = &[
-    "openid",
-    "profile",
-    "email",
-    "offline_access",
-    "resource.invoke",
-    SCOPE_INFERENCE,
-];
-
-/// The scope that actually permits inference against the plan.
-///
-/// Named on its own because it is the one that can be withheld while sign-in still
-/// succeeds, and that case needs saying differently from being signed out.
-pub const SCOPE_INFERENCE: &str = "chatgpt.tokens.use.direct";
 
 /// How long the browser half of sign-in may take before the listener gives up. Long
 /// enough to find a password and a second factor, short enough that a forgotten tab does
