@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 mod audio;
+mod effects;
 mod encode;
 mod graph;
 mod settings;

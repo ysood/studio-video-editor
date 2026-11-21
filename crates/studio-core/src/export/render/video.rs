@@ -11,6 +11,7 @@ use crate::time::Rational;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
+use super::effects::{self, Stage};
 use super::graph::*;
 
 /// The filters that move a keyframed clip's picture, frame by frame.
@@ -159,53 +160,30 @@ pub(crate) fn video_chain(
         Transform::IDENTITY
     };
     let mut chain: Vec<String> = Vec::new();
+    let (sx, sy) = t.scale_factor();
+    // Looked up once, and only for a clip that has lettering: it reads the font
+    // directories, which is not work to do for a clip with no text on it.
+    let font = clip.effect(EffectKind::Text).and_then(|_| title_font());
+    let effects = effects::Context {
+        // A clip that reads a table carries its colour and tone curve in it.
+        baked: table.is_some(),
+        // The picture is drawn at the frame height times the clip's own scale, and
+        // lettering is sized against what it is drawn on.
+        height: f64::from(h) * sy,
+        font: font.as_deref(),
+    };
+    let at = |stage| effects::at(stage, &clip.effects, &effects);
 
-    if let Some(Effect::ColorSpace { from }) = clip.effect(EffectKind::ColorSpace) {
-        // First of all: everything after this, the grade included, is meant for
-        // Rec. 709 pictures and would be working on the wrong colours otherwise.
-        chain.extend(to_rec709(*from));
-    }
-    if clip.effect(EffectKind::Deinterlace).is_some() {
-        chain.push("yadif".into());
-    }
+    chain.extend(at(Stage::Space));
+    chain.extend(at(Stage::Fields));
     retime(&mut chain, piece, still, fps, rate);
-    for effect in &clip.effects {
-        match effect {
-            Effect::Denoise { strength } => {
-                let spatial = units(*strength) * 8.0;
-                let temporal = spatial * 1.5;
-                chain.push(format!(
-                    "hqdn3d={spatial:.3}:{:.3}:{temporal:.3}:{:.3}",
-                    spatial * 0.75,
-                    temporal * 0.75
-                ));
-            }
-            Effect::Stabilize => chain.push("deshake".into()),
-            // Named rather than swept up, here and in the two matches below, so that a
-            // new effect does not compile until somebody has decided where in the chain
-            // it goes. A wildcard would store it, validate it, show it in the panel and
-            // quietly never render it.
-            Effect::Deinterlace
-            | Effect::ColorSpace { .. }
-            | Effect::Color { .. }
-            | Effect::Curves { .. }
-            | Effect::Lut { .. }
-            | Effect::Blur { .. }
-            | Effect::Sharpen { .. }
-            | Effect::ChromaKey { .. }
-            | Effect::Mask { .. }
-            | Effect::Text { .. }
-            | Effect::Pan { .. }
-            | Effect::Loudness { .. } => {}
-        }
-    }
+    chain.extend(at(Stage::Clean));
     // Fit to the frame first, exactly as before transforms existed, so an identity
     // transform draws the picture it always drew. The transform then works in that
     // fitted space, which makes it mean the same thing whatever the source size is.
     chain.push(format!(
         "scale={w}:{h}:force_original_aspect_ratio=decrease"
     ));
-    let (sx, sy) = t.scale_factor();
     if sx != 1.0 || sy != 1.0 {
         // Even and never zero: 4:2:0 chroma is sampled in pairs.
         chain.push(format!(
@@ -213,57 +191,7 @@ pub(crate) fn video_chain(
         ));
     }
     chain.push("setsar=1".into());
-    // A clip that reads a table carries its colour and tone curve in it, worked out
-    // in scene light the way a master is; done again here they would be done twice.
-    let baked = table.is_some();
-    for effect in &clip.effects {
-        match effect {
-            Effect::Color { .. } | Effect::Curves { .. } if baked => {}
-            Effect::Color {
-                brightness,
-                contrast,
-                saturation,
-                gamma,
-            } => chain.push(format!(
-                "eq=brightness={:.3}:contrast={:.3}:saturation={:.3}:gamma={:.3}",
-                units(*brightness),
-                units(*contrast),
-                units(*saturation),
-                units(*gamma)
-            )),
-            // The path was checked when the effect was set: absolute, and free of
-            // every character that would end the option or the filter.
-            Effect::Lut { path } => chain.push(format!("lut3d=file='{path}'")),
-            Effect::Blur { radius } => chain.push(format!("gblur=sigma={:.3}", units(*radius))),
-            Effect::Sharpen { amount } => {
-                chain.push(format!("unsharp=5:5:{:.3}:5:5:0", units(*amount)))
-            }
-            Effect::Curves {
-                shadows,
-                midtones,
-                highlights,
-                red,
-                green,
-                blue,
-            } => chain.push(tone_curve(
-                Tone {
-                    shadows: *shadows,
-                    midtones: *midtones,
-                    highlights: *highlights,
-                },
-                [*red, *green, *blue],
-            )),
-            Effect::Deinterlace
-            | Effect::ColorSpace { .. }
-            | Effect::Denoise { .. }
-            | Effect::Stabilize
-            | Effect::ChromaKey { .. }
-            | Effect::Mask { .. }
-            | Effect::Text { .. }
-            | Effect::Pan { .. }
-            | Effect::Loudness { .. } => {}
-        }
-    }
+    chain.extend(at(Stage::Grade));
     if clip.keyframes.first().is_some_and(|k| k.color.is_some()) {
         // A colour that changes over the clip: the same filter a colour effect is,
         // with each number worked out again for every frame. Where a still grade
@@ -297,35 +225,9 @@ pub(crate) fn video_chain(
         None => append_color_nodes(&mut chain, &clip.color_nodes),
     }
     chain.push("format=yuva420p".into());
-    if let Some(Effect::ChromaKey {
-        color,
-        similarity,
-        blend,
-    }) = clip.effect(crate::effect::EffectKind::ChromaKey)
-    {
-        chain.push(format!(
-            "chromakey=0x{:02X}{:02X}{:02X}:{:.3}:{:.3}",
-            color.r,
-            color.g,
-            color.b,
-            units(*similarity),
-            units(*blend)
-        ));
-    }
-    if let Some(effect) = clip.effect(EffectKind::Mask) {
-        // After the key, on the same alpha channel, so what the key removed stays
-        // removed and the mask takes away more.
-        chain.push(mask(effect));
-    }
-    if let Some(effect) = clip.effect(crate::effect::EffectKind::Text) {
-        // After the key, so lettering is not keyed, and before the turn and the
-        // fades, so it turns and fades as part of the picture it is on.
-        chain.push(draw_text(
-            effect,
-            f64::from(h) * sy,
-            title_font().as_deref(),
-        ));
-    }
+    chain.extend(at(Stage::Key));
+    chain.extend(at(Stage::Matte));
+    chain.extend(at(Stage::Marks));
     chain.extend(motion(piece, w, h));
     if t.rotation != 0 {
         // rotw and roth grow the frame to hold the turned picture, and the corners it

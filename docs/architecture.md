@@ -30,7 +30,7 @@ Last verified: 2026-11-20
 │  persist.rs versioned JSON  probe.rs    ffprobe JSON to MediaAsset           │
 │  query.rs   reading         select.rs   naming things in text, not uuids     │
 │  units.rs   the fixed point scalar  compositing.rs where a picture lands      │
-│  export/    otio.rs  fcp7.rs  render.rs (FFmpeg plan)  package.rs (conform)  │
+│  export/    otio.rs  fcp7.rs  render/ (FFmpeg plan)  package.rs (conform)   │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
