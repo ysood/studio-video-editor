@@ -8,6 +8,7 @@ import { videoAt } from "../playback/resolve";
 import { clearExactFrame, type FrameState } from "../playback/exactFrame";
 import { playsGraded } from "../playback/nativeViewer";
 import type { Clip } from "../bindings/Clip";
+import type { MediaAsset } from "../bindings/MediaAsset";
 import { ShotStrip, ordinal } from "./ShotStrip";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -40,6 +41,32 @@ import "./color.css";
 /** How long the playhead rests before its scopes are worked out, so a scrub is not a
  *  read of every frame it passes. */
 const SCOPE_REST_MS = 120;
+
+/** What each file's camera said it shot in, asked once per media and window. */
+const cameraAnswers = new Map<string, Promise<InputProfile | null>>();
+
+/**
+ * What a clip's camera says it recorded, from metadata it wrote into the file: a Sony
+ * S-Log3 clip names itself there and nowhere else. Null while asking and when silent.
+ */
+function useCameraProfile(media: MediaAsset | undefined): InputProfile | null {
+  const [answer, setAnswer] = useState<{ id: string; profile: InputProfile | null } | null>(null);
+  const id = media?.kind === "video" ? media.id : null;
+  useEffect(() => {
+    if (!id || isBrowserPreview) return;
+    let asking = cameraAnswers.get(id);
+    if (!asking) {
+      asking = ipc.mediaCameraProfile(id).catch(() => null);
+      cameraAnswers.set(id, asking);
+    }
+    let current = true;
+    void asking.then((profile) => current && setAnswer({ id, profile }));
+    return () => {
+      current = false;
+    };
+  }, [id]);
+  return answer?.id === id ? answer.profile : null;
+}
 
 export function ColorWorkspace() {
   const sequence = useActiveSequence();
@@ -107,8 +134,10 @@ export function ColorWorkspace() {
     (asset) => asset.id === clip?.source.mediaId,
   );
   const tags = media?.video?.color;
-  const automatic =
-    tags?.primaries === "bt709" && tags?.transfer === "bt709"
+  const camera = useCameraProfile(media);
+  const automatic = camera
+    ? "Camera · " + (cameraProfiles.find((p) => p.value === camera)?.label ?? camera)
+    : tags?.primaries === "bt709" && tags?.transfer === "bt709"
       ? "Detected · Rec. 709"
       : tags?.primaries === "bt709" && tags?.transfer === "srgb"
         ? "Detected · sRGB"
@@ -125,6 +154,7 @@ export function ColorWorkspace() {
     .find((n) => n.enabled && n.operation.type === "conversion");
   const sourceProfile =
     tags?.inputOverride ??
+    camera ??
     (tags?.transfer === "srgb" || media?.kind === "image"
       ? "srgbGraphic"
       : automatic.includes("Rec. 709")
@@ -230,7 +260,12 @@ export function ColorWorkspace() {
       // read as the space the chain is in where it is put until told otherwise.
       if (replace && node?.operation.type === "look") {
         const op = node.operation;
-        const file = { ...op.file, path, sha256: await ipc.lutDigest(path) };
+        // A first file reads as the space the chain is in here; a new file keeps the
+        // spaces the last one was set to.
+        const sha256 = await ipc.lutDigest(path);
+        const file = op.file
+          ? { ...op.file, path, sha256 }
+          : { path, input: gradedIn, output: gradedIn, sha256 };
         update({ ...node, operation: { ...op, file } });
       } else if (managed) {
         // It goes after the selected node, so after a conversion it is in that space.
@@ -311,7 +346,8 @@ export function ColorWorkspace() {
                 label: "Serial corrector",
                 onSelect: () => insert(newSerial()),
               },
-              { label: "LUT…", onSelect: () => void pickLut(false) },
+              // A LUT node goes in at once; its file is chosen in the inspector.
+              { label: "LUT", onSelect: () => insert({ type: "look", file: null, intensity: 1000 }) },
               {
                 label: "Color space conversion",
                 onSelect: () =>

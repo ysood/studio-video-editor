@@ -24,37 +24,44 @@ export function LookInspector({
   chooseLut: () => void;
 }) {
   const at = (intensity: number) => ({ ...op, intensity: Math.round(intensity * 10) });
+  const file = op.file;
   return (
     <div className="conversion-controls">
       <Field label="LUT file">
-        <Button disabled={disabled} title={op.file.path} onClick={chooseLut}>
-          <span className="truncate">{op.file.path.split("/").pop()}</span>
+        <Button disabled={disabled} title={file?.path} onClick={chooseLut}>
+          <span className="truncate">{file ? file.path.split("/").pop() : "Choose file…"}</span>
         </Button>
       </Field>
-      {(["input", "output"] as const).map((key) => (
-        <Field key={key} label={key === "input" ? "LUT expects" : "LUT produces"}>
-          <Select
-            ariaLabel={"LUT " + key}
+      {/* Until a file is chosen the node passes the picture through, and there is
+          nothing yet for the spaces or the intensity to say. */}
+      {file && (
+        <>
+          {(["input", "output"] as const).map((key) => (
+            <Field key={key} label={key === "input" ? "LUT expects" : "LUT produces"}>
+              <Select
+                ariaLabel={"LUT " + key}
+                disabled={disabled}
+                options={keeping(lutSpaces, file[key])}
+                value={file[key]}
+                onChange={(v) => commit({ ...op, file: { ...file, [key]: v as typeof file.input } })}
+              />
+            </Field>
+          ))}
+          <Param
+            label="Intensity"
+            unit="%"
             disabled={disabled}
-            options={keeping(lutSpaces, op.file[key])}
-            value={op.file[key]}
-            onChange={(v) => commit({ ...op, file: { ...op.file, [key]: v as Look["file"]["input"] } })}
+            value={op.intensity / 10}
+            min={0}
+            max={100}
+            step={1}
+            precision={0}
+            resetTo={100}
+            onChange={(v) => preview?.(at(v))}
+            onCommit={(v) => commit(at(v))}
           />
-        </Field>
-      ))}
-      <Param
-        label="Intensity"
-        unit="%"
-        disabled={disabled}
-        value={op.intensity / 10}
-        min={0}
-        max={100}
-        step={1}
-        precision={0}
-        resetTo={100}
-        onChange={(v) => preview?.(at(v))}
-        onCommit={(v) => commit(at(v))}
-      />
+        </>
+      )}
     </div>
   );
 }

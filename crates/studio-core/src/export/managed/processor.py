@@ -325,7 +325,8 @@ def faded_film(scene, amount):
 def look_node(scene, op):
     # A creative LUT, blended with the picture before it in the LUT's own output
     # encoding by its intensity.
-    if not op["intensity"]:
+    # A LUT node waiting for its file passes the picture through.
+    if not op["intensity"] or not op.get("file"):
         return scene
     graded = apply_look(scene.copy(), op["file"])
     if op["intensity"] < 1000:

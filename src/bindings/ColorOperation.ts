@@ -39,4 +39,4 @@ hueCurves: HueCurves,
 /**
  * Shadows, midtones and highlights wheels, applied after the curves.
  */
-rangeWheels: [RangeWheel, RangeWheel, RangeWheel], } | { "type": "look", file: FileLook, intensity: number, } | { "type": "conversion", input: LutSpace | null, output: LutSpace, } | { "type": "balance", shadows: ColorWheel, midtones: ColorWheel, highlights: ColorWheel, } | { "type": "correction", grade: Grade, } | { "type": "curves", master: Tone, red: Tone, green: Tone, blue: Tone, } | { "type": "lut", path: string, };
+rangeWheels: [RangeWheel, RangeWheel, RangeWheel], } | { "type": "look", file: FileLook | null, intensity: number, } | { "type": "conversion", input: LutSpace | null, output: LutSpace, } | { "type": "balance", shadows: ColorWheel, midtones: ColorWheel, highlights: ColorWheel, } | { "type": "correction", grade: Grade, } | { "type": "curves", master: Tone, red: Tone, green: Tone, blue: Tone, } | { "type": "lut", path: string, };

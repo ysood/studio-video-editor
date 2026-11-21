@@ -24,6 +24,7 @@ import type { JobFinished } from "../bindings/JobFinished";
 import type { JobProgress } from "../bindings/JobProgress";
 import type { MenuAction } from "../bindings/MenuAction";
 import type { Filmstrip } from "../bindings/Filmstrip";
+import type { InputProfile } from "../bindings/InputProfile";
 import type { Peaks } from "../bindings/Peaks";
 import type { Recent } from "../bindings/Recent";
 import type { RenderSettings } from "../bindings/RenderSettings";
@@ -85,6 +86,9 @@ export const ipc = {
    * that. Null when the media has no audio, which is an answer and not a failure.
    */
   mediaPeaks: (mediaId: string) => invoke<Peaks | null>("media_peaks", { mediaId }),
+  /** What the camera says a video was shot in, from its own metadata; null when silent. */
+  mediaCameraProfile: (mediaId: string) =>
+    invoke<InputProfile | null>("media_camera_profile", { mediaId }),
   /**
    * A strip of frames across one video, for its bin tile, drawn by FFmpeg on the first
    * ask and cached on disk after that. Null for anything that is not a video.

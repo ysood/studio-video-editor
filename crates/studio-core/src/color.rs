@@ -51,9 +51,9 @@ pub enum ColorOperation {
     },
     /// A creative lookup table in a managed sequence, read between the encodings it
     /// expects and produces, and blended with the picture before it by `intensity`
-    /// (thousandths, 0 to 1000).
+    /// (thousandths, 0 to 1000). Without a file yet it passes the picture through.
     Look {
-        file: FileLook,
+        file: Option<FileLook>,
         intensity: u16,
     },
     /// An omitted input follows the upstream signal. An explicit input assigns an encoding.
@@ -283,7 +283,9 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
                     && range_wheels.iter().all(RangeWheel::valid)
             }
             ColorOperation::Conversion { .. } => true,
-            ColorOperation::Look { file, intensity } => file.valid() && *intensity <= 1000,
+            ColorOperation::Look { file, intensity } => {
+                file.as_ref().is_none_or(FileLook::valid) && *intensity <= 1000
+            }
             ColorOperation::Balance {
                 shadows,
                 midtones,
@@ -406,7 +408,11 @@ mod tests {
         assert_eq!(tone.faded_film, 250);
         assert_eq!((range_wheels[0].hue, range_wheels[0].strength), (200, 400));
         assert_eq!((range_wheels[2].hue, range_wheels[2].strength), (40, 300));
-        let ColorOperation::Look { file, intensity } = &nodes[1].operation else {
+        let ColorOperation::Look {
+            file: Some(file),
+            intensity,
+        } = &nodes[1].operation
+        else {
             panic!("then the look");
         };
         assert_eq!((file.path.as_str(), *intensity), ("/luts/film.cube", 600));

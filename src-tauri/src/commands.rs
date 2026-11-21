@@ -1171,6 +1171,29 @@ pub fn font_families(app: AppHandle) -> Vec<String> {
     }
 }
 
+/// What the camera says a video in the bin was shot in, from metadata it wrote into
+/// the file (Sony's NonRealTimeMeta). None when it says nothing the editor reads.
+/// Takes a media id, so the path comes from the document and not from the window.
+#[tauri::command(async)]
+pub fn media_camera_profile(
+    media_id: studio_core::MediaId,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<studio_core::color_management::InputProfile>> {
+    let path = {
+        let slot = state.session();
+        let session = slot
+            .as_ref()
+            .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
+        let media = session.editor.project().media(media_id).ok_or_else(|| {
+            CommandError::new(ErrorCode::NotFound, "that media is not in the bin")
+        })?;
+        media.path.clone()
+    };
+    Ok(studio_core::color_management::camera_profile(
+        std::path::Path::new(&path),
+    ))
+}
+
 /// Fingerprint a LUT selected by the file picker so relinking can verify its contents.
 #[tauri::command(async)]
 pub fn lut_digest(path: String) -> CommandResult<String> {

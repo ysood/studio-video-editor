@@ -78,7 +78,13 @@ pub(crate) fn interpretation(
         });
     let profile = if let Some(space) = declared {
         space
-    } else if let Some(profile) = color.input_override.or(color.detected()) {
+    } else if let Some(profile) = color
+        .input_override
+        // What the camera says it shot outranks the standard tags, which a camera
+        // recording log can leave empty or fill with the container's Rec.709.
+        .or_else(|| crate::color_management::camera_profile(std::path::Path::new(&media.path)))
+        .or(color.detected())
+    {
         match profile {
             InputProfile::SrgbGraphic => LutSpace::SrgbGraphic,
             InputProfile::FinishedRec709 => LutSpace::FinishedRec709,

@@ -253,6 +253,8 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        // v22 lets a LUT node exist before its file is chosen (`file` may be null).
+        // Every LUT node already written has one, so nothing changes.
         if version == 20 {
             // v21 makes a creative LUT a node of its own and folds the Creative section
             // into the rest of the corrector: its saturation into Basic's (both are the
