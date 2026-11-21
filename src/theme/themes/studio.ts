@@ -40,20 +40,17 @@ export const studioTheme: Theme = {
 
   color: {
     grade: { red: "#f36a73", green: "#69d599", blue: "#719fff", yellow: "#efc969", cyan: "#68d8db", magenta: "#d182ee" },
-    // The window is black and the panels are cards on it, a step up, with the window
-    // showing in the gaps between them: a panel is told from its neighbour by that
-    // gap and a corner, and no line is drawn anywhere in the frame.
+    // Black throughout. A panel is the window's own black inside a faint outline with
+    // a corner, and the window shows in the gaps between panels. Lifting the panels to
+    // a grey so they would read as cards was tried: it made most of the screen grey,
+    // which is the wrong way round on a tool for looking at a picture.
     //
-    // Inside a panel the same rule holds. A field is a fill a step above the panel and
-    // has no outline, and what is pressed (a quiet button, the chosen segment) is a
-    // step above that. Three greys, each meaning one thing, in place of one black
-    // divided up by hairlines.
+    // Inside a panel nothing is ruled. A field is a faint fill with no outline, and
+    // what is pressed (a quiet button, the chosen segment) is a step above that.
     surface: {
       base: ohm.paper,
       gutter: ohm.paper,
-      // No darker than this: at a step lower the cards could not be told from the
-      // window, and the gaps between them, which are the whole of the layout, went.
-      panel: ohm.menu,
+      panel: ohm.paper,
       raised: ohm.lift,
       // Translucent, as the states and hairlines are, so a field is the same step up
       // from whatever it sits on.
@@ -129,7 +126,7 @@ export const studioTheme: Theme = {
 
     // Neutral around the picture and black behind it. Nothing else may sit here.
     viewer: {
-      surround: ohm.menu,
+      surround: ohm.paper,
       matte: ohm.paper,
     },
 
@@ -148,7 +145,7 @@ export const studioTheme: Theme = {
   // to black.
   surfaces: {
     well: { surface: { panel: ohm.wash, raised: ohm.line, input: ohm.panel } },
-    stage: { surface: { base: ohm.paper, panel: ohm.menu } },
+    stage: { surface: { base: ohm.paper, panel: ohm.paper } },
   },
 
   font: {

@@ -174,23 +174,23 @@ and on the stage, and a hairline never has to be re-picked per surface.
 
 ## Depth
 
-The window is black, and every panel is a card on it: a step up in grey, a 12px corner,
-and the window showing in an 8px gap round it. Panels are told apart by that gap. No
-line is drawn between panels, under a header, between the sections of a panel, or
-round a field. A window of forty controls drawn as outlines inside ruled boxes was
-mostly lines, and that, not the amount in it, is what read as clutter.
+The window is black, and so is every panel: a panel is the window's own black inside a
+faint outline (`border.strong`) with a 12px corner, and the window shows in an 8px gap
+round it. Lifting the panels to a grey so they read as cards was tried and taken out; it
+made most of the screen grey. The outline is the one line the frame draws. No line is
+drawn under a header, between the sections of a panel, or round a field.
 
 | Surface | Value | What is on it |
 |---|---|---|
-| base (`ohm.paper`) | `#000000` | the window, the top bar, the gaps, the stage of the viewer and timeline |
-| panel (`ohm.menu`) | `#111111` | every panel body and its header |
+| base, panel (`ohm.paper`) | `#000000` | the window, the top bar, every panel, the stage |
 | field (`ohm.inkFill`) | ink at 4.5% | an input, a select, a search box, a switcher's trough |
 | raised (`ohm.lift`) | `#202020` | what is pressed: a quiet button, the chosen segment, a slider's rail |
 | overlay (`ohm.wash`) | `#171717` | menus and dialogs, with a shadow |
 
-Three greys, each meaning one thing. The gap between docked panels is `space[4]`, made in
-`styles.css` by each panel's cell keeping half of it on every side. The Color page is one docked
-panel made of several regions, and gives each the same card and gap in `color.css`.
+The gap between docked panels is `space[4]`, made in `styles.css` by each panel's cell
+keeping half of it on every side; Dockview's own root is cleared there, since it paints
+itself in the panel colour and would fill the gaps. The Color page is one docked panel
+made of several regions, and gives each the same outline and gap in `color.css`.
 
 The value beside a slider is the exception among fields: a plain number with no fill,
 which becomes a field under the pointer and while it is typed in. A checkbox keeps the

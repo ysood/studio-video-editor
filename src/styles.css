@@ -142,9 +142,9 @@
   display: none;
 }
 
-/* A dock group is a card: the panel's surface, a corner, and the window showing in the
-   gap round it. Panels are told apart by that gap and not by a hairline, so nothing in
-   the frame is a drawn line.
+/* A dock group is a card: a faint outline with a corner, on the same black as the
+   window, and a gap round it. The outline is the one line the frame draws; nothing is
+   ruled inside a panel.
 
    The gap is made here, by each panel's cell keeping half of it on every side, and not
    by Dockview's own `gap` option: that one is laid out in script, and in the desktop
@@ -157,7 +157,14 @@
 
 .app .dv-groupview {
   overflow: hidden;
+  border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-panel);
+}
+
+/* Dockview paints its own root in the panel colour, under the gaps. Clear, so what
+   shows between two panels is the window. */
+.app .dv-dockview {
+  background: none;
 }
 
 /* A floating group is an overlay, not a panel in the grid, and it has to say so: it sits
