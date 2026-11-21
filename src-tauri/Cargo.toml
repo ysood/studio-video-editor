@@ -46,7 +46,7 @@ all = { level = "warn", priority = -1 }
 objc2 = "0.6"
 block2 = "0.6"
 dispatch2 = "0.3"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSGeometry", "NSArray", "NSData", "NSValue"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSGeometry", "NSArray", "NSData", "NSValue", "NSDictionary"] }
 objc2-app-kit = { version = "0.3", features = [
   "NSView", "NSWindow", "NSResponder", "NSGraphics", "NSEvent", "NSImage", "NSFontManager", "block2",
 ] }
@@ -59,6 +59,9 @@ objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 objc2-av-foundation = { version = "0.3", features = [
   "AVPlayer", "AVPlayerItem", "AVPlayerLayer", "AVAsset", "AVAssetTrack",
   "AVComposition", "AVCompositionTrack", "AVMediaFormat",
-  "AVVideoComposition", "AVVideoCompositing", "AVAudioMix",
-  "objc2-core-media", "objc2-core-foundation", "objc2-quartz-core", "block2", "dispatch2",
+  "AVVideoComposition", "AVVideoCompositing", "AVAudioMix", "AVPlayerItemOutput",
+  "objc2-core-media", "objc2-core-foundation", "objc2-core-video", "objc2-quartz-core", "block2", "dispatch2",
 ] }
+# The player's own frames, read back small: what the scopes and the node pictures
+# measure, so they cost a copy and not a second decode.
+objc2-core-video = { version = "0.3", features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }

@@ -33,8 +33,8 @@ use objc2_av_foundation::{
     AVAudioMixInputParameters, AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo, AVMutableAudioMix,
     AVMutableAudioMixInputParameters, AVMutableComposition, AVMutableCompositionTrack,
     AVMutableVideoComposition, AVMutableVideoCompositionInstruction,
-    AVMutableVideoCompositionLayerInstruction, AVPlayer, AVPlayerItem, AVPlayerLayer, AVURLAsset,
-    AVVideoCompositionLayerInstruction,
+    AVMutableVideoCompositionLayerInstruction, AVPlayer, AVPlayerItem, AVPlayerItemVideoOutput,
+    AVPlayerLayer, AVURLAsset, AVVideoCompositionLayerInstruction,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
@@ -335,6 +335,37 @@ struct Surface {
     observer: RefCell<Option<Retained<AnyObject>>>,
     /// The mouse monitor, held for as long as it should fire.
     pointer: RefCell<Option<Retained<AnyObject>>>,
+    /// Hands back the frames of the item now playing, small, for the scopes.
+    output: RefCell<Option<Retained<AVPlayerItemVideoOutput>>>,
+    /// The colour table the picture is wearing, as numbers: what a frame read back is
+    /// taken through to be the picture on screen.
+    table: RefCell<Option<Table>>,
+}
+
+/// A colour table as numbers: points a side, and three values to a point, red fastest.
+pub type Table = std::sync::Arc<(usize, Vec<f32>)>;
+
+/// A frame of the player's picture as it is before its colour table, read back small,
+/// with the table it is shown through.
+pub struct PlayerFrame {
+    /// The time of the frame, which while a seek is still landing is the one from
+    /// before it.
+    pub shown_us: i64,
+    pub width: usize,
+    pub height: usize,
+    /// 16 bit RGB, three to a pixel.
+    pub rgb: Vec<u16>,
+    pub table: Option<Table>,
+}
+
+/// The size frames are read back at: more samples than a scope's columns can show.
+pub const FRAME_SAMPLE: (usize, usize) = (512, 256);
+
+fn micros(time: CMTime) -> Option<i64> {
+    if !time.flags.contains(CMTimeFlags::Valid) || time.timescale <= 0 {
+        return None;
+    }
+    i64::try_from(i128::from(time.value) * 1_000_000 / i128::from(time.timescale)).ok()
 }
 
 impl Surface {
@@ -372,6 +403,8 @@ impl Surface {
             view,
             player,
             source_item: RefCell::default(),
+            output: RefCell::default(),
+            table: RefCell::default(),
             seek: RefCell::default(),
             play_after_seek: Cell::new(false),
             picture,
@@ -718,6 +751,7 @@ impl Surface {
             unsafe { item.setAudioMix(Some(&mix)) };
         }
         self.seek.borrow_mut().replace_item();
+        self.watch(&item);
         unsafe { self.player.replaceCurrentItemWithPlayerItem(Some(&item)) };
         // Replacing the item rewinds the player to zero. Put it back under the playhead,
         // here rather than from the UI, so the seek cannot race the swap.
@@ -1142,6 +1176,99 @@ impl Surface {
     /// Report the player's own clock. AVFoundation is the only timekeeper: the UI used
     /// to advance the playhead from wall time, which drifted from the picture and
     /// disagreed with it about where playback restarts.
+    /// Ask an item for its frames back, small and as 8 bit BGRA: after its video
+    /// composition, so they are the picture the player shows, before the colour table
+    /// the layer lays over it. Measured on a 4K camera file, a frame is there about 20
+    /// milliseconds after a seek and its values are the file's own to within a level.
+    fn watch(&self, item: &AVPlayerItem) {
+        use objc2::AllocAnyThread;
+        use objc2_core_video::{
+            kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+            kCVPixelFormatType_32BGRA,
+        };
+        use objc2_foundation::{NSDictionary, NSNumber};
+        // Safety: the keys are constant strings, and a CFString is an NSString.
+        let key = |key: &'static objc2_core_foundation::CFString| -> &'static NSString {
+            unsafe { &*std::ptr::from_ref(key).cast::<NSString>() }
+        };
+        let keys = unsafe {
+            [
+                key(kCVPixelBufferPixelFormatTypeKey),
+                key(kCVPixelBufferWidthKey),
+                key(kCVPixelBufferHeightKey),
+            ]
+        };
+        let values = [
+            NSNumber::new_u32(kCVPixelFormatType_32BGRA),
+            NSNumber::new_isize(FRAME_SAMPLE.0 as isize),
+            NSNumber::new_isize(FRAME_SAMPLE.1 as isize),
+        ];
+        let values: Vec<&AnyObject> = values.iter().map(|n| -> &AnyObject { n }).collect();
+        let attributes: Retained<NSDictionary<NSString, AnyObject>> =
+            NSDictionary::from_slices(&keys, &values);
+        // Safety: a dictionary of pixel buffer attributes, which is what it takes.
+        let output = unsafe {
+            AVPlayerItemVideoOutput::initWithPixelBufferAttributes(
+                AVPlayerItemVideoOutput::alloc(),
+                Some(&attributes),
+            )
+        };
+        unsafe { item.addOutput(&output) };
+        self.output.replace(Some(output));
+    }
+
+    /// The frame the player is showing, read back, or None before there is one.
+    fn frame(&self) -> Option<PlayerFrame> {
+        use objc2_core_video::{
+            CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
+            CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+            CVPixelBufferUnlockBaseAddress,
+        };
+        let output = self.output.borrow();
+        let output = output.as_ref()?;
+        let item = unsafe { self.player.currentItem() }?;
+        let now = unsafe { item.currentTime() };
+        let mut shown = now;
+        // Safety: `shown` is a valid place for the frame's time to be written.
+        let buffer =
+            unsafe { output.copyPixelBufferForItemTime_itemTimeForDisplay(now, &mut shown) }?;
+        // Safety: the base address is read only between the lock and the unlock, and
+        // for no more than the rows and bytes the buffer says it has.
+        let (width, height, rgb) = unsafe {
+            if CVPixelBufferLockBaseAddress(&buffer, CVPixelBufferLockFlags::ReadOnly) != 0 {
+                return None;
+            }
+            let (width, height) = (
+                CVPixelBufferGetWidth(&buffer),
+                CVPixelBufferGetHeight(&buffer),
+            );
+            let stride = CVPixelBufferGetBytesPerRow(&buffer);
+            let base = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
+            let mut rgb = Vec::with_capacity(width * height * 3);
+            if !base.is_null() && stride >= width * 4 {
+                for y in 0..height {
+                    let row = std::slice::from_raw_parts(base.add(y * stride), width * 4);
+                    for pixel in row.chunks_exact(4) {
+                        // BGRA to RGB, eight bits spread over sixteen.
+                        rgb.extend([pixel[2], pixel[1], pixel[0]].map(|v| u16::from(v) * 257));
+                    }
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::ReadOnly);
+            (width, height, rgb)
+        };
+        if rgb.len() != width * height * 3 || rgb.is_empty() {
+            return None;
+        }
+        Some(PlayerFrame {
+            shown_us: micros(shown)?,
+            width,
+            height,
+            rgb,
+            table: self.table.borrow().clone(),
+        })
+    }
+
     fn observe(&self, on_time: impl Fn(i64) + 'static) {
         if self.observer.borrow().is_some() {
             return;
@@ -1258,11 +1385,9 @@ fn table_space() -> Option<objc2_core_foundation::CFRetained<objc2_core_graphics
     }
 }
 
-/// A `.cube` file as the filter that applies it, or None if it cannot be read as one.
-///
-/// The numbers in a table are video values in and out, and the filter is given the
-/// colour space they are in: without one Core Image would read them as linear light.
-fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
+/// A `.cube` file's table as numbers: its size, and three values to a point with red
+/// fastest. None if it cannot be read as one.
+fn read_cube(path: &str) -> Option<(usize, Vec<f32>)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut size = 0usize;
     let mut values: Vec<f32> = Vec::new();
@@ -1280,11 +1405,13 @@ fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
         };
         values.extend([r, g, b]);
     }
-    cube_filter(size, &values)
+    (size >= 2 && values.len() == size * size * size * 3).then_some((size, values))
 }
 
 /// A table of `size` points a side, three values to a point with red fastest, as the
-/// filter that applies it.
+/// filter that applies it. The numbers are video values in and out, and the filter is
+/// given the colour space they are in: without one Core Image would read them as
+/// linear light.
 fn cube_filter(size: usize, values: &[f32]) -> Option<Retained<AnyObject>> {
     if size < 2 || values.len() != size * size * size * 3 {
         return None;
@@ -1320,21 +1447,33 @@ fn cube_filter(size: usize, values: &[f32]) -> Option<Retained<AnyObject>> {
 /// The graphics card does the looking up, on frames the player has already decoded, so
 /// a grade is seen while the picture plays and the moment it changes.
 pub fn set_table(ns_window: *mut c_void, path: Option<String>) {
-    wear(ns_window, path.as_deref().and_then(table_filter));
+    wear(ns_window, path.as_deref().and_then(read_cube));
 }
 
 /// Lay a table given as numbers over the player's picture: one made for a grade that
 /// is still being dragged, which never touches the disk.
 pub fn set_table_values(ns_window: *mut c_void, size: usize, values: Vec<f32>) {
-    wear(ns_window, cube_filter(size, &values));
+    wear(ns_window, Some((size, values)));
 }
 
-fn wear(ns_window: *mut c_void, filter: Option<Retained<AnyObject>>) {
+fn wear(ns_window: *mut c_void, table: Option<(usize, Vec<f32>)>) {
     with_surface(ns_window, |surface, _| {
+        let filter = table
+            .as_ref()
+            .and_then(|(size, values)| cube_filter(*size, values));
         let filters = filter.map(|filter| NSArray::from_retained_slice(&[filter]));
         // Safety: the array holds CIFilters, which is what a layer's filters are.
         unsafe { surface.picture.setFilters(filters.as_deref()) };
+        // Kept as numbers too, so a frame read back can be taken through the same table.
+        surface.table.replace(table.map(std::sync::Arc::new));
     });
+}
+
+/// The frame the player is showing and the table it is shown through. Main thread.
+pub fn frame(ns_window: *mut c_void) -> Option<PlayerFrame> {
+    let mut frame = None;
+    with_surface(ns_window, |surface, _| frame = surface.frame());
+    frame
 }
 
 pub fn set_review(ns_window: *mut c_void, path: &str, at_us: i64) {
@@ -1343,6 +1482,7 @@ pub fn set_review(ns_window: *mut c_void, path: &str, at_us: i64) {
             let item = unsafe { AVPlayerItem::playerItemWithAsset(&asset, mtm) };
             surface.source_item.replace(None);
             surface.seek.borrow_mut().replace_item();
+            surface.watch(&item);
             unsafe { surface.player.replaceCurrentItemWithPlayerItem(Some(&item)) };
             surface.seek(at_us);
         }

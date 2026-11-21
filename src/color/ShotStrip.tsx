@@ -7,6 +7,8 @@ import type { Snapshot } from "../bindings/Snapshot";
 import type { Track } from "../bindings/Track";
 import { framesToSeconds, timecode } from "../format";
 import { useFilmstrip } from "../panels/filmstrip";
+import { useGradedThumb } from "./live";
+import { Picture } from "./Picture";
 import { Icon, PlainButton } from "../ui";
 
 export type Shot = { clip: Clip; track: Track };
@@ -17,8 +19,37 @@ export const ordinal = (index: number) => String(index + 1).padStart(2, "0");
  * since the strip is drawn by FFmpeg and reads files the webview cannot. The webview's
  * video element is the fallback where there is no strip.
  */
-function ShotVideo({ media, url, startSeconds }: { media: MediaAsset; url: string; startSeconds: number }) {
+function ShotVideo({
+  media,
+  url,
+  startSeconds,
+  sequenceId,
+  clip,
+}: {
+  media: MediaAsset;
+  url: string;
+  startSeconds: number;
+  sequenceId: string;
+  clip: Clip;
+}) {
   const strip = useFilmstrip(media, false);
+  // The shot as its nodes leave it, so the strip shows the grade the viewer does. Made
+  // from the same strip frame, so until it arrives the ungraded frame is in its place.
+  const graded = useGradedThumb(
+    sequenceId,
+    clip.id,
+    JSON.stringify([clip.colorNodes, clip.source, media.fingerprint]),
+  );
+  if (graded) {
+    return (
+      <Picture
+        className="color-shot-graded"
+        picture={graded.picture}
+        width={graded.width}
+        height={graded.height}
+      />
+    );
+  }
   if (strip) {
     const seconds = Number(media.durationUs ?? 0) / 1_000_000;
     const frame =
@@ -123,6 +154,8 @@ export const ShotStrip = memo(function ShotStrip({
                   <ShotVideo
                     media={media}
                     url={url}
+                    sequenceId={sequence.id}
+                    clip={clip}
                     startSeconds={framesToSeconds(clip.source.sourceStart + 0.5, rate)}
                   />
                 ) : null}

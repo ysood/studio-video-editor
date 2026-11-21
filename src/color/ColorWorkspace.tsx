@@ -1,14 +1,11 @@
 import { VideoScopes } from "../ui/VideoScopes";
-import type { NodeThumbs } from "../bindings/NodeThumbs";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
 import { Slider } from "../ui/Field";
-import type { InputProfile } from "../bindings/InputProfile";
 import { videoAt } from "../playback/resolve";
 import { clearExactFrame, type FrameState } from "../playback/exactFrame";
 import { playsGraded } from "../playback/nativeViewer";
 import type { Clip } from "../bindings/Clip";
-import type { MediaAsset } from "../bindings/MediaAsset";
 import { ShotStrip, ordinal } from "./ShotStrip";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,62 +34,10 @@ import {
   operationNames,
 } from "./grade";
 import { DraftQueue } from "./drafts";
+import { useCameraProfile, useLiveScopes, useNodeThumbs } from "./live";
 import { NodeInspector } from "./NodeInspector";
+import { Picture } from "./Picture";
 import "./color.css";
-
-/** How long the playhead rests before its scopes are worked out, so a scrub is not a
- *  read of every frame it passes. */
-const SCOPE_REST_MS = 120;
-
-/** What each file's camera said it shot in, asked once per media and window. */
-const cameraAnswers = new Map<string, Promise<InputProfile | null>>();
-
-/**
- * What a clip's camera says it recorded, from metadata it wrote into the file: a Sony
- * S-Log3 clip names itself there and nowhere else. Undefined while asking, null when the
- * file says nothing.
- */
-function useCameraProfile(media: MediaAsset | undefined): InputProfile | null | undefined {
-  const [answer, setAnswer] = useState<{ id: string; profile: InputProfile | null } | null>(null);
-  const id = media?.kind === "video" ? media.id : null;
-  useEffect(() => {
-    if (!id) return;
-    let asking = cameraAnswers.get(id);
-    if (!asking) {
-      asking = ipc.mediaCameraProfile(id).catch(() => null);
-      cameraAnswers.set(id, asking);
-    }
-    let current = true;
-    void asking.then((profile) => current && setAnswer({ id, profile }));
-    return () => {
-      current = false;
-    };
-  }, [id]);
-  if (!id) return null;
-  return answer?.id === id ? answer.profile : undefined;
-}
-
-/**
- * A node's picture: the clip after that node, as the bytes the shell sends, drawn on a
- * canvas. Empty while there is none, which is the same box without a picture.
- */
-function NodeThumb({ picture, width, height }: { picture?: string; width: number; height: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const context = canvas.current?.getContext("2d");
-    if (!context) return;
-    if (!picture) {
-      context.clearRect(0, 0, width, height);
-      return;
-    }
-    const bytes = Uint8ClampedArray.from(atob(picture), (c) => c.charCodeAt(0));
-    if (bytes.length === width * height * 4) context.putImageData(new ImageData(bytes, width, height), 0, 0);
-  }, [picture, width, height]);
-  return <canvas ref={canvas} className="color-node-picture" width={width} height={height} aria-hidden />;
-}
-
-/** How long the playhead and the grade rest before the nodes' pictures are redrawn. */
-const THUMB_REST_MS = 200;
 
 export function ColorWorkspace() {
   const sequence = useActiveSequence();
@@ -139,42 +84,16 @@ export function ColorWorkspace() {
   const locked = !clip || !!shot?.track.locked || playing;
   const managed = !!sequence?.timelineColor;
   const live = !isBrowserPreview && managed && playsGraded(sequence);
-  // The scopes of the frame at rest, as the document grades it: read once from the
-  // file, then a few milliseconds through the table, so they keep up with the playhead.
-  useEffect(() => {
-    if (!live || !sequence || playing) return;
-    const sequenceId = sequence.id;
-    let current = true;
-    const timer = window.setTimeout(() => {
-      void ipc
-        .viewerScopes(sequenceId, playhead)
-        .then((scopes) => current && setScope(scopes))
-        .catch(() => {});
-    }, SCOPE_REST_MS);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [live, sequence, playhead, playing, snapshot?.project]);
-  // A picture of the clip after each node, at the frame at rest. Made from the frame
-  // the scopes already read, so they follow the playhead and the grade once it settles.
-  const [thumbs, setThumbs] = useState<{ clip: string; data: NodeThumbs } | null>(null);
-  const thumbClip = clip?.id;
-  useEffect(() => {
-    if (isBrowserPreview || !managed || !sequence || !thumbClip || playing) return;
-    const sequenceId = sequence.id;
-    let current = true;
-    const timer = window.setTimeout(() => {
-      void ipc
-        .viewerNodeThumbs(sequenceId, thumbClip, playhead)
-        .then((data) => current && setThumbs(data ? { clip: thumbClip, data } : null))
-        .catch(() => {});
-    }, THUMB_REST_MS);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [managed, sequence, thumbClip, playhead, playing, snapshot?.project]);
+  // What is measured and drawn from the picture, each from the same small frame and
+  // the same tables (see live.ts): the scopes of what is on screen, and a picture of
+  // the clip after each node.
+  useLiveScopes(live ? sequence?.id : undefined, playing ? null : playhead, setScope);
+  const thumbs = useNodeThumbs(
+    !isBrowserPreview && managed && !playing ? sequence?.id : undefined,
+    clip?.id,
+    playhead,
+    snapshot?.project,
+  );
   const media = snapshot?.project.media.find(
     (asset) => asset.id === clip?.source.mediaId,
   );
@@ -614,7 +533,8 @@ export function ColorWorkspace() {
                       {/* Named above its picture and numbered below it, as a node is in
                           DaVinci Resolve. A node switched off is dimmed and says no more. */}
                       <strong className="truncate">{n.name}</strong>
-                      <NodeThumb
+                      <Picture
+                        className="color-node-picture"
                         picture={thumbs?.clip === clip.id ? thumbs.data.pictures[i] : undefined}
                         width={thumbs?.data.width ?? 128}
                         height={thumbs?.data.height ?? 64}

@@ -25,6 +25,7 @@ import type { JobFinished } from "../bindings/JobFinished";
 import type { JobProgress } from "../bindings/JobProgress";
 import type { MenuAction } from "../bindings/MenuAction";
 import type { Filmstrip } from "../bindings/Filmstrip";
+import type { GradedThumb } from "../bindings/GradedThumb";
 import type { InputProfile } from "../bindings/InputProfile";
 import type { Peaks } from "../bindings/Peaks";
 import type { Recent } from "../bindings/Recent";
@@ -95,6 +96,9 @@ export const ipc = {
    * ask and cached on disk after that. Null for anything that is not a video.
    */
   mediaFilmstrip: (mediaId: string) => invoke<Filmstrip | null>("media_filmstrip", { mediaId }),
+  /** A shot as its colour nodes grade it, for the shot strip; null without nodes. */
+  clipGradedThumb: (sequenceId: string, clipId: string) =>
+    invoke<GradedThumb | null>("clip_graded_thumb", { sequenceId, clipId }),
   // Each export names the sequence it is for: the top bar passes the one on screen,
   // and the bin will pass the one that was right-clicked.
   exportInterchange: (sequenceId: string, format: InterchangeFormat, path: string) =>
@@ -126,7 +130,12 @@ export const ipc = {
   viewerDraftTable: (sequenceId: string, clipId: string, nodes: ColorNode[], frame: number | null = null) =>
     invoke<ScopeTrace | null>("viewer_draft_table", { sequenceId, clipId, nodes, frame }),
   /** The scopes of the picture at a frame as the document grades it, worked out live. */
-  viewerScopes: (sequenceId: string, frame: number) =>
+  /**
+   * The scopes of the picture the player is showing. `frame` is where the picture
+   * should be when it is at rest, null while it plays; null comes back while the
+   * player has not got there yet.
+   */
+  viewerScopes: (sequenceId: string, frame: number | null) =>
     invoke<ScopeTrace | null>("viewer_scopes", { sequenceId, frame }),
   /** A small picture of a clip after each of its nodes, at a frame, for the node graph. */
   viewerNodeThumbs: (sequenceId: string, clipId: string, frame: number) =>

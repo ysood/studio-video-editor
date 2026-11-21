@@ -21,6 +21,12 @@ import { sequenceEnd } from "./resolve";
  * laid over the player. More than one and the layers each want their own table, which
  * a player cannot do, so the sequence is rendered as a review movie instead.
  */
+/**
+ * Says when the picture has been given the colour table of the clip now under it, so
+ * what measures the picture (the scopes) can measure it again through the new one.
+ */
+export const tableLaid = new EventTarget();
+
 export function playsGraded(sequence: Sequence | null): boolean {
   if (!sequence?.timelineColor) return false;
   const pictures = sequence.tracks.filter(
@@ -216,7 +222,10 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   atChange.current = playhead;
   useEffect(() => {
     if (isBrowserPreview || !sequenceId) return;
-    void ipc.viewerTable(sequenceId, atChange.current, live).catch(() => {});
+    void ipc
+      .viewerTable(sequenceId, atChange.current, live)
+      .then(() => tableLaid.dispatchEvent(new Event("laid")))
+      .catch(() => {});
   }, [sequenceId, live, under, snapshot?.project]);
 
   // Scrubbing only. During playback the player is the clock, and a seek per reported

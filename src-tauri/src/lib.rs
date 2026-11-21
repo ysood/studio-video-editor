@@ -9,6 +9,7 @@ mod filmstrip;
 mod jobs;
 mod menu;
 mod peaks;
+mod pictures;
 mod recents;
 mod review;
 mod state;
@@ -46,6 +47,7 @@ pub fn run() {
             commands::media_import,
             peaks::media_peaks,
             filmstrip::media_filmstrip,
+            filmstrip::clip_graded_thumb,
             commands::export_interchange,
             commands::export_package,
             commands::render_start,

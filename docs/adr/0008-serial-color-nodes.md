@@ -412,3 +412,29 @@ A canvas is sRGB, so the numbers are re-encoded as a still's are.
 The colour page takes Resolve's own keys for nodes: Option-S adds a serial node after
 the selected one, Shift-S adds one before it, Command-D switches the selected node on or
 off, and Delete removes it.
+
+## One small picture through a clip's nodes: scopes, node pictures, shot thumbnails
+
+The scopes, a node's picture and a shot's thumbnail are one thing: a small picture of a
+clip as its file decodes, taken through a table for some of its nodes. They differ only
+in where the small picture comes from and whether the result is counted or drawn, so
+that part is one module in the shell (`pictures.rs`) and the three cannot disagree about
+what a clip looks like.
+
+- The scopes read the frame the player has already decoded, through the table the
+  picture is wearing: what is on screen. An `AVPlayerItemVideoOutput` hands the frame
+  back at 512 by 256 after the item's video composition and before the layer's colour
+  table. Measured on a 4K camera file it is there about 20 milliseconds after a seek and
+  its values are the file's own to within a level, where reading the file again with
+  FFmpeg took 1.2 to 1.65 seconds on a long-GOP 100 frame a second clip. So the scopes
+  follow the playhead while it is dragged and the picture while it plays, about twelve
+  times a second. A frame says which frame it is, and one from before a seek that is
+  still landing is not measured; the page asks again.
+- A node's picture is the same frame, every fourth sample, through a table for the
+  nodes up to that node. The file is read again only when the player is not on the frame.
+- A shot's thumbnail is the frame of its media's bin filmstrip nearest where the shot
+  starts, cut back out of the strip's JPEG, through the table for the whole chain, so the
+  strip under the viewer shows each shot as graded.
+
+On the colour page each is a hook that asks at the right moment and holds the answer
+(`live.ts`), and what is drawn is one canvas component (`Picture.tsx`).

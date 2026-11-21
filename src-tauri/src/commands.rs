@@ -943,6 +943,8 @@ pub fn viewer_draft_table(
                 Some(source) if source.clip == clip_id => table_scopes(
                     &ffmpeg,
                     &source,
+                    // The frame the player is already showing, where it is this one.
+                    player_frame(&window).filter(|shot| is_frame(shot, sequence, frame)),
                     table
                         .as_ref()
                         .map(|(size, values)| (*size as usize, values.as_slice())),
@@ -1037,14 +1039,15 @@ fn scope_source(
 fn table_scopes(
     ffmpeg: &std::path::Path,
     source: &studio_core::export::managed::SourceFrame,
+    shot: Option<crate::viewer::PlayerFrame>,
     table: Option<(usize, &[f32])>,
 ) -> Option<ScopeTrace> {
-    let pixels = scope_source(ffmpeg, source)?;
-    let signal = match table {
-        Some((size, values)) => studio_core::scopes::through_table(&pixels, size, values),
-        None => pixels.iter().map(|&v| f32::from(v) / 65535.0).collect(),
+    // The player's own frame when it has this one; the file read again when not.
+    let (pixels, (width, height)) = match shot {
+        Some(shot) => (shot.rgb, (shot.width, shot.height)),
+        None => (scope_source(ffmpeg, source)?, SCOPE_SAMPLE),
     };
-    let (width, height) = SCOPE_SAMPLE;
+    let signal = crate::pictures::graded(&pixels, table);
     Some(ScopeTrace {
         size: studio_core::scopes::SIZE,
         traces: studio_core::scopes::signal_traces(&signal, width, height)?,
@@ -1052,44 +1055,80 @@ fn table_scopes(
     })
 }
 
-/// The scopes of the picture at a frame, graded as the document has it, for a managed
-/// sequence the player shows by itself. None where one clip is not the whole picture.
+/// The frame the player is showing, with the table it is shown through, fetched from
+/// the main thread. None before the player has a frame, or off macOS.
+fn player_frame(window: &tauri::WebviewWindow) -> Option<crate::viewer::PlayerFrame> {
+    #[cfg(target_os = "macos")]
+    {
+        let (send, receive) = std::sync::mpsc::channel();
+        window
+            .with_webview(move |webview| {
+                let _ = send.send(crate::viewer::frame(webview.ns_window()));
+            })
+            .ok()?;
+        receive
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Whether a frame read back from the player is the one at a frame of a sequence, and
+/// not the one from before a seek that is still landing.
+fn is_frame(
+    shot: &crate::viewer::PlayerFrame,
+    sequence: &studio_core::Sequence,
+    frame: i64,
+) -> bool {
+    let rate = sequence.format.frame_rate;
+    let slack = rate.frames_to_micros(3) / 2;
+    (shot.shown_us - rate.frames_to_micros(frame)).abs() <= slack
+}
+
+/// The scopes of the picture the player is showing: the frame it has already decoded,
+/// read back small, through the colour table the picture is wearing. So the scopes
+/// measure what is on screen, and cost a copy of a small frame where reading the file
+/// again cost a second or more on a long-GOP camera file.
+///
+/// `frame` is the frame the picture should be at when it is at rest, and None while it
+/// plays. None is returned while the player has not got there yet; ask again.
 #[tauri::command(async)]
 pub fn viewer_scopes(
     sequence_id: SequenceId,
-    frame: i64,
+    frame: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<ScopeTrace>> {
-    let project = {
+    let Some(shot) = player_frame(&window) else {
+        return Ok(None);
+    };
+    if let Some(frame) = frame {
         let slot = state.session();
-        slot.as_ref()
-            .ok_or_else(no_project)?
-            .editor
-            .project()
-            .clone()
-    };
-    let Some(sequence) = project.sequence(sequence_id) else {
-        return Ok(None);
-    };
-    let Some(source) = studio_core::export::managed::source_at(&project, sequence, frame)? else {
-        return Ok(None);
-    };
-    let Some(ffmpeg) = state.ffmpeg() else {
-        return Ok(None);
-    };
-    let nodes = sequence
-        .clips()
-        .find(|(_, clip)| clip.id == source.clip)
-        .map(|(_, clip)| clip.color_nodes.clone())
-        .unwrap_or_default();
-    let table = studio_core::export::managed::draft_cube(&project, sequence, source.clip, nodes)?;
-    Ok(table_scopes(
-        &ffmpeg,
-        &source,
-        table
-            .as_ref()
-            .map(|(size, values)| (*size as usize, values.as_slice())),
-    ))
+        let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        match project.sequence(sequence_id) {
+            Some(sequence) if is_frame(&shot, sequence, frame) => {}
+            _ => return Ok(None),
+        }
+    }
+    let table = shot.table.as_deref();
+    let signal = crate::pictures::graded(
+        &shot.rgb,
+        table.map(|(size, values)| (*size, values.as_slice())),
+    );
+    Ok(
+        studio_core::scopes::signal_traces(&signal, shot.width, shot.height).map(|traces| {
+            ScopeTrace {
+                size: studio_core::scopes::SIZE,
+                traces,
+                histograms: Default::default(),
+            }
+        }),
+    )
 }
 
 /// A small picture of a clip after each of its nodes, for the node graph.
@@ -1117,6 +1156,7 @@ pub fn viewer_node_thumbs(
     sequence_id: SequenceId,
     clip_id: studio_core::ClipId,
     frame: i64,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<NodeThumbs>> {
     let project = {
@@ -1141,32 +1181,19 @@ pub fn viewer_node_thumbs(
         .find(|(_, clip)| clip.id == clip_id)
         .map(|(_, clip)| clip.color_nodes.clone())
         .unwrap_or_default();
-    let Some(pixels) = scope_source(&ffmpeg, &source) else {
-        return Ok(None);
+    // The frame the player has already decoded, where it is at this frame; the file is
+    // only read again when it is not, which is the slow way.
+    let pixels = match player_frame(&window)
+        .filter(|shot| is_frame(shot, sequence, frame) && (shot.width, shot.height) == SCOPE_SAMPLE)
+    {
+        Some(shot) => shot.rgb,
+        None => match scope_source(&ffmpeg, &source) {
+            Some(pixels) => pixels,
+            None => return Ok(None),
+        },
     };
     let (wide, tall) = SCOPE_SAMPLE;
-    let (width, height) = (wide / THUMB_STEP, tall / THUMB_STEP);
-    let mut small = Vec::with_capacity(width * height * 3);
-    for y in 0..height {
-        for x in 0..width {
-            let at = (y * THUMB_STEP * wide + x * THUMB_STEP) * 3;
-            small.extend_from_slice(&pixels[at..at + 3]);
-        }
-    }
-    // A canvas is sRGB, where the numbers that leave a chain are shown by a Mac with a
-    // gamma of 1.961: re-encoded, as a still is, so a node's picture looks as the
-    // viewer's does.
-    let display: Vec<u8> = (0..=4095)
-        .map(|code| {
-            let light = (f32::from(code as u16) / 4095.0).powf(1.961);
-            let srgb = if light <= 0.003_130_8 {
-                light * 12.92
-            } else {
-                1.055 * light.powf(1.0 / 2.4) - 0.055
-            };
-            (srgb * 255.0).round().clamp(0.0, 255.0) as u8
-        })
-        .collect();
+    let (small, width, height) = crate::pictures::sampled(&pixels, wide, tall, THUMB_STEP);
     let mut pictures: Vec<String> = Vec::with_capacity(nodes.len());
     for (index, node) in nodes.iter().enumerate() {
         // A node that is switched off changes nothing: its picture is the one before.
@@ -1182,21 +1209,12 @@ pub fn viewer_node_thumbs(
         else {
             break;
         };
-        let signal = match &table {
-            Some((size, values)) => {
-                studio_core::scopes::through_table(&small, *size as usize, values)
-            }
-            None => small.iter().map(|&v| f32::from(v) / 65535.0).collect(),
-        };
-        let mut rgba = Vec::with_capacity(width * height * 4);
-        for pixel in signal.chunks_exact(3) {
-            for value in pixel {
-                rgba.push(display[(value.clamp(0.0, 1.0) * 4095.0).round() as usize]);
-            }
-            rgba.push(255);
-        }
-        use base64::Engine;
-        pictures.push(base64::engine::general_purpose::STANDARD.encode(rgba));
+        let table = table
+            .as_ref()
+            .map(|(size, values)| (*size as usize, values.as_slice()));
+        pictures.push(crate::pictures::drawable(&crate::pictures::graded(
+            &small, table,
+        )));
     }
     pictures.resize(nodes.len(), String::new());
     Ok(Some(NodeThumbs {

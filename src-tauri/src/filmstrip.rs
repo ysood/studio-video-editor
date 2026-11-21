@@ -62,11 +62,23 @@ pub async fn media_filmstrip(
     let Some((path, fingerprint, duration)) = found else {
         return Ok(None);
     };
-    let seconds = duration.map_or(0.0, |us| us as f64 / 1_000_000.0);
+    Ok(Some(encode(
+        &strip(&app, &state, path, fingerprint, duration).await?,
+    )))
+}
 
-    let cached = cache_dir(&app).map(|dir| file(&dir, &path, fingerprint));
+/// A video's strip as a JPEG, from the cache or made and put there.
+async fn strip(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    path: String,
+    fingerprint: Fingerprint,
+    duration: Option<i64>,
+) -> CommandResult<Vec<u8>> {
+    let seconds = duration.map_or(0.0, |us| us as f64 / 1_000_000.0);
+    let cached = cache_dir(app).map(|dir| file(&dir, &path, fingerprint));
     if let Some(jpeg) = cached.as_ref().and_then(|file| read_jpeg(file)) {
-        return Ok(Some(encode(&jpeg)));
+        return Ok(jpeg);
     }
     let ffmpeg = state.ffmpeg().ok_or_else(|| {
         CommandError::new(
@@ -85,7 +97,124 @@ pub async fn media_filmstrip(
             let _ = fs::remove_file(&partial);
         }
     }
-    Ok(Some(encode(&jpeg)))
+    Ok(jpeg)
+}
+
+/// A picture of a shot as its nodes grade it, for the colour page's shot strip.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GradedThumb {
+    pub width: u32,
+    pub height: u32,
+    /// RGBA bytes as base64, ready for a canvas.
+    pub picture: String,
+}
+
+/// A shot as its whole chain of nodes leaves it: the frame of its media's strip
+/// nearest where the shot starts, through the same table the viewer and the export
+/// read. Nothing is decoded from the camera file for it once the bin has its strip.
+/// None for a sequence without colour nodes, where the strip itself is the picture.
+#[tauri::command]
+pub async fn clip_graded_thumb(
+    sequence_id: studio_core::SequenceId,
+    clip_id: studio_core::ClipId,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<GradedThumb>> {
+    let (project, media, index) = {
+        let slot = state.session();
+        let session = slot
+            .as_ref()
+            .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
+        let project = session.editor.project().clone();
+        let Some(sequence) = project.sequence(sequence_id) else {
+            return Ok(None);
+        };
+        let found = sequence
+            .clips()
+            .map(|(_, clip)| clip)
+            .find(|clip| clip.id == clip_id)
+            .and_then(|clip| Some((clip, project.media(clip.source.media_id())?)));
+        let Some((clip, media)) = found else {
+            return Ok(None);
+        };
+        if sequence.timeline_color.is_none() || media.kind != studio_core::model::MediaKind::Video {
+            return Ok(None);
+        }
+        // The frame of the strip the shot starts in.
+        let rate = sequence.format.frame_rate;
+        let start = rate.frames_to_micros(clip.source_frame_at(0));
+        let index = match media.duration_us {
+            Some(length) if length > 0 => {
+                (start.max(0) as u128 * u128::from(FRAMES) / length as u128) as u32
+            }
+            _ => 0,
+        }
+        .min(FRAMES - 1);
+        let media = (media.path.clone(), media.fingerprint, media.duration_us);
+        (project, media, index)
+    };
+    let jpeg = strip(&app, &state, media.0, media.1, media.2).await?;
+    let ffmpeg = state.ffmpeg().ok_or_else(|| {
+        CommandError::new(
+            ErrorCode::Tool,
+            "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
+        )
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(pixels) = strip_frame(&ffmpeg, &jpeg, index) else {
+            return Ok(None);
+        };
+        let Some(sequence) = project.sequence(sequence_id) else {
+            return Ok(None);
+        };
+        let nodes = sequence
+            .clips()
+            .find(|(_, clip)| clip.id == clip_id)
+            .map(|(_, clip)| clip.color_nodes.clone())
+            .unwrap_or_default();
+        let table = studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)?;
+        let table = table
+            .as_ref()
+            .map(|(size, values)| (*size as usize, values.as_slice()));
+        Ok(Some(GradedThumb {
+            width: WIDTH,
+            height: HEIGHT,
+            picture: crate::pictures::drawable(&crate::pictures::graded(&pixels, table)),
+        }))
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Tool, "the picture thread panicked"))?
+}
+
+/// One frame of a strip as 16 bit RGB: the JPEG is a few tens of kilobytes, so cutting a
+/// frame out of it is a few milliseconds where reading the camera file is a second.
+fn strip_frame(ffmpeg: &Path, jpeg: &[u8], index: u32) -> Option<Vec<u16>> {
+    use std::io::Write;
+    let mut child = Command::new(ffmpeg)
+        .args(["-hide_banner", "-v", "error"])
+        .args(["-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0"])
+        .args([
+            "-vf",
+            &format!("crop={WIDTH}:{HEIGHT}:{}:0,format=rgb48le", index * WIDTH),
+        ])
+        .args(["-frames:v", "1", "-f", "rawvideo", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // The whole strip goes in before anything comes out, and is closed so it ends.
+    child.stdin.take()?.write_all(jpeg).ok()?;
+    let out = child.wait_with_output().ok()?;
+    let wanted = (WIDTH * HEIGHT) as usize * 6;
+    (out.status.success() && out.stdout.len() == wanted).then(|| {
+        out.stdout
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect()
+    })
 }
 
 fn encode(jpeg: &[u8]) -> Filmstrip {
@@ -228,6 +357,14 @@ mod tests {
             }
             let jpeg = generate(&ffmpeg, &clip, 3.0).unwrap();
             assert!(jpeg.starts_with(&[0xff, 0xd8]), "a JPEG");
+            // A frame cut back out of the strip is that frame's picture, at its size.
+            let frame = strip_frame(&ffmpeg, &jpeg, FRAMES - 1).expect("the last frame");
+            assert_eq!(frame.len(), (WIDTH * HEIGHT * 3) as usize);
+            let mean = frame.iter().map(|&v| f64::from(v)).sum::<f64>() / frame.len() as f64;
+            assert!(
+                (mean / 65535.0 - 0.5).abs() < 0.06,
+                "the clip's grey, not {mean}"
+            );
             let strip = dir.path().join("strip.jpg");
             fs::write(&strip, &jpeg).unwrap();
             // One grey pixel for each frame: every one is the clip's grey, not black.
