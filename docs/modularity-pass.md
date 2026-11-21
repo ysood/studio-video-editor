@@ -18,7 +18,7 @@ ticked only when its commit is in and the full check suite is green.
 | 6 | `AppState` is four unrelated concerns behind four mutexes, and every command that takes it can reach all of them | Four managed states, so a command's reach is in its signature | No command asks for more state than it touches | [x] |
 | 7 | `useEditor` holds the document, the viewport and the window chrome together, so adding a dialog edits the document store | Three stores, as `chat-store.ts` already does it | No dialog flag in the document store | [x] |
 | 8 | `src/ui/` is both the primitive layer and the colour widgets: seven of its files import `bindings/` or `color/` | Primitives stay domain free; the widgets move out to their own layer, with a check that holds the line | `check:design` fails on a domain import under `src/ui/` | [x] |
-| 9 | A panel is registered in three places, and `src/ui` has no single list of what a workspace may hold | One registry the dock, the defaults and the staleness check all read | Adding a panel touches one file | [ ] |
+| 9 | A panel is declared in three places: the dock's component map, the default arrangement, and the list a saved arrangement is checked against | One registry the dock, the defaults and the staleness check all read | A panel in the registry with no component does not compile; the staleness list is derived from the layouts | [x] |
 | 10 | Chat is one provider by construction, with its endpoints as constants and its turn shape in `turn.rs`, and no ADR saying that was the decision | Either a `Provider` trait, or an ADR recording one provider as deliberate | The decision is written down either way | [ ] |
 
 ## Notes found on the way

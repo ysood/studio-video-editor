@@ -14,10 +14,14 @@ import { PropertiesPanel } from "../panels/PropertiesPanel";
 import { ViewerPanel } from "../panels/ViewerPanel";
 import { useShell } from "../store";
 import { holdDock, resetLayout } from "./layout";
+import type { PanelId } from "./panels";
 import { makeHeaderActions, PanelTab } from "./PanelHeader";
 
 
-const components: Record<string, FunctionComponent<IDockviewPanelProps>> = {
+// Typed by `PanelId`, so a panel declared in the registry without a component here
+// does not compile. The registry holds what a panel is called and where it goes; this
+// is the only module that renders one.
+const components: Record<PanelId, FunctionComponent<IDockviewPanelProps>> = {
   color: ColorWorkspace,
   bin: MediaBinPanel,
   viewer: ViewerPanel,
