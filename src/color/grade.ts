@@ -26,7 +26,7 @@ export const newCurves = (): Curves => ({
 });
 export const operationNames = {
   serial: "Serial",
-  conversion: "Color Space Transform",
+  conversion: "CST",
   balance: "Color wheels",
   correction: "Primaries",
   curves: "RGB curves",

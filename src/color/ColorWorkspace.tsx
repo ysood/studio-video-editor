@@ -307,7 +307,7 @@ export function ColorWorkspace() {
         ...(managed
           ? [
               {
-                label: "Serial corrector",
+                label: "Serial",
                 onSelect: () => insert(newSerial()),
               },
               // A LUT node goes in at once; its file is chosen in the inspector.
@@ -315,7 +315,7 @@ export function ColorWorkspace() {
               {
                 // Starts from what the numbers are where it goes, and changes
                 // nothing until its output is chosen in the inspector.
-                label: "Color Space Transform",
+                label: "CST",
                 onSelect: () =>
                   insert({
                     type: "conversion",
