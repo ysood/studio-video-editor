@@ -37,16 +37,20 @@ struct Options {
     /// Folders exports may be written in, beside the project's own.
     export_dirs: Vec<PathBuf>,
     policy: Policy,
+    /// Whether an answer is also sent as text beside its structure.
+    envelope: mcp::Envelope,
 }
 
 const USAGE: &str = "usage: studio-mcp --project <file.studio> [--new <name>] \
                      [--export-dir <folder>]... \
-                     [--enable <tool-or-area>]... [--disable <tool-or-area>]...";
+                     [--enable <tool-or-area>]... [--disable <tool-or-area>]... \
+                     [--structured-only]";
 
 fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut project = None;
     let mut new = None;
     let mut export_dirs = Vec::new();
+    let mut envelope = mcp::Envelope::default();
     // A caller in another process: never offered undo, whatever is enabled.
     let mut policy = Policy::new(Surface::External);
     let mut args = args;
@@ -58,6 +62,10 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--export-dir" => export_dirs.push(PathBuf::from(value()?)),
             "--enable" => policy.set(&value()?, true),
             "--disable" => policy.set(&value()?, false),
+            // For a client that reads `structuredContent`: the same answer is not
+            // also sent as escaped text beside it, which is most of the size of a
+            // large one.
+            "--structured-only" => envelope = mcp::Envelope::StructuredOnly,
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -70,6 +78,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
         new,
         export_dirs,
         policy,
+        envelope,
     })
 }
 
@@ -219,7 +228,8 @@ fn serve(mut editor: Editor, options: &Options) -> std::io::Result<()> {
                 // token, and every notice about it carries that token back.
                 let progress = message.pointer("/params/_meta/progressToken");
                 host.working_on(id.as_ref(), progress);
-                let mut reply = mcp::handle(&mut editor, &host, policy, &message);
+                let mut reply =
+                    mcp::handle_with(&mut editor, &host, policy, options.envelope, &message);
                 host.working_on(None, None);
                 // Saved after every call that changed something, so the file is never
                 // more than one call behind and a client that goes away loses nothing.

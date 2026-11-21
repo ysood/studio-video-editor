@@ -12,6 +12,21 @@ use studio_core::history::Editor;
 use studio_core::ids::MediaId;
 use studio_core::testing::{project_with, sample_edit, still_image};
 
+/// These tests read what an edit did in full, because that is what they are about.
+/// A caller that does not ask gets the concise answer, which is the point of the
+/// argument; `concise_answers` covers that shape on its own.
+fn in_full(name: &str, mut arguments: Value) -> Value {
+    let edits = studio_agent::find(name).is_some_and(|tool| !tool.annotations.read_only);
+    if edits {
+        if let Some(object) = arguments.as_object_mut() {
+            object
+                .entry("detail")
+                .or_insert(Value::String("full".into()));
+        }
+    }
+    arguments
+}
+
 // --------------------------------------------------------------------------- fixtures
 
 /// Canned FFmpeg output for each kind of pass, shaped like what FFmpeg printed when the
@@ -93,23 +108,37 @@ fn everything() -> Policy {
 }
 
 fn ok(session: &mut Editor, name: &str, arguments: Value) -> Value {
-    call(session, &NoHost, &everything(), name, arguments)
-        .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
-        .result
+    call(
+        session,
+        &NoHost,
+        &everything(),
+        name,
+        in_full(name, arguments),
+    )
+    .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
+    .result
 }
 
 fn refused(session: &mut Editor, name: &str, arguments: Value) -> ToolError {
-    call(session, &NoHost, &everything(), name, arguments).expect_err("should have been refused")
+    call(
+        session,
+        &NoHost,
+        &everything(),
+        name,
+        in_full(name, arguments),
+    )
+    .expect_err("should have been refused")
 }
 
 fn ok_on(session: &mut Editor, host: &Fake, name: &str, arguments: Value) -> Value {
-    call(session, host, &everything(), name, arguments)
+    call(session, host, &everything(), name, in_full(name, arguments))
         .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
         .result
 }
 
 fn refused_on(session: &mut Editor, host: &Fake, name: &str, arguments: Value) -> ToolError {
-    call(session, host, &everything(), name, arguments).expect_err("should have been refused")
+    call(session, host, &everything(), name, in_full(name, arguments))
+        .expect_err("should have been refused")
 }
 
 /// What `delta.clipsChanged` says happened to one clip, by address.
@@ -244,10 +273,9 @@ fn a_speed_set_where_it_already_is_changes_nothing_and_says_so() {
     )
     .unwrap();
     assert!(!reply.changed);
-    assert!(reply.result["delta"]["clipsChanged"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    // The concise answer, which is what a caller gets unless it asks for more: an
+    // edit that changed nothing says so with an empty list rather than with silence.
+    assert!(reply.result["changed"].as_array().unwrap().is_empty());
 }
 
 // --------------------------------------------------------------------------- clip.set_fade

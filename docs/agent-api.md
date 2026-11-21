@@ -157,9 +157,11 @@ acting on something it read a while ago. Given, and different, the call is refus
 
 ## Reading, sized for a reader
 
-- **Detail.** `query.timeline`, `query.at` and `query.clips` describe a clip in a handful
-  of fields (`address`, `name`, frames and timecodes, `mediaName`) unless `detail: "full"`
-  is asked for. Ids, link groups and source offsets are the full form.
+- **Detail.** One word, the same word everywhere: `detail`, which is `concise` unless a
+  caller asks for `full`. `query.timeline`, `query.at` and `query.clips` describe a clip
+  in a handful of fields (`address`, `name`, frames and timecodes, `mediaName`); ids,
+  link groups and source offsets are the full form. Every editing tool takes it too, and
+  answers concisely by default: see below.
 - **Limits.** A list stops at 100 clips unless `limit` says otherwise, 500 at most, and
   says how to get the rest: `query.timeline` cuts by time, so every track is told up to
   the same frame, and returns `truncated.continueFrom`.
@@ -179,15 +181,54 @@ holds is in the tool's description.
 
 ## What an edit says back
 
-Beside the delta, an edit's answer carries `notes` where what the document now holds is
-not quite what was asked: a value brought inside its range, fades shortened to fit, an
-effect whose settings change nothing and so was not kept, a slowed clip with no room to
-grow. A slider can see where it landed; a caller that sent a number cannot.
+Concise, unless asked otherwise:
 
-Each list in a delta names at most 40 clips and counts the rest under `more`. And once
+```json
+{ "revision": 25, "did": "Move clip", "changed": ["V2#1 shot.mov 400..448 moved"] }
+```
+
+A line per thing that changed, each naming the clip the way the next call would name
+it. That is 76 bytes where the full account of the same edit is 495, and the difference
+is ids a caller addressing clips as `V2#1` never reads. `detail: "full"` gives the
+`delta` in full, with `clipsCreated`, `clipsRemoved`, `clipsChanged` and their change
+words, the ids, and the counts; it is what to ask for when an edit has to be chained
+against something the timeline cannot name.
+
+Either way the answer carries `notes` where what the document now holds is not quite
+what was asked: a value brought inside its range, fades shortened to fit, an effect
+whose settings change nothing and so was not kept, a slowed clip with no room to grow.
+A slider can see where it landed; a caller that sent a number cannot. And `concise`
+still names a new sequence or asset by id, because nothing else does.
+
+Each list in a full delta names at most 40 clips and counts the rest under `more`. Once
 an edit has been made, the answer is never a refusal: if the account of it is still too
 large, the answer says the edit was done and where to read the result, because a caller
 told "that failed" after it succeeded would do it again.
+
+## What the catalogue costs
+
+Everything a tool says is paid for in the caller's context, and the largest single cost
+is the list itself: a client reads all of it before it calls anything. Measured on a
+24-clip timeline, with the default tools switched on:
+
+| | bytes | about |
+|---|---:|---|
+| `tools/list`, the 22 default tools | 53,656 | 13k tokens, paid once per conversation |
+| `tools/list`, all 53 | 123,287 | 31k tokens |
+| `query.timeline` | 5,921 | the usual read before an edit |
+| an edit, concise | 76 | the usual answer |
+| an edit, full | 495 | with ids and counts |
+
+`tests/contract.rs` holds the first two to a budget and fails when they grow, because
+they grow a sentence at a time and nobody notices. Raising a budget is a decision: the
+cheaper answers are to say a thing once in the server's instructions rather than in
+every tool's schema, or to leave a tool out of the default set.
+
+Over the protocol, the specification asks a server that returns `structuredContent` to
+also put the same JSON in a text block for clients that read only text. That is a second
+copy of every answer, and the escaped one: `query.timeline` goes from 5,921 bytes to
+13,006 over the wire. `studio-mcp --structured-only` sends the structure alone, for a
+client known to read it, and brings the same answer back to 5,972.
 
 ## Several edits as one
 

@@ -7,7 +7,10 @@
 
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use studio_agent::{catalogue, find_by_wire, mcp, Area, Policy, Surface, CATALOGUE_VERSION};
+use studio_agent::{
+    call, catalogue, find_by_wire, mcp, Area, NoHost, Policy, Surface, CATALOGUE_VERSION,
+};
+use studio_core::history::Editor;
 
 #[test]
 fn a_tool_is_named_for_the_area_it_is_filed_under() {
@@ -493,4 +496,81 @@ fn a_tool_that_takes_addresses_can_be_told_which_sequence_they_are_in() {
             tool.name
         );
     }
+}
+
+// --------------------------------------------------------------------------- budget
+
+/// What a caller pays to be told the catalogue exists, before it has called anything.
+///
+/// This is the largest single thing the tools cost: every client reads the whole list
+/// on every conversation, and on most it is in the context for every turn after that.
+/// It is also the cost that grows by itself, a sentence at a time, as tools are
+/// described more carefully.
+///
+/// So it has a ceiling, in bytes of JSON as the client is sent it. The numbers are
+/// what it measured when the budget went in, rounded up to the next whole kilobyte:
+/// not a target to grow into, a line that says "this got bigger, was that meant".
+/// Raising one is a decision, not a fix; the usual cheaper answers are to say it once
+/// in the server's instructions rather than in every tool, or to leave a tool out of
+/// the default set.
+const DEFAULT_LIST_BUDGET: usize = 54 * 1024;
+const WHOLE_LIST_BUDGET: usize = 127 * 1024;
+
+fn everything() -> Policy {
+    Policy {
+        surface: Surface::External,
+        also: Area::ALL.iter().map(|a| a.as_str().to_string()).collect(),
+        except: Vec::new(),
+    }
+}
+
+fn session() -> Editor {
+    Editor::opened(studio_core::testing::sample_edit())
+}
+
+fn ok(session: &mut Editor, name: &str, arguments: Value) -> Value {
+    call(session, &NoHost, &everything(), name, arguments)
+        .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
+        .result
+}
+
+fn measured(list: &Value) -> usize {
+    serde_json::to_string(list).unwrap().len()
+}
+
+#[test]
+fn the_tool_list_stays_within_its_budget() {
+    let default = measured(&mcp::list(&Policy::new(Surface::External)));
+    assert!(
+        default <= DEFAULT_LIST_BUDGET,
+        "the default tools now cost {default} bytes, over the {DEFAULT_LIST_BUDGET} budget. \
+         Say it once in mcp::INSTRUCTIONS rather than in every tool, or leave a tool out \
+         of the default set. Raising the budget is a decision, not a fix."
+    );
+    let everything = measured(&mcp::list(&everything()));
+    assert!(
+        everything <= WHOLE_LIST_BUDGET,
+        "the whole catalogue now costs {everything} bytes, over the {WHOLE_LIST_BUDGET} budget."
+    );
+}
+
+/// An ordinary answer, held to a size for the same reason.
+///
+/// A timeline of two dozen clips is what a caller reads before nearly every edit, and
+/// what an edit says back is read after every one. Both are measured concise, which is
+/// what a caller gets unless it asks for more.
+#[test]
+fn an_ordinary_answer_stays_small() {
+    let mut session = session();
+    let view = ok(&mut session, "query.timeline", json!({}));
+    let read = serde_json::to_string(&view).unwrap().len();
+    assert!(read <= 2 * 1024, "query.timeline now costs {read} bytes");
+
+    let done = ok(
+        &mut session,
+        "timeline.move_clip",
+        json!({ "clipId": "V1#1", "start": 200 }),
+    );
+    let edit = serde_json::to_string(&done).unwrap().len();
+    assert!(edit <= 256, "an edit now says {edit} bytes back: {done}");
 }

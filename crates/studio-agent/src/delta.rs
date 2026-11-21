@@ -10,6 +10,11 @@
 //! created" after an insert that removed three has a picture of the document that is
 //! quietly wrong, and every later decision is made against that picture.
 //!
+//! None of these types is exported to TypeScript. They describe an answer to a program
+//! in another process, not state the window holds: the window gets a `Snapshot`. A
+//! binding nothing imports is a binding free to drift, and these fields are now left
+//! out when they are empty, which a generated type cannot say.
+//!
 //! So this compares the document before and after instead of asking the command what it
 //! meant to do. It needs no change to the core, it cannot be out of date with respect
 //! to the edit, and it is the same answer whatever command produced it.
@@ -20,13 +25,11 @@ use studio_core::ids::{ClipId, TrackId};
 use studio_core::model::{Clip, Project};
 use studio_core::select;
 use studio_core::time::Frame;
-use ts_rs::TS;
 
 /// Enough of a clip to say which one, including for one that is no longer there to look
 /// up.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct ClipNote {
     pub id: ClipId,
     /// How to name the clip in a command, as in `V1#3`, as the document stands after
@@ -36,9 +39,7 @@ pub struct ClipNote {
     pub track_id: TrackId,
     /// The track by the name a command can use for it, such as `V1`.
     pub track: String,
-    #[ts(type = "number")]
     pub start: Frame,
-    #[ts(type = "number")]
     pub duration: Frame,
 }
 
@@ -64,9 +65,8 @@ impl ClipNote {
 }
 
 /// How a clip that is still there differs from how it was.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub enum Change {
     /// Starts somewhere else.
     Moved,
@@ -97,38 +97,53 @@ pub enum Change {
 }
 
 /// A clip that is still there, and what is different about it.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct ClipChange {
     pub clip: ClipNote,
     pub changes: Vec<Change>,
 }
 
 /// What an edit did.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+///
+/// Every field is left out when it has nothing to say. A move reports one changed clip
+/// and nothing else, rather than that one clip and eight empty lists: a caller pays for
+/// every field of every answer, and "no media was added" is not news. What is absent is
+/// what did not happen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct Delta {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clips_created: Vec<ClipNote>,
     /// Clips that are gone, named here because they cannot be looked up any more.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clips_removed: Vec<ClipNote>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clips_changed: Vec<ClipChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks_created: Vec<TrackId>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks_removed: Vec<TrackId>,
+    #[serde(skip_serializing_if = "is_zero")]
     pub media_added: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub media_removed: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub sequences_added: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub sequences_removed: usize,
     /// How many clips each list above leaves out, when it was too long to give whole.
     #[serde(skip_serializing_if = "Unlisted::is_none")]
     pub more: Unlisted,
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// Clips a delta counted and did not name.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct Unlisted {
     pub clips_created: usize,
     pub clips_removed: usize,
@@ -280,4 +295,79 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
     out.sequences_removed = before.sequences.len().saturating_sub(after.sequences.len());
 
     out
+}
+
+impl Change {
+    fn word(self) -> &'static str {
+        match self {
+            Change::Moved => "moved",
+            Change::Trimmed => "trimmed",
+            Change::Reslipped => "reslipped",
+            Change::Retracked => "moved track",
+            Change::Renamed => "renamed",
+            Change::Toggled => "toggled",
+            Change::Transformed => "transformed",
+            Change::Retimed => "retimed",
+            Change::Faded => "faded",
+            Change::Leveled => "levelled",
+            Change::Affected => "effects changed",
+            Change::Unlinked => "unlinked",
+            Change::Linked => "linked",
+        }
+    }
+}
+
+impl ClipNote {
+    /// The clip as a caller would name it, with where it now sits.
+    fn said(&self) -> String {
+        let where_ = format!("{}..{}", self.start, self.start + self.duration);
+        match &self.address {
+            Some(address) => format!("{address} {} {where_}", self.name),
+            // Gone, so there is no address to give: say the track it was on instead.
+            None => format!("{} on {} {where_}", self.name, self.track),
+        }
+    }
+}
+
+impl Delta {
+    /// What the edit did, in one line each.
+    ///
+    /// The concise answer. Everything here is in the full one too; what is left out is
+    /// the ids, which a caller that names clips the way the timeline does never needs,
+    /// and the counts that are nought.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for clip in &self.clips_created {
+            out.push(format!("created {}", clip.said()));
+        }
+        for clip in &self.clips_removed {
+            out.push(format!("removed {}", clip.said()));
+        }
+        for change in &self.clips_changed {
+            let what: Vec<&str> = change.changes.iter().map(|c| c.word()).collect();
+            out.push(format!("{} {}", change.clip.said(), what.join(", ")));
+        }
+        for (count, what) in [
+            (self.tracks_created.len(), "track added"),
+            (self.tracks_removed.len(), "track removed"),
+            (self.media_added, "asset added to the bin"),
+            (self.media_removed, "asset removed from the bin"),
+            (self.sequences_added, "sequence added"),
+            (self.sequences_removed, "sequence removed"),
+        ] {
+            if count > 0 {
+                out.push(format!(
+                    "{count} {what}{}",
+                    if count == 1 { "" } else { "s" }
+                ));
+            }
+        }
+        let more = self.more.clips_created + self.more.clips_removed + self.more.clips_changed;
+        if more > 0 {
+            out.push(format!(
+                "and {more} more clips not listed; query.timeline shows the result"
+            ));
+        }
+        out
+    }
 }

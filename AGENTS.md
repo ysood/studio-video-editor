@@ -85,6 +85,14 @@ repository owner only:
    when a tool is added or changes shape, bump `CATALOGUE_VERSION` and regenerate with
    `STUDIO_UPDATE_SNAPSHOT=1 cargo test -p studio-agent --test contract`.
 
+10. **An answer is paid for in somebody's context.** The catalogue and an ordinary
+    answer are held to a budget in `tests/contract.rs`, because both grow a sentence at
+    a time and nobody notices. Answers are concise by default and say more only when
+    asked, through one argument spelled the same way everywhere: `detail`, which is
+    `concise` unless a caller asks for `full`. Say a thing once, in
+    `mcp::INSTRUCTIONS`, rather than in every tool's schema, and leave the ids out of
+    what a caller can already name. `docs/agent-api.md` has the numbers.
+
 ## Checks
 
 Run the narrowest useful check while working, and all of these before committing.

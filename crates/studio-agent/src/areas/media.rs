@@ -52,7 +52,7 @@ use crate::error::ToolError;
 use crate::tool::{Surface, Tool};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Files to bring in.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -193,7 +193,25 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
     match name {
         "media.import" => {
             let args: ImportArgs = crate::parse(arguments, revision)?;
-            crate::import(ctx.session, ctx.host, &args.paths, None).and_then(crate::to_value)
+            let import = crate::import(ctx.session, ctx.host, &args.paths, None)?;
+            match ctx.detail {
+                // What was read, what was not, and what the bin did about it: the
+                // same three facts, said the short way.
+                crate::Detail::Concise => {
+                    let mut out = match &import.outcome {
+                        Some(outcome) => outcome.concise(),
+                        None => {
+                            json!({ "revision": ctx.session.revision(), "did": "Import media" })
+                        }
+                    };
+                    out["imported"] = crate::to_value(&import.imported)?;
+                    if !import.failed.is_empty() {
+                        out["failed"] = crate::to_value(&import.failed)?;
+                    }
+                    Ok(out)
+                }
+                crate::Detail::Full => crate::to_value(import),
+            }
         }
         "media.find_silence" => crate::analyse::silence(ctx, arguments),
         "media.find_cuts" => crate::analyse::cuts(ctx, arguments),

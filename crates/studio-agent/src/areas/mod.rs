@@ -45,6 +45,8 @@ pub struct Context<'a> {
     /// Carried so that a tool which runs other tools, the batch, cannot be used to
     /// reach one that is switched off.
     pub policy: &'a Policy,
+    /// How much the caller asked the answer to say.
+    pub detail: crate::Detail,
 }
 
 /// Every tool there is.
@@ -72,6 +74,12 @@ pub(crate) fn run(
         Area::Edit => edit::run(ctx, arguments),
         Area::Media if media::is_host_tool(&tool.name) => media::run(ctx, &tool.name, arguments),
         // Everything else is a command: resolve what was named, apply, report.
-        _ => crate::act(ctx.session, &tool.name, arguments, None).and_then(crate::to_value),
+        _ => {
+            let outcome = crate::act(ctx.session, &tool.name, arguments, None)?;
+            match ctx.detail {
+                crate::Detail::Concise => Ok(outcome.concise()),
+                crate::Detail::Full => crate::to_value(outcome),
+            }
+        }
     }
 }

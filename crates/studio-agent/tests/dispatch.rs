@@ -13,6 +13,21 @@ use studio_core::export::render::RenderPlan;
 use studio_core::history::Editor;
 use studio_core::testing::sample_edit;
 
+/// These tests read what an edit did in full, because that is what they are about.
+/// A caller that does not ask gets the concise answer, which is the point of the
+/// argument; `concise_answers` covers that shape on its own.
+fn in_full(name: &str, mut arguments: Value) -> Value {
+    let edits = studio_agent::find(name).is_some_and(|tool| !tool.annotations.read_only);
+    if edits {
+        if let Some(object) = arguments.as_object_mut() {
+            object
+                .entry("detail")
+                .or_insert(Value::String("full".into()));
+        }
+    }
+    arguments
+}
+
 /// Two linked video and audio pairs, at frames 12..60 and 100..124, 24 fps.
 fn session() -> Editor {
     Editor::opened(sample_edit())
@@ -27,13 +42,26 @@ fn everything() -> Policy {
 }
 
 fn ok(session: &mut Editor, name: &str, arguments: Value) -> Value {
-    call(session, &NoHost, &everything(), name, arguments)
-        .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
-        .result
+    call(
+        session,
+        &NoHost,
+        &everything(),
+        name,
+        in_full(name, arguments),
+    )
+    .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"))
+    .result
 }
 
 fn refused(session: &mut Editor, name: &str, arguments: Value) -> ToolError {
-    call(session, &NoHost, &everything(), name, arguments).expect_err("should have been refused")
+    call(
+        session,
+        &NoHost,
+        &everything(),
+        name,
+        in_full(name, arguments),
+    )
+    .expect_err("should have been refused")
 }
 
 // --------------------------------------------------------------------------- envelope
@@ -551,9 +579,17 @@ fn undo_says_what_it_took_back() {
         "clip.rename",
         json!({ "clipId": "V1#1", "name": "Opening" }),
     );
+    // Concise, as every answer is unless asked otherwise: what it took back, and
+    // whether there is anything left to take back.
     let out = ok(&mut session, "history.undo", Value::Null);
-    assert_eq!(out["label"], "Rename clip");
+    assert_eq!(out["did"], "Rename clip");
     assert_eq!(out["canRedo"], true);
+    // And in full it is the same fact under the name the full shape uses. Redone and
+    // undone again, so what follows still has nothing left to take back.
+    let again = ok(&mut session, "history.redo", json!({ "detail": "full" }));
+    assert_eq!(again["label"], "Rename clip");
+    assert_eq!(again["canUndo"], true);
+    ok(&mut session, "history.undo", Value::Null);
     let error = refused(&mut session, "history.undo", Value::Null);
     assert_eq!(error.message, "there is nothing to undo");
 }
@@ -923,7 +959,9 @@ fn an_edit_too_large_to_describe_is_still_reported_as_done() {
         &NoHost,
         &everything(),
         "track.remove",
-        json!({ "trackId": "V1" }),
+        // In full, because the cap is on the full account of an edit; the concise one
+        // is a line per clip and does not reach it.
+        json!({ "trackId": "V1", "detail": "full" }),
     )
     .expect("an edit that happened is not a refusal");
     assert!(reply.changed);

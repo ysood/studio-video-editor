@@ -44,7 +44,10 @@ pub const INSTRUCTIONS: &str = "Studio is a video editor. Start with query.overv
     third clip on V1) or V1@00:00:12:00 (the clip under that timecode), a time as a \
     timecode, a frame number, start or end. Every answer carries a revision; pass it \
     back as expectedRevision when you change something so an edit is never applied to a \
-    timeline you have not seen. Make several changes at once with edit.batch.";
+    timeline you have not seen. Make several changes at once with edit.batch. Answers \
+    are concise: an edit says what changed, a clip at a time, named the way you would \
+    name it in the next call. Ask for `detail: \"full\"` when you need the ids as \
+    well, which is rare.";
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -63,14 +66,13 @@ pub fn descriptor(tool: &Tool) -> Value {
         // in its description. Stated so that a client which checks an answer against
         // a schema has one to check against, and it is one every answer meets, the
         // refusals included.
+        //
+        // Said in as few bytes as say it. This schema is identical on all fifty-three
+        // tools, so a word added here is a word paid for fifty-three times, and what
+        // `revision` is for is in the server's instructions already.
         "outputSchema": {
             "type": "object",
-            "properties": {
-                "revision": {
-                    "type": "integer",
-                    "description": "The revision the project is at after the call. Pass it back as expectedRevision."
-                }
-            },
+            "properties": { "revision": { "type": "integer" } },
             "required": ["revision"]
         },
         "annotations": {
@@ -89,11 +91,39 @@ pub fn list(policy: &Policy) -> Value {
     json!({ "tools": tools })
 }
 
+/// Whether an answer is sent twice.
+///
+/// The specification says a tool returning `structuredContent` SHOULD also put the
+/// serialized JSON in a text block, for a client that reads only text. That costs
+/// every structure-reading client a second copy of every answer, and the copy is the
+/// escaped one: measured on a 24-clip timeline, `query.timeline` went from 5,921 bytes
+/// to 13,006 over the wire, because escaping inflates faster than the payload.
+///
+/// So it is a choice the person running the server makes, knowing their client, rather
+/// than one made for them. Both by default, because that is what the specification
+/// asks for and a client that reads only text is the one that would break.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Envelope {
+    /// The structure, and the same JSON as text beside it.
+    #[default]
+    Both,
+    /// The structure alone, for a client known to read it.
+    StructuredOnly,
+}
+
 /// The result of `tools/call`, whichever way the call went.
 pub fn result(outcome: Result<Reply, ToolError>) -> Value {
+    enveloped_result(outcome, Envelope::default())
+}
+
+/// The result of `tools/call`, said once or twice.
+pub fn enveloped_result(outcome: Result<Reply, ToolError>, envelope: Envelope) -> Value {
     match outcome {
         Ok(reply) => json!({
-            "content": [{ "type": "text", "text": reply.result.to_string() }],
+            "content": match envelope {
+                Envelope::Both => json!([{ "type": "text", "text": reply.result.to_string() }]),
+                Envelope::StructuredOnly => json!([]),
+            },
             "structuredContent": reply.result,
             "isError": false,
         }),
@@ -147,6 +177,17 @@ pub fn handle(
     session: &mut dyn Session,
     host: &dyn Host,
     policy: &Policy,
+    message: &Value,
+) -> Option<Value> {
+    handle_with(session, host, policy, Envelope::default(), message)
+}
+
+/// As [`handle`], for a server told how its client reads an answer.
+pub fn handle_with(
+    session: &mut dyn Session,
+    host: &dyn Host,
+    policy: &Policy,
+    envelope: Envelope,
     message: &Value,
 ) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str);
@@ -215,7 +256,10 @@ pub fn handle(
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             response(
                 id,
-                result(crate::call(session, host, policy, name, arguments)),
+                enveloped_result(
+                    crate::call(session, host, policy, name, arguments),
+                    envelope,
+                ),
             )
         }
         other => failure(id, METHOD_NOT_FOUND, format!("no method called {other}")),

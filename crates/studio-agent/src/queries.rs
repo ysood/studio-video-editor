@@ -14,6 +14,7 @@
 //! own: an object can say it was cut short, and an array cannot.
 
 use crate::error::ToolError;
+use crate::response::Detail;
 use crate::session::Session;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -43,18 +44,6 @@ impl Selector {
             Selector::Frame(frame) => std::borrow::Cow::Owned(frame.to_string()),
         }
     }
-}
-
-/// How much to say about each clip.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum Detail {
-    /// What it is called, how to name it and where it sits. Enough to decide what to
-    /// do next, which is nearly always what a list is read for.
-    #[default]
-    Concise,
-    /// Everything, ids included.
-    Full,
 }
 
 /// How many clips a list returns when the caller does not say.

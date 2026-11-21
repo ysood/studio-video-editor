@@ -67,10 +67,12 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str) -> Result<Value, ToolError>
         ));
     }
     let after = ctx.session.history();
-    Ok(json!({
-        "label": label,
-        "delta": delta::delta(&before, ctx.session.project()).capped(),
-        "canUndo": after.can_undo,
-        "canRedo": after.can_redo,
-    }))
+    let delta = delta::delta(&before, ctx.session.project()).capped();
+    let mut out = match ctx.detail {
+        crate::Detail::Concise => json!({ "did": label, "changed": delta.lines() }),
+        crate::Detail::Full => json!({ "label": label, "delta": delta }),
+    };
+    out["canUndo"] = json!(after.can_undo);
+    out["canRedo"] = json!(after.can_redo);
+    Ok(out)
 }

@@ -45,8 +45,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -93,8 +101,16 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -143,8 +159,16 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -247,8 +271,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -865,6 +897,14 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expected": {
             "description": "The previously read chain, if the edit should refuse intervening changes.",
             "items": {
@@ -876,7 +916,7 @@
             ]
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -930,8 +970,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1521,12 +1569,20 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "effect": {
             "$ref": "#/$defs/Effect",
             "description": "The effect and its settings."
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1573,12 +1629,20 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "enabled": {
             "description": "False takes them out of playback and the render; true puts them back.",
             "type": "boolean"
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1625,8 +1689,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1688,8 +1760,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1849,6 +1929,14 @@
             ],
             "description": "The grade at this frame, to make the clip's colour change over time:\nbrightness, contrast, saturation and gamma, as the colour effect has them.\nThe first time one is given, every keyframe of the clip takes the colour\nthe clip had, so nothing else changes; from then on the clip's colour is\nwhat its keyframes say, and clip.set_effect with a colour no longer\napplies to it. Left out, a keyframe keeps the colour the clip has there."
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "ease": {
             "anyOf": [
               {
@@ -1861,7 +1949,7 @@
             "description": "How the picture leaves this keyframe for the next: `linear`, at a steady\nrate, or `smooth`, starting and ending gently. Left out, a new keyframe is\nlinear and an existing one keeps what it had."
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -1953,8 +2041,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2006,8 +2102,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2112,8 +2216,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2197,8 +2309,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2252,8 +2372,16 @@
         },
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2289,8 +2417,16 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           }
@@ -2331,8 +2467,16 @@
         "additionalProperties": false,
         "description": "A sequence copied out without encoding.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2405,8 +2549,16 @@
         "additionalProperties": false,
         "description": "A timeline file for another editor.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2469,8 +2621,16 @@
         "additionalProperties": false,
         "description": "A folder another editor can open on any machine.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2715,8 +2875,16 @@
         "additionalProperties": false,
         "description": "A render of one sequence to one file.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2804,8 +2972,16 @@
             "$ref": "#/$defs/Selector",
             "description": "Which frame: a frame number, a timecode, or `start`."
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2849,8 +3025,16 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           }
@@ -2875,8 +3059,16 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           }
@@ -2919,8 +3111,16 @@
             "$ref": "#/$defs/Selector",
             "description": "The clip to look at, such as V1#2. It has to have a picture."
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3008,8 +3208,16 @@
             "$ref": "#/$defs/Selector",
             "description": "The clip whose stretch of media to copy out, such as V1#2."
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3259,8 +3467,16 @@
         "additionalProperties": false,
         "description": "Files to bring in.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3297,8 +3513,16 @@
         "additionalProperties": false,
         "description": "Media to make a smaller copy of.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3396,8 +3620,16 @@
         "additionalProperties": false,
         "description": "Takes one asset out of the bin. The file on disk is not touched. Rejected\nwhile any clip on any timeline still uses the media.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3445,8 +3677,16 @@
         "additionalProperties": false,
         "description": "Records what a media asset was shot in, when the file does not say or says it wrongly. It converts nothing by itself: it is what a clip's first color space transform is filled in with when its nodes are set up. Clear it to go back to what the file says.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3493,8 +3733,16 @@
         "additionalProperties": false,
         "description": "Names a smaller copy of a media file for the viewer to play in place of the\noriginal, or with no path takes it away. Changes nothing about what is\nexported: a render always reads the original.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3537,8 +3785,16 @@
         "additionalProperties": false,
         "description": "Renames the project. The name is trimmed and must be 1 to 256 characters.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -3571,11 +3827,11 @@
       "inputSchema": {
         "$defs": {
           "Detail": {
-            "description": "How much to say about each clip.",
+            "description": "How much to say.",
             "oneOf": [
               {
                 "const": "concise",
-                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what a list is read for.",
+                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what an answer is read for.",
                 "type": "string"
               },
               {
@@ -3645,11 +3901,11 @@
       "inputSchema": {
         "$defs": {
           "Detail": {
-            "description": "How much to say about each clip.",
+            "description": "How much to say.",
             "oneOf": [
               {
                 "const": "concise",
-                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what a list is read for.",
+                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what an answer is read for.",
                 "type": "string"
               },
               {
@@ -3867,11 +4123,11 @@
       "inputSchema": {
         "$defs": {
           "Detail": {
-            "description": "How much to say about each clip.",
+            "description": "How much to say.",
             "oneOf": [
               {
                 "const": "concise",
-                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what a list is read for.",
+                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what an answer is read for.",
                 "type": "string"
               },
               {
@@ -4020,8 +4276,16 @@
         "additionalProperties": false,
         "description": "A new empty sequence, which becomes the last in the bin.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4060,8 +4324,16 @@
         "additionalProperties": false,
         "description": "Removes one sequence and everything on its timeline. The media it used stays in\nthe bin. Rejected for the last sequence: a project always has one.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4097,8 +4369,16 @@
         "additionalProperties": false,
         "description": "Renames one sequence. The name is trimmed and must be 1 to 256 characters.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4227,8 +4507,16 @@
             ],
             "description": "The timeline color space and gamma, usually DaVinci Wide Gamut and DaVinci Intermediate, or null for the original rendering."
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4317,8 +4605,16 @@
         "additionalProperties": false,
         "description": "The frame rate can change only while that sequence is empty, because every\nframe count stored in it is relative to the rate.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4369,8 +4665,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4412,6 +4716,14 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "duration": {
             "description": "How long the clip is, in frames of the timeline. Left out, the rest of the\nmedia, or five seconds for a still image.",
             "format": "int64",
@@ -4421,7 +4733,7 @@
             ]
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4494,8 +4806,16 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4562,8 +4882,16 @@
             },
             "type": "array"
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4615,12 +4943,20 @@
               "string"
             ]
           },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "edge": {
             "$ref": "#/$defs/ClipEdge",
             "description": "Which edge moves: `start` or `end`."
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4674,8 +5010,16 @@
         "additionalProperties": false,
         "description": "Adds an empty track of this kind, named from the kind and how many of that kind\nthere already are (V1, V2, A1). It goes last among its own kind, which puts a new\nvideo track on top of the stack and a new audio track at the bottom. The new\ntrack's id comes back in the report.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4716,8 +5060,16 @@
         "additionalProperties": false,
         "description": "Removes a track and every clip on it. Rejected while the track is locked. A\ntrack knows its own sequence, so the command does not name one.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4759,6 +5111,14 @@
         "additionalProperties": false,
         "description": "Turns a track's output on or off, and locks or unlocks it against editing. A\nfield left out keeps the value it had, so either can be set without sending\nthe other back unchanged. A disabled track still holds its clips; it is left out\nof playback and of the render. Locking changes what may be edited, not what\nplays.",
         "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
           "enabled": {
             "description": "False leaves the track out of playback and the render. Left out, unchanged.",
             "type": [
@@ -4767,7 +5127,7 @@
             ]
           },
           "expectedRevision": {
-            "description": "The revision the project was at when you last read it, which every answer carries. Given, the call is refused if the project has changed since, instead of being applied to a timeline you have not seen. Leave it out only straight after reading.",
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
             "minimum": 0,
             "type": "integer"
           },
@@ -4804,5 +5164,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "3.1.0"
+  "version": "4.0.0"
 }

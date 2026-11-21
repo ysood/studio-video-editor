@@ -122,12 +122,21 @@ pub(crate) fn run(ctx: &mut Context<'_>, arguments: Value) -> Result<Value, Tool
             select::clip_address(sequence, id)
         })
         .collect();
-    Ok(json!({
-        "label": LABEL,
-        "steps": done,
-        "created": created,
-        "delta": delta::delta(&before, project).capped(),
-    }))
+    let delta = delta::delta(&before, project).capped();
+    Ok(match ctx.detail {
+        crate::Detail::Concise => json!({
+            "did": LABEL,
+            "steps": done,
+            "created": created,
+            "changed": delta.lines(),
+        }),
+        crate::Detail::Full => json!({
+            "label": LABEL,
+            "steps": done,
+            "created": created,
+            "delta": delta,
+        }),
+    })
 }
 
 /// One step, against the copy.

@@ -36,6 +36,7 @@ pub mod host;
 pub mod mcp;
 pub mod notes;
 pub mod queries;
+pub mod response;
 pub mod schema;
 pub mod session;
 pub mod tool;
@@ -49,6 +50,7 @@ use ts_rs::TS;
 pub use delta::{delta, Delta};
 pub use error::{ToolError, ToolErrorCode};
 pub use host::{Host, JobStatus, NoHost};
+pub use response::Detail;
 pub use session::Session;
 pub use tool::{Annotations, Area, Surface, Tool};
 
@@ -57,7 +59,7 @@ pub use tool::{Annotations, Area, Surface, Tool};
 /// Changed whenever a tool is added, removed or renamed, or an argument or a result
 /// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
 /// when it moves without this moving with it, so the surface cannot change by accident.
-pub const CATALOGUE_VERSION: &str = "3.1.0";
+pub const CATALOGUE_VERSION: &str = "4.0.0";
 
 /// The argument every tool that changes something accepts, on top of its own.
 pub const EXPECTED_REVISION: &str = "expectedRevision";
@@ -224,17 +226,19 @@ fn sealed(mut tool: Tool) -> Tool {
     }
     if !tool.annotations.read_only {
         if let Some(properties) = input.get_mut("properties").and_then(Value::as_object_mut) {
+            // Said at length once, in the server's instructions, rather than in every
+            // tool: a sentence repeated across a catalogue is paid for every time the
+            // catalogue is read, and this one was the longest in it.
             properties.insert(
                 EXPECTED_REVISION.into(),
                 json!({
                     "type": "integer",
                     "minimum": 0,
-                    "description": "The revision the project was at when you last read it, \
-                        which every answer carries. Given, the call is refused if the \
-                        project has changed since, instead of being applied to a timeline \
-                        you have not seen. Leave it out only straight after reading."
+                    "description": "The revision you last read. The edit is refused if \
+                        the project has moved since.",
                 }),
             );
+            properties.insert(response::DETAIL.into(), response::schema());
         }
     }
     input.insert("additionalProperties".into(), json!(false));
@@ -293,10 +297,19 @@ pub fn call(
         }
     }
 
+    // Only an editing tool's `detail` is the envelope's to read. A reading tool
+    // declares the same argument in its own schema and shapes its own answer with it,
+    // so taking it out here would leave the query asking for a detail nobody sent.
+    let detail = if tool.annotations.read_only {
+        Detail::default()
+    } else {
+        response::take(&mut arguments).map_err(|why| ToolError::bad_arguments(why, revision))?
+    };
     let mut ctx = areas::Context {
         session,
         host,
         policy,
+        detail,
     };
     let result = areas::run(&mut ctx, &tool, arguments).map_err(|mut error| {
         // A host does not know the document's revision and reports none. Said here,
@@ -611,7 +624,44 @@ pub struct Outcome {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     /// What the command itself reports having created.
+    ///
+    /// Left out when it created nothing, which is most edits. What it adds over the
+    /// delta is the id of a new sequence or asset, which the delta only counts; new
+    /// clips and tracks are in both, and the delta names them in a way a caller can
+    /// use in the next call.
+    #[serde(skip_serializing_if = "created_nothing")]
     pub report: studio_core::edit::EditReport,
+}
+
+impl Outcome {
+    /// The edit as much as a caller nearly always needs: where the document is, what
+    /// the edit is called, and a line for each thing that changed.
+    ///
+    /// What `full` adds is the ids and the shape: the same facts, addressed the way a
+    /// program would rather than the way the next call will.
+    pub fn concise(&self) -> Value {
+        let mut out = json!({
+            "revision": self.revision,
+            "did": self.label,
+            "changed": self.delta.lines(),
+        });
+        if !self.notes.is_empty() {
+            out["notes"] = json!(self.notes);
+        }
+        // The one thing the lines cannot say, because it is an id and nothing else
+        // names it: what a new sequence or asset is called from now on.
+        if let Some(sequence) = self.report.created_sequence {
+            out["createdSequence"] = json!(sequence);
+        }
+        if !self.report.created_media.is_empty() {
+            out["createdMedia"] = json!(self.report.created_media);
+        }
+        out
+    }
+}
+
+fn created_nothing(report: &studio_core::edit::EditReport) -> bool {
+    report == &studio_core::edit::EditReport::default()
 }
 
 /// Every command the document has, and the schema for its arguments.
