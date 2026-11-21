@@ -1,0 +1,446 @@
+{
+  "cases": [
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "name": "nothing done to the clip",
+      "quad": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 1920.0,
+          "y": 0.0
+        },
+        {
+          "x": 1920.0,
+          "y": 1080.0
+        },
+        {
+          "x": 0.0,
+          "y": 1080.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 1000,
+          "y": 1000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "name": "a portrait source letterboxed into a landscape frame",
+      "quad": [
+        {
+          "x": 656.25,
+          "y": 0.0
+        },
+        {
+          "x": 1263.75,
+          "y": 0.0
+        },
+        {
+          "x": 1263.75,
+          "y": 1080.0
+        },
+        {
+          "x": 656.25,
+          "y": 1080.0
+        }
+      ],
+      "source": {
+        "height": 1920,
+        "width": 1080
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 1000,
+          "y": 1000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 120.0,
+        "y": -80.0
+      },
+      "name": "position alone",
+      "quad": [
+        {
+          "x": 120.0,
+          "y": -80.0
+        },
+        {
+          "x": 2040.0,
+          "y": -80.0
+        },
+        {
+          "x": 2040.0,
+          "y": 1000.0
+        },
+        {
+          "x": 120.0,
+          "y": 1000.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 120000,
+          "y": -80000
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 1000,
+          "y": 1000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "name": "scale about the centre",
+      "quad": [
+        {
+          "x": 480.0,
+          "y": 270.0
+        },
+        {
+          "x": 1440.0,
+          "y": 270.0
+        },
+        {
+          "x": 1440.0,
+          "y": 810.0
+        },
+        {
+          "x": 480.0,
+          "y": 810.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 500,
+          "y": 500
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 960.0,
+        "y": -540.0
+      },
+      "name": "scale about an anchor off the centre",
+      "quad": [
+        {
+          "x": 0.0,
+          "y": -1080.0
+        },
+        {
+          "x": 3840.0,
+          "y": -1080.0
+        },
+        {
+          "x": 3840.0,
+          "y": 1080.0
+        },
+        {
+          "x": 0.0,
+          "y": 1080.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": -480000,
+          "y": 270000
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 2000,
+          "y": 2000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "name": "a quarter turn clockwise",
+      "quad": [
+        {
+          "x": 1500.0,
+          "y": -420.0
+        },
+        {
+          "x": 1500.0,
+          "y": 1500.0
+        },
+        {
+          "x": 420.0,
+          "y": 1500.0
+        },
+        {
+          "x": 420.0,
+          "y": -420.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 90000,
+        "scale": {
+          "x": 1000,
+          "y": 1000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": -173.205081,
+        "y": 100.0
+      },
+      "name": "a turn the other way, off the centre",
+      "quad": [
+        {
+          "x": -314.589468,
+          "y": 652.346282
+        },
+        {
+          "x": 1348.179307,
+          "y": -307.653718
+        },
+        {
+          "x": 1888.179307,
+          "y": 627.653718
+        },
+        {
+          "x": 225.410532,
+          "y": 1587.653718
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 200000,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": -30000,
+        "scale": {
+          "x": 1000,
+          "y": 1000
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1080
+      },
+      "centreOffset": {
+        "x": -189.859454,
+        "y": 22.815464
+      },
+      "name": "all of it at once, on a square frame",
+      "quad": [
+        {
+          "x": -325.067979,
+          "y": 161.768287
+        },
+        {
+          "x": 1135.41187,
+          "y": 553.102683
+        },
+        {
+          "x": 1025.349071,
+          "y": 963.862641
+        },
+        {
+          "x": -435.130778,
+          "y": 572.528245
+        }
+      ],
+      "source": {
+        "height": 720,
+        "width": 1280
+      },
+      "transform": {
+        "anchor": {
+          "x": 90000,
+          "y": -45000
+        },
+        "opacity": 500,
+        "position": {
+          "x": -60000,
+          "y": 25000
+        },
+        "rotation": 15000,
+        "scale": {
+          "x": 1400,
+          "y": 700
+        }
+      }
+    },
+    {
+      "canvas": {
+        "height": 1080,
+        "width": 1920
+      },
+      "centreOffset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "name": "a scale that is not square",
+      "quad": [
+        {
+          "x": -960.0,
+          "y": 270.0
+        },
+        {
+          "x": 2880.0,
+          "y": 270.0
+        },
+        {
+          "x": 2880.0,
+          "y": 810.0
+        },
+        {
+          "x": -960.0,
+          "y": 810.0
+        }
+      ],
+      "source": {
+        "height": 1080,
+        "width": 1920
+      },
+      "transform": {
+        "anchor": {
+          "x": 0,
+          "y": 0
+        },
+        "opacity": 1000,
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "rotation": 0,
+        "scale": {
+          "x": 2000,
+          "y": 500
+        }
+      }
+    }
+  ],
+  "note": "Generated by crates/studio-core/tests/placement.rs. The quad is the picture's corners in frame pixels, clockwise from the top left."
+}

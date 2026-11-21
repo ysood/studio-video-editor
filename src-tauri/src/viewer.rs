@@ -44,6 +44,7 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 use objc2_quartz_core::{CALayer, CATransaction};
 use std::ptr::NonNull;
 
+use studio_core::compositing;
 use studio_core::model::{MediaKind, Project, Sequence, TrackKind, Transform};
 use studio_core::time::Rational;
 
@@ -134,6 +135,11 @@ impl Canvas {
             height: sequence.format.height,
             rate: sequence.format.frame_rate,
         }
+    }
+
+    /// The frame as the compositing module measures it.
+    fn frame(self) -> compositing::Size {
+        compositing::Size::of(self.width, self.height)
     }
 }
 
@@ -915,52 +921,23 @@ fn then(first: CGAffineTransform, second: CGAffineTransform) -> CGAffineTransfor
 
 /// The clip's own transform, in the frame the fit has already placed it in.
 ///
-/// Scale and rotation turn about the anchor, then the anchor is put where `position`
-/// says, which is Premiere's convention and the same arithmetic `export::render` does
-/// for FFmpeg. Rotation is clockwise: a video composition measures y downwards, which is
-/// why a camera's `preferredTransform` for a quarter turn has a positive `b`.
+/// Where the picture goes is `studio_core::compositing`'s to say: the render graph and
+/// the handles in the window ask the same object, and a preview that worked it out for
+/// itself is a preview that can disagree with what renders. Only the last step is this
+/// module's, because AppKit wants the six numbers in its own type.
 fn placement(t: Transform, canvas: Canvas) -> CGAffineTransform {
-    let (cx, cy) = (
-        f64::from(canvas.width) / 2.0,
-        f64::from(canvas.height) / 2.0,
-    );
-    let (ax, ay) = t.anchor_px();
-    let (px, py) = t.position_px();
-    let (sx, sy) = t.scale_factor();
-    let (sin, cos) = t.rotation_radians().sin_cos();
-
-    // The anchor to the origin, scale, rotate, then the anchor to where it belongs.
-    let to_origin = shift(-(cx + ax), -(cy + ay));
-    let scale = CGAffineTransform {
-        a: sx,
-        b: 0.0,
-        c: 0.0,
-        d: sy,
-        tx: 0.0,
-        ty: 0.0,
-    };
-    let rotate = CGAffineTransform {
-        a: cos,
-        b: sin,
-        c: -sin,
-        d: cos,
-        tx: 0.0,
-        ty: 0.0,
-    };
-    then(
-        then(then(to_origin, scale), rotate),
-        shift(cx + px, cy + py),
-    )
+    cg(compositing::Placement::of(t, canvas.frame()).map())
 }
 
-fn shift(tx: f64, ty: f64) -> CGAffineTransform {
+/// One affine map in AppKit's type. The field names are the same because the layout is.
+fn cg(m: compositing::Affine) -> CGAffineTransform {
     CGAffineTransform {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        tx,
-        ty,
+        a: m.a,
+        b: m.b,
+        c: m.c,
+        d: m.d,
+        tx: m.tx,
+        ty: m.ty,
     }
 }
 
@@ -1766,7 +1743,7 @@ mod tests {
     fn then_applies_its_first_argument_first() {
         // Shift right by ten, then double: twenty, not ten.
         let combined = then(
-            shift(10.0, 0.0),
+            cg(studio_core::compositing::Affine::translation(10.0, 0.0)),
             CGAffineTransform {
                 a: 2.0,
                 b: 0.0,

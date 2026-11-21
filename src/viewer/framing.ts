@@ -2,10 +2,12 @@
 // over, and what a drag does to the transform. Kept free of React and of any drawing so
 // it is unit tested, exactly as src/timeline/geometry.ts is for timeline drags.
 //
-// `placePoint` mirrors `placement` in src-tauri/src/viewer.rs and `centre_offset` in
-// crates/studio-core/src/export/render.rs. All three say the same thing: scale and
-// rotation turn about the anchor, and position places the anchor. The core stays
-// authoritative; this only has to agree with it well enough to preview.
+// `placePoint` is this side of one agreement. `studio_core::compositing` owns the
+// convention (scale and rotation turn about the anchor, position places the anchor) and
+// everything in Rust asks that one object; the webview cannot, so it says the same thing
+// again here. What holds the two together is the table the core writes to
+// crates/studio-core/tests/snapshots/placement.json, checked by placement.test.ts, so a
+// convention that changes on one side fails on both.
 
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { SequenceFormat } from "../bindings/SequenceFormat";

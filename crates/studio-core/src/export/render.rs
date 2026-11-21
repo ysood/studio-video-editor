@@ -19,6 +19,7 @@
 //! used.
 
 use super::managed::{self, ManagedFrames};
+use crate::compositing::{Placement, Size};
 use crate::effect::{Effect, EffectKind, MaskShape, SourceSpace, Tone};
 use crate::model::{
     units, BlendMode, Clip, MediaKind, Milli, Project, Sequence, TrackKind, Transform, MILLI,
@@ -614,7 +615,8 @@ fn build(
                         table.as_ref(),
                     );
                     let (x, y) = if clip.keyframes.is_empty() {
-                        let (dx, dy) = centre_offset(clip.transform);
+                        let (dx, dy) =
+                            Placement::of(clip.transform, Size::of(w, h)).centre_offset();
                         (placed("W", "w", dx), placed("H", "h", dy))
                     } else {
                         // Already where it goes, on a frame of its own that is a
@@ -714,7 +716,8 @@ fn over_time(
 /// and a margin, and `perspective` is told, for every frame, where the four corners of
 /// that frame go. Scaling about the anchor, turning, and moving are together one
 /// affine map, so four corners say all of it, and nothing changes size on the way,
-/// which a filter graph cannot do part way along. The arithmetic is `centre_offset`'s:
+/// which a filter graph cannot do part way along. The arithmetic is
+/// `compositing::Placement`'s, written as expressions rather than numbers:
 /// scale and turn about the anchor, then put the anchor where the position says.
 ///
 /// Opacity cannot be animated by the filter that sets a still clip's, which takes one
@@ -2079,17 +2082,6 @@ pub fn parse_progress(line: &str) -> Option<Micros> {
 /// alone moves the picture. Scale and rotation turn about that anchor, but FFmpeg's
 /// `rotate` turns about the picture's own centre, so the difference between the two is
 /// worked out here and the overlay does the moving.
-fn centre_offset(t: Transform) -> (f64, f64) {
-    let (sx, sy) = t.scale_factor();
-    let (ax, ay) = t.anchor_px();
-    let (px, py) = t.position_px();
-    // The anchor travels with the picture when it is scaled.
-    let (gx, gy) = (ax * sx, ay * sy);
-    // Clockwise, because y counts downwards here.
-    let (sin, cos) = t.rotation_radians().sin_cos();
-    (px - (gx * cos - gy * sin), py - (gx * sin + gy * cos))
-}
-
 /// An overlay coordinate: centred in the frame, then shifted by the transform.
 ///
 /// The picture's size is left to FFmpeg (`w`, `h`) rather than worked out here, because

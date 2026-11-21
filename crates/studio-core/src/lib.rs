@@ -6,6 +6,7 @@
 pub mod analysis;
 pub mod color;
 pub mod color_management;
+pub mod compositing;
 pub mod edit;
 pub mod effect;
 pub mod export;
