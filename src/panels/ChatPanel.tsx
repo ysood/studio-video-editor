@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { events } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
-import { Button, EmptyState, Icon, IconButton, Panel, PanelBody, PanelToolbar } from "../ui";
+import { Button, Composer, EmptyState, Icon, IconButton, Panel, PanelBody, PanelToolbar } from "../ui";
 import { ChatSettingsDialog } from "./ChatSettingsDialog";
 import { ToolSettingsDialog } from "./ToolSettingsDialog";
 import { useChat, type Entry } from "./chat-store";
@@ -130,21 +130,12 @@ function Conversation() {
 
   const composer = (
     <PanelToolbar placement="bottom">
-      <textarea
-        className="chat-draft"
-        rows={1}
+      <Composer
         value={draft}
         placeholder={asking ? "Waiting on you" : answering ? "Answering…" : "Ask about your edit"}
-        aria-label="Ask the assistant"
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          // Enter sends, since that is what every other chat does. A newline is still
-          // reachable, which matters for anyone pasting something with shape to it.
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            submit();
-          }
-        }}
+        ariaLabel="Ask the assistant"
+        onChange={setDraft}
+        onSubmit={submit}
       />
       <IconButton
         icon="send"

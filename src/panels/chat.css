@@ -136,29 +136,6 @@
   gap: var(--space-3);
 }
 
-/* The composer sits in the footer strip, so it carries no frame of its own: the strip
-   is the frame, and a box inside a box is one edge too many. */
-.chat-draft {
-  flex: 1;
-  min-width: 0;
-  align-self: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-text-primary);
-  font: var(--type-body);
-  letter-spacing: var(--type-body-tracking);
-  resize: none;
-}
-
-.chat-draft:focus {
-  outline: none;
-}
-
-.chat-draft::placeholder {
-  color: var(--color-text-tertiary);
-}
-
 /* Trouble sits under whatever it is about rather than replacing it, so a failed question
    does not take away the box that would ask it again. */
 .chat-trouble {

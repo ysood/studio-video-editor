@@ -13,20 +13,30 @@ import { useOverlayContainer, useOverlayOpen } from "./overlay";
 import { overlayItem, overlayMenuPanel } from "./overlayStyles";
 
 /**
+ * A field's frame, and the text in one. They are the two halves of `inputBase`, named
+ * apart for the two fields that cannot wear it whole: a search box, whose frame goes
+ * round an icon and a field together, and a composer, which has no frame because the
+ * strip it sits in is one. Both still take their look from here, so changing what a
+ * field looks like changes every field.
+ */
+// The outline is the whole of what marks a field, since its fill is the panel's own
+// black, so it takes the firmer of the two hairlines.
+const fieldFrame = "h-control rounded-control border border-edge-strong bg-field hover:border-fg-faint";
+// The value is secondary text at rest and primary once the field has focus. A panel of
+// fields is mostly values, and with every one of them at full white the panel had no
+// quiet part; the field you are in is now the one that stands out.
+const fieldText = "text-label text-fg-muted focus:text-fg";
+
+/**
  * The one input look, shared by text fields and by anything that has to sit beside one
  * and read as its equal, such as a select trigger. A sunk fill, a hairline that firms
  * up under the pointer, and the product's single focus ring.
  */
 export const inputBase = cn(
   controlBase,
-  // The outline is the whole of what marks a field, since its fill is the panel's
-  // own black, so it takes the firmer of the two hairlines.
-  "h-control w-full justify-between rounded-control border border-edge-strong bg-field px-4",
-  // The value is secondary text at rest and primary once the field has focus. A panel
-  // of fields is mostly values, and with every one of them at full white the panel had
-  // no quiet part; the field you are in is now the one that stands out.
-  "text-label text-fg-muted focus:text-fg",
-  "hover:border-fg-faint",
+  fieldFrame,
+  "w-full justify-between px-4",
+  fieldText,
   "disabled:opacity-disabled data-[disabled]:opacity-disabled",
 );
 
@@ -177,16 +187,17 @@ export function SearchInput({ value, onChange, ariaLabel, placeholder, className
     // where the icon ends and the ring goes round all of it.
     <div
       className={cn(
-        "flex h-control min-w-0 flex-1 items-center gap-3 rounded-control border border-edge-strong bg-field ps-4",
+        fieldFrame,
+        "flex min-w-0 flex-1 items-center gap-3 ps-4",
         "text-fg-faint transition-colors duration-quick ease-standard",
-        "hover:border-fg-faint has-focus-visible:focus-ring",
+        "has-focus-visible:focus-ring",
         value === "" ? "pe-4" : "pe-1",
         className,
       )}
     >
       <Icon name="search" className="pointer-events-none shrink-0" />
       <input
-        className="h-full min-w-0 flex-1 cursor-text bg-transparent text-label text-fg-muted outline-none select-text focus:text-fg"
+        className={cn(fieldText, "h-full min-w-0 flex-1 cursor-text bg-transparent outline-none select-text")}
         type="text"
         role="searchbox"
         value={value}
@@ -214,6 +225,43 @@ export function SearchInput({ value, onChange, ariaLabel, placeholder, className
         />
       )}
     </div>
+  );
+}
+
+/**
+ * A message being written: a text box with no frame, for a strip that is already one.
+ * It reports every keystroke, Enter sends, and Shift-Enter starts a new line, which
+ * matters for anyone pasting something with shape to it.
+ *
+ * shadcn has no composer; this is its textarea wearing the shared field text, and
+ * nothing a panel styles for itself.
+ */
+export function Composer({ value, onChange, onSubmit, ariaLabel, placeholder }: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  ariaLabel: string;
+  placeholder?: string;
+}) {
+  return (
+    <textarea
+      className={cn(
+        fieldText,
+        "min-w-0 flex-1 cursor-text resize-none self-center border-0 bg-transparent p-0 outline-none select-text",
+        "placeholder:text-fg-faint",
+      )}
+      rows={1}
+      value={value}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          onSubmit();
+        }
+      }}
+    />
   );
 }
 
