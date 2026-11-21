@@ -44,14 +44,18 @@ export function NodeInspector({
           onChange={(enabled) => update({ ...node, enabled })}
         />
       </div>
-      <Field label="Node name">
-        <TextInput
-          ariaLabel="Node name"
-          value={node.name}
-          disabled={disabled}
-          onCommit={(v) => update({ ...node, name: v.trim() })}
-        />
-      </Field>
+      {/* A section as the edit page's inspector has them: compact rows, the panel
+          inset, a hairline under it. */}
+      <div className="rows-compact border-b border-edge p-6">
+        <Field label="Node name">
+          <TextInput
+            ariaLabel="Node name"
+            value={node.name}
+            disabled={disabled}
+            onCommit={(v) => update({ ...node, name: v.trim() })}
+          />
+        </Field>
+      </div>
       {op.type === "serial" && (
         <SerialInspector
           histogram={histogram}

@@ -31,7 +31,8 @@ export function VideoScopes({ data }: { data: ScopeTrace | null }) {
   }, [data, mode]);
   return (
     <section className="scope-panel" aria-label="Output video scopes">
-      <header>
+      {/* Compact, as a field in a panel's header is everywhere else. */}
+      <header className="rows-compact">
         <h2>Scopes</h2>
         <Select
           ariaLabel="Scope display"

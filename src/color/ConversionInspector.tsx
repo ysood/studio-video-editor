@@ -23,7 +23,7 @@ export function ConversionInspector({
   commit: (op: Conversion) => void;
 }) {
   return (
-    <div className="conversion-controls">
+    <div className="conversion-controls rows-compact">
       <Field label="Input Color Space">
         <Select
           ariaLabel="Input color space"

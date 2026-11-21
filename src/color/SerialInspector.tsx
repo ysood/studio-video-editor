@@ -141,16 +141,18 @@ export function SerialInspector({
   );
   return (
     <>
-      <Segmented
-        label="Corrector section"
-        value={palette}
-        options={[
-          { value: "basic", label: "Basic" },
-          { value: "curves", label: "Curves" },
-          { value: "wheels", label: "Wheels" },
-        ]}
-        onChange={setPalette}
-      />
+      <div className="px-6 pt-6">
+        <Segmented
+          label="Corrector section"
+          value={palette}
+          options={[
+            { value: "basic", label: "Basic" },
+            { value: "curves", label: "Curves" },
+            { value: "wheels", label: "Wheels" },
+          ]}
+          onChange={setPalette}
+        />
+      </div>
       {palette === "basic" && (
         <div className="grading-primaries">
           {basic.map((group) => (

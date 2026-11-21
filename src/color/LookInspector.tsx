@@ -27,7 +27,7 @@ export function LookInspector({
   const at = (intensity: number) => ({ ...op, intensity: Math.round(intensity * 10) });
   const file = op.file;
   return (
-    <div className="conversion-controls">
+    <div className="conversion-controls rows-compact">
       <Field label="LUT file">
         <Button disabled={disabled} title={file?.path} onClick={chooseLut}>
           <span className="truncate">{file ? file.path.split("/").pop() : "Choose file…"}</span>

@@ -26,15 +26,19 @@
   min-height: 0;
   overflow: hidden;
 }
+/* A panel's header on this page, the same bar a docked panel has on the others: one
+   height, the panel inset, a hairline under it, and its title in the heading role. */
 .color-heading {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  padding: var(--space-3) var(--space-7);
+  padding: var(--space-3) var(--space-6);
   min-height: var(--size-toolbar);
+  border-bottom: var(--border-width) solid var(--color-border-subtle);
 }
 .color-heading h2 {
-  font: var(--type-title);
+  font: var(--type-heading);
+  letter-spacing: var(--type-heading-tracking);
   margin: 0;
 }
 .color-heading > span,
@@ -50,13 +54,18 @@
   overflow: auto;
   min-height: 0;
 }
+/* The node inspector is laid out as the edit page's inspector is: sections to the
+   panel's edges, each with the panel inset inside it, and no padding around them. */
 .color-inspector-body {
   display: grid;
-  gap: var(--space-7);
-  padding: var(--space-4) var(--space-8) var(--space-7);
+  align-content: start;
 }
-.color-inspector-body .color-heading {
-  padding: 0;
+.color-inspector-body > .balance-wheels,
+.color-inspector-body > .primary-controls,
+.color-inspector-body > .curve-editor,
+.color-inspector-body > .conversion-controls,
+.color-inspector-body > label {
+  padding: var(--space-6);
 }
 .primary-controls {
   display: grid;
@@ -205,9 +214,9 @@
   container-type: inline-size;
 }
 
-.grading-primaries, .conversion-controls {
+.grading-primaries,
+.conversion-controls {
   display: grid;
-  gap: var(--space-5);
 }
 .grade-dials {
   display: grid;
