@@ -139,8 +139,8 @@ primaries. A gamma (`sLog3`, `daVinciIntermediate`, `cineonFilmLog`, `rec709A`,
 Node operations:
 
 - `conversion`, a color space transform: `inputSpace`, `inputGamma`, `outputSpace`,
-  `outputGamma` and `toneMapping` (`none`, or `simple`, which rolls highlights off into
-  the output's white and holds middle grey).
+  `outputGamma` and `toneMapping` (`none`, or `daVinci`, which rolls highlights off into
+  the output's white along the curve DaVinci Resolve's default was measured to follow).
 - `serial`, a corrector: exposure (thousandths of a stop), `temperature` (kelvin, 1000 to
   15000, 6500 changing nothing), `tint` (-150 to 150, positive magenta), contrast pivot,
   `grade`, `tone` (`highlights`, `shadows`, `whites`, `blacks`, tenths from -1000 to
@@ -164,7 +164,8 @@ DaVinci Wide Gamut / Intermediate, gives each `conversion` a color space and gam
 both sides (an input that followed what arrived becomes what the node before produced),
 drops what a LUT said it expected and produced, and maps spaces that are no longer
 offered to DaVinci Wide Gamut / Intermediate. Grades are not kept looking the same
-across it, since the picture path itself changed.
+across it, since the picture path itself changed. Version 24 replaces the `simple` tone
+mapping with `daVinci`; a transform that used the first uses the second.
 
 ## Serial color nodes
 

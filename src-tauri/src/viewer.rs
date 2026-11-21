@@ -1218,11 +1218,50 @@ pub fn font_families(mtm: MainThreadMarker) -> Vec<String> {
         .collect()
 }
 
+/// The colour space a table's numbers are in: Rec.709 primaries on the gamma macOS shows
+/// Rec.709 video with, 1.961.
+///
+/// The filter works on the picture after the system has turned the file's values into
+/// light, and has to turn that light back into the file's values before it looks them
+/// up. The system's own `kCGColorSpaceITUR_709` cannot be used for that: measured
+/// through this filter its gamma is about 2.39, so a table was handed values that were
+/// not the file's and a graded picture showed brighter than its export (13 levels in
+/// 255 through the middle of an S-Log3 clip). A calibrated space with the gamma video
+/// is shown with measures 1.95 and gives the table the file's values back.
+fn table_space() -> Option<objc2_core_foundation::CFRetained<objc2_core_graphics::CGColorSpace>> {
+    use objc2_core_foundation::CGFloat;
+    extern "C-unwind" {
+        fn CGColorSpaceCreateCalibratedRGB(
+            white_point: *const CGFloat,
+            black_point: *const CGFloat,
+            gamma: *const CGFloat,
+            matrix: *const CGFloat,
+        ) -> Option<std::ptr::NonNull<objc2_core_graphics::CGColorSpace>>;
+    }
+    // D65, and ITU-R BT.709's primaries as XYZ, a column to a primary.
+    let white: [CGFloat; 3] = [0.9505, 1.0, 1.089];
+    let black: [CGFloat; 3] = [0.0; 3];
+    let gamma: [CGFloat; 3] = [1.961; 3];
+    let matrix: [CGFloat; 9] = [
+        0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505,
+    ];
+    // Safety: four arrays of the lengths the function reads, and a created object that
+    // is ours to release.
+    unsafe {
+        let space = CGColorSpaceCreateCalibratedRGB(
+            white.as_ptr(),
+            black.as_ptr(),
+            gamma.as_ptr(),
+            matrix.as_ptr(),
+        )?;
+        Some(objc2_core_foundation::CFRetained::from_raw(space))
+    }
+}
+
 /// A `.cube` file as the filter that applies it, or None if it cannot be read as one.
 ///
-/// The numbers in a table are Rec. 709 video values in and out, which is what the
-/// player's picture is once it is told so, and the reason the filter is given a colour
-/// space: without one Core Image would read them as linear light.
+/// The numbers in a table are video values in and out, and the filter is given the
+/// colour space they are in: without one Core Image would read them as linear light.
 fn table_filter(path: &str) -> Option<Retained<AnyObject>> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut size = 0usize;
@@ -1258,9 +1297,7 @@ fn cube_filter(size: usize, values: &[f32]) -> Option<Retained<AnyObject>> {
         }
     }
     let class = objc2::runtime::AnyClass::get(c"CIFilter")?;
-    let space = objc2_core_graphics::CGColorSpace::with_name(Some(unsafe {
-        objc2_core_graphics::kCGColorSpaceITUR_709
-    }))?;
+    let space = table_space()?;
     let name = NSString::from_str("CIColorCubeWithColorSpace");
     let filter: Option<Retained<AnyObject>> =
         unsafe { objc2::msg_send![class, filterWithName: &*name] };

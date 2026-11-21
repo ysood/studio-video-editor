@@ -364,11 +364,25 @@ Intermediate transform agrees with OpenColorIO's own to within 0.00001. OpenColo
 still used, with an empty configuration, for its grading tools and to read LUT files; it
 manages no color.
 
-Tone mapping is None or Simple. Simple is Reinhard's extended curve (Reinhard et al.,
-2002) on each channel, with the most light the input's gamma can hold landing on the
-output's white and a gain ahead of it that keeps middle grey. It is this app's choice of
-a published curve and is not DaVinci's tone mapping, which is not published; a grade
-moved from Resolve will sit differently in the highlights.
+Tone mapping is None or DaVinci. Blackmagic does not publish DaVinci Resolve's tone
+mapping, so it was measured: a Resolve render of an S-Log3 shot through its own color
+space transform (DaVinci Wide Gamut / Intermediate to Rec.709 / Rec.709-A, tone mapping
+DaVinci, adaptation 9) against the light of the same shot. A hyperbola,
+`out = b * in / (in + a)` with `a = 1.15` and `b = (max + a) / max`, where `max` is the
+most light the input's gamma can hold, fits it to within three levels in 255 on each
+channel from about a stop over middle grey to six over, which is what that shot held.
+Reinhard's extended curve with middle grey held, tried first, was ten levels out through
+the middle. Two things are not matched: Resolve's adaptation and custom maximum controls,
+and its Saturation Compression gamut mapping; and the curve below a stop over grey is
+the same hyperbola, unmeasured.
+
+The player's picture is graded by a Core Image filter on the frames the system has
+already turned into light, so the filter is given the color space a table's numbers are
+in to turn them back. The system's `kCGColorSpaceITUR_709` measures a gamma of about
+2.39 through that filter, where the system shows Rec.709 video with 1.961, so a table
+was handed values that were not the file's and a graded picture showed about 13 levels
+in 255 brighter than its export through the middle of an S-Log3 shot. The filter now
+uses a calibrated Rec.709 space with a gamma of 1.961, which measures 1.95.
 
 A still is the one place something is done after the last node: an image file is read as
 sRGB where video on a Mac is read with a gamma of 1.961, so a still is re-encoded to

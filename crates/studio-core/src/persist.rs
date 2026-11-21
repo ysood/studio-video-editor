@@ -253,6 +253,24 @@ fn migrate(value: &mut Value, from: u32) {
                 }
             });
         }
+        if version == 23 {
+            // v24 replaces the "simple" tone mapping with the one measured from
+            // DaVinci Resolve's. A transform that rolled its highlights off still does.
+            for_each_clip(value, |clip| {
+                let nodes = clip
+                    .get_mut("colorNodes")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten();
+                for node in nodes {
+                    if let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) {
+                        if op.get("toneMapping").and_then(Value::as_str) == Some("simple") {
+                            op.insert("toneMapping".into(), "daVinci".into());
+                        }
+                    }
+                }
+            });
+        }
         if version == 22 {
             migrate_v22_to_v23(value);
         }

@@ -49,8 +49,10 @@ pub enum ToneMapping {
     /// The light is converted as it is; what the output cannot hold clips.
     #[default]
     None,
-    /// Highlights roll off into the output's white and middle grey stays where it is.
-    Simple,
+    /// Highlights roll off into the output's white along the curve DaVinci Resolve's
+    /// default tone mapping was measured to follow. A match to a measurement, not
+    /// Blackmagic's own code, which is not published.
+    DaVinci,
 }
 
 /// The space a sequence is graded in. Nodes work on whatever numbers reach them; the

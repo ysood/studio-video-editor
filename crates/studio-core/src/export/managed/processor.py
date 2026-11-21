@@ -145,32 +145,23 @@ def to_signal(light, gamma):
 
 MIDDLE_GREY = 0.18
 
-
-@lru_cache(maxsize=None)
-def grey_gain(white):
-    # The gain ahead of the curve that leaves middle grey where it is: bisected, since
-    # the curve has no tidy inverse.
-    low, high = 1.0, 4.0
-    for _ in range(60):
-        gain = (low + high) / 2
-        x, w = MIDDLE_GREY * gain, white * gain
-        if x * (1 + x / (w * w)) / (1 + x) < MIDDLE_GREY:
-            low = gain
-        else:
-            high = gain
-    return (low + high) / 2
+# DaVinci Resolve's default tone mapping, as measured. Blackmagic does not publish it.
+# A render of an S-Log3 clip through Resolve's own colour space transform (DaVinci Wide
+# Gamut / Intermediate to Rec.709 / Rec.709-A, tone mapping "DaVinci", adaptation 9) was
+# compared with the light of the same shot, and a hyperbola fits it to within three
+# levels in 255 on each channel from about a stop over middle grey to six over, which
+# is what that bright shot held. Below that it is the same curve, unmeasured:
+#     out = b * in / (in + a),  a = 1.15,  b = (max + a) / max
+# where max is the most light the input's gamma can hold, which lands on the output's
+# white. It is applied to each channel of the light in the output's colour space.
+DAVINCI_KNEE = 1.15
 
 
 def tone_map(light, white):
-    # "Simple": Reinhard's extended curve (Reinhard et al., 2002) on each channel, with
-    # the most light the input can hold landing on the output's white, and a gain
-    # ahead of it that keeps middle grey. It is not DaVinci's tone mapping, which is
-    # not published.
     if white <= 1:
         return light
-    gain = grey_gain(white)
-    x, w = np.maximum(light, 0) * gain, white * gain
-    return x * (1 + x / (w * w)) / (1 + x)
+    x = np.maximum(light, 0)
+    return (white + DAVINCI_KNEE) / white * x / (x + DAVINCI_KNEE)
 
 
 def color_space_transform(rgb, op):
@@ -178,7 +169,7 @@ def color_space_transform(rgb, op):
     light = to_light(rgb, op["inputGamma"])
     if op["inputSpace"] != op["outputSpace"]:
         light = mix(light, space_matrix(op["inputSpace"], op["outputSpace"]))
-    if op["toneMapping"] == "simple":
+    if op["toneMapping"] == "daVinci":
         white = float(GAMMAS[op["inputGamma"]][0](np.float64(1.0)))
         light = tone_map(light, white)
     return to_signal(light, op["outputGamma"])

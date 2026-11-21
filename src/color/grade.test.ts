@@ -24,7 +24,7 @@ describe("the nodes a clip starts with", () => {
       inputGamma: "daVinciIntermediate",
       outputSpace: "rec709",
       outputGamma: "rec709A",
-      toneMapping: "simple",
+      toneMapping: "daVinci",
     });
   });
 

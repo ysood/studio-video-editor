@@ -81,7 +81,7 @@ export const gammas: { value: Gamma; label: string }[] = [
 ];
 export const toneMappings: { value: ToneMapping; label: string }[] = [
   { value: "none", label: "None" },
-  { value: "simple", label: "Simple" },
+  { value: "daVinci", label: "DaVinci" },
 ];
 
 /** The space a sequence is graded in unless it is told otherwise, as in Resolve. */
@@ -137,7 +137,7 @@ export function startingChain(source: { space: ColorSpace; gamma: Gamma }): Colo
       inputGamma: graded.gamma,
       outputSpace: delivery.space,
       outputGamma: delivery.gamma,
-      toneMapping: log ? "simple" : "none",
+      toneMapping: log ? "daVinci" : "none",
     }),
   ];
 }

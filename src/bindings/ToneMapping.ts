@@ -3,4 +3,4 @@
 /**
  * How a colour space transform fits a wide range of light into its output's.
  */
-export type ToneMapping = "none" | "simple";
+export type ToneMapping = "none" | "daVinci";

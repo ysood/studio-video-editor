@@ -814,8 +814,8 @@
                 "type": "string"
               },
               {
-                "const": "simple",
-                "description": "Highlights roll off into the output's white and middle grey stays where it is.",
+                "const": "daVinci",
+                "description": "Highlights roll off into the output's white along the curve DaVinci Resolve's\ndefault tone mapping was measured to follow. A match to a measurement, not\nBlackmagic's own code, which is not published.",
                 "type": "string"
               }
             ]
@@ -4804,5 +4804,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "3.0.0"
+  "version": "3.1.0"
 }
