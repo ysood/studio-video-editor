@@ -129,7 +129,8 @@ on the provider's side (`store: false`) and nothing is written to disk here.
 - **Import:** `ffprobe` (found via `STUDIO_FFPROBE`, PATH, or Homebrew paths) runs per file
   in parallel batches of four; output is parsed by `probe::parse`. Imported paths are added
   to the asset protocol scope, which starts empty.
-- **Playback (macOS):** `viewer.rs` flattens the timeline into segments, builds an
+- **Playback (macOS):** `preview/` is the engine seam: `composition.rs` flattens the
+  timeline into segments, and `avf.rs` drives `viewer.rs`, which builds an
   `AVMutableComposition` from them and plays it with `AVPlayer` into an `AVPlayerLayer`,
   in a native view positioned over the viewer's matte by the web UI (ADR-0003). The
   highest enabled video track wins, matching `render.rs`; audio keeps one lane per track.

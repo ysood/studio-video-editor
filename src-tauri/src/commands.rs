@@ -4,6 +4,7 @@
 use crate::error::{CommandError, CommandResult, ErrorCode};
 use crate::jobs;
 use crate::menu;
+use crate::preview;
 use crate::state::{AppState, Session, Snapshot};
 use crate::tools::{self, ToolsStatus};
 use serde::{Deserialize, Serialize};
@@ -525,12 +526,15 @@ pub fn render_cancel(state: State<'_, AppState>) {
 /// arrives in CSS pixels with a top left origin, straight from `getBoundingClientRect`.
 #[tauri::command]
 pub fn viewer_set_rect(window: tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        crate::viewer::set_rect(webview.ns_window(), x, y, width, height);
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, x, y, width, height);
+    preview::engine().set_rect(
+        &window,
+        preview::Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+    );
 }
 
 /// Rebuild the preview composition from the sequence that is open. Called after any edit
@@ -547,68 +551,35 @@ pub fn viewer_sync(
     sequence_id: SequenceId,
     frame: i64,
 ) {
-    #[cfg(target_os = "macos")]
-    {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SYNC: AtomicU64 = AtomicU64::new(0);
-        let generation = SYNC.fetch_add(1, Ordering::SeqCst) + 1;
-        let Some((segments, canvas, at_us)) = ({
-            let slot = state.session();
-            slot.as_ref().and_then(|session| {
-                let project = session.editor.project();
-                project.sequence(sequence_id).map(|sequence| {
-                    (
-                        crate::viewer::segments(project, sequence),
-                        crate::viewer::Canvas::of(sequence),
-                        sequence.format.frame_rate.frames_to_micros(frame),
-                    )
-                })
+    let app = window.app_handle().clone();
+    let Some((segments, canvas, at_us)) = ({
+        let slot = state.session();
+        slot.as_ref().and_then(|session| {
+            let project = session.editor.project();
+            project.sequence(sequence_id).map(|sequence| {
+                (
+                    preview::segments(project, sequence),
+                    preview::Canvas::of(sequence),
+                    sequence.format.frame_rate.frames_to_micros(frame),
+                )
             })
-        }) else {
-            return;
-        };
-        let app = window.app_handle().clone();
-        let review = review_key
-            .as_deref()
-            .and_then(|key| crate::review::path(&app, key));
-        let pointer_app = app.clone();
-        let assets = if review.is_none() {
-            crate::viewer::prepare_assets(&segments)
-        } else {
-            Default::default()
-        };
-        let _ = window.with_webview(move |webview| {
-            if SYNC.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            let ns_window = webview.ns_window();
-            if let Some(path) = review {
-                crate::viewer::set_review(ns_window, &path.to_string_lossy(), at_us);
-            } else {
-                crate::viewer::set_segments(ns_window, &assets, &segments, canvas, at_us);
-            }
-            // The first sync installs the player clock. AVFoundation owns playback time;
-            // the UI follows it rather than running a clock of its own.
-            crate::viewer::observe_time(ns_window, move |micros| {
-                let _ = app.emit("viewer://time", micros);
-            });
-            // And the mouse, for the same reason: the surface is above the webview, so
-            // nothing over the picture is heard unless it is reported (ADR-0006).
-            crate::viewer::watch_pointer(ns_window, move |pointer| {
-                let _ = pointer_app.emit(
-                    "viewer://pointer",
-                    ViewerPointer {
-                        phase: pointer.phase.name().to_string(),
-                        x: pointer.x,
-                        y: pointer.y,
-                        shift: pointer.shift,
-                    },
-                );
-            });
-        });
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, state, sequence_id, frame, review_key);
+        })
+    }) else {
+        return;
+    };
+    let review = review_key
+        .as_deref()
+        .and_then(|key| crate::review::path(&app, key));
+    preview::engine().show(
+        &window,
+        &app,
+        preview::Shown {
+            segments,
+            canvas,
+            at_us,
+            review,
+        },
+    );
 }
 
 /// Where the viewer should draw the handles, in the surface's own coordinates with y
@@ -634,28 +605,18 @@ pub struct ViewerOverlay {
 /// transform changes, and while a drag previews where the clip is going.
 #[tauri::command]
 pub fn viewer_set_overlay(window: tauri::WebviewWindow, overlay: Option<ViewerOverlay>) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        crate::viewer::set_overlay(
-            webview.ns_window(),
-            overlay.map(|o| crate::viewer::Overlay {
-                x: o.x,
-                y: o.y,
-                width: o.width,
-                height: o.height,
-                transform: o.transform,
-                points: o.points,
-            }),
-        );
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, overlay);
+    preview::engine().set_overlay(
+        &window,
+        overlay.map(|o| preview::Overlay {
+            x: o.x,
+            y: o.y,
+            width: o.width,
+            height: o.height,
+            transform: o.transform,
+            points: o.points,
+        }),
+    );
 }
-
-/// The newest request to show a rendered frame. A render takes a moment, and by the
-/// time it is done the playhead may have moved on or started playing: only the
-/// newest request may put a frame on screen, or an old one would land on a new place.
-static EXACT_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -720,22 +681,13 @@ pub fn viewer_exact_frame(
     let scopes = Some(scopes);
     // False when the frame is wanted for its scopes and the player already shows it.
     let lay = show;
-    use std::sync::atomic::Ordering;
-    EXACT_FRAME.fetch_max(token, Ordering::SeqCst);
+    preview::stills().note(token);
     let put = |file: Option<tempfile::TempPath>| {
-        #[cfg(target_os = "macos")]
-        let _ = window.with_webview(move |webview| {
-            // Asked again on the main thread: a newer request may have come in while
-            // this one waited its turn there.
-            if EXACT_FRAME.load(Ordering::SeqCst) == token {
-                crate::viewer::set_still(
-                    webview.ns_window(),
-                    file.as_deref().map(|path| path.display().to_string()),
-                );
-            }
-        });
-        #[cfg(not(target_os = "macos"))]
-        let _ = (&window, file);
+        preview::engine().set_still(
+            &window,
+            token,
+            file.as_deref().map(|path| path.display().to_string()),
+        );
     };
     let Some(sequence_id) = sequence_id else {
         put(None);
@@ -807,9 +759,9 @@ pub fn viewer_exact_frame(
     let ran = studio_agent::host::run_current(
         &mut plan.command(&ffmpeg)?,
         studio_agent::host::SHORT_JOB_LIMIT,
-        || EXACT_FRAME.load(Ordering::SeqCst) == token,
+        || preview::stills().is(token),
     );
-    if !matches!(ran, Ok((true, _))) || EXACT_FRAME.load(Ordering::SeqCst) != token {
+    if !matches!(ran, Ok((true, _))) || !preview::stills().is(token) {
         return Ok(ExactFrame {
             shown: false,
             scopes: None,
@@ -861,55 +813,6 @@ fn scopes_of_image(ffmpeg: &std::path::Path, image: &std::path::Path) -> Option<
     })
 }
 
-/// Counts every request to change the player's table, so one that was overtaken while
-/// its table was being made is not laid over a newer one.
-static TABLE_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The table file the player is wearing, so the same one is not laid twice. The outer
-/// None is "not known": nothing laid yet, or a draft that is not a file. Either way the
-/// next table is laid whatever it is, so a draft never outlives the grade it led to.
-static TABLE_LAID: std::sync::Mutex<Option<Option<std::path::PathBuf>>> =
-    std::sync::Mutex::new(None);
-
-/// What to put on the player: a table file (or none, to take one off), or a table
-/// as numbers for a grade still being dragged.
-enum Table {
-    File(Option<std::path::PathBuf>),
-    Draft { size: usize, values: Vec<f32> },
-}
-
-/// Put a table on the player unless a newer request has been made since this one was
-/// numbered. A file the player already wears is not laid again; a draft always is,
-/// and leaves the record unknown, so the next file is laid whatever it is.
-fn lay_table(window: &tauri::WebviewWindow, asked: u64, table: Table) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        if TABLE_ASKED.load(std::sync::atomic::Ordering::SeqCst) != asked {
-            return;
-        }
-        let Ok(mut laid) = TABLE_LAID.lock() else {
-            return;
-        };
-        match table {
-            Table::File(file) => {
-                if laid.as_ref() == Some(&file) {
-                    return;
-                }
-                crate::viewer::set_table(
-                    webview.ns_window(),
-                    file.as_ref().map(|path| path.display().to_string()),
-                );
-                *laid = Some(file);
-            }
-            Table::Draft { size, values } => {
-                crate::viewer::set_table_values(webview.ns_window(), size, values);
-                *laid = None;
-            }
-        }
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, asked, table, &TABLE_LAID);
-}
-
 /// Show a clip's grade as it would be with these nodes, without writing them to the
 /// document: what a slider calls while it is being dragged, so the picture follows
 /// the hand and the document hears once, when it is let go.
@@ -922,7 +825,7 @@ pub fn viewer_draft_table(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<ScopeTrace>> {
-    let asked = TABLE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let asked = preview::tables().next();
     let project = {
         let slot = state.session();
         slot.as_ref()
@@ -944,7 +847,9 @@ pub fn viewer_draft_table(
                     &ffmpeg,
                     &source,
                     // The frame the player is already showing, where it is this one.
-                    player_frame(&window).filter(|shot| is_frame(shot, sequence, frame)),
+                    preview::engine()
+                        .frame(&window)
+                        .filter(|shot| is_frame(shot, sequence, frame)),
                     table
                         .as_ref()
                         .map(|(size, values)| (*size as usize, values.as_slice())),
@@ -957,9 +862,9 @@ pub fn viewer_draft_table(
     match table {
         Some((size, values)) => {
             let size = size as usize;
-            lay_table(&window, asked, Table::Draft { size, values });
+            preview::engine().set_table(&window, asked, preview::Table::Draft { size, values });
         }
-        None => lay_table(&window, asked, Table::File(None)),
+        None => preview::engine().set_table(&window, asked, preview::Table::File(None)),
     }
     Ok(scopes)
 }
@@ -1039,7 +944,7 @@ fn scope_source(
 fn table_scopes(
     ffmpeg: &std::path::Path,
     source: &studio_core::export::managed::SourceFrame,
-    shot: Option<crate::viewer::PlayerFrame>,
+    shot: Option<preview::PlayerFrame>,
     table: Option<(usize, &[f32])>,
 ) -> Option<ScopeTrace> {
     // The player's own frame when it has this one; the file read again when not.
@@ -1055,36 +960,9 @@ fn table_scopes(
     })
 }
 
-/// The frame the player is showing, with the table it is shown through, fetched from
-/// the main thread. None before the player has a frame, or off macOS.
-fn player_frame(window: &tauri::WebviewWindow) -> Option<crate::viewer::PlayerFrame> {
-    #[cfg(target_os = "macos")]
-    {
-        let (send, receive) = std::sync::mpsc::channel();
-        window
-            .with_webview(move |webview| {
-                let _ = send.send(crate::viewer::frame(webview.ns_window()));
-            })
-            .ok()?;
-        receive
-            .recv_timeout(std::time::Duration::from_millis(500))
-            .ok()
-            .flatten()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        None
-    }
-}
-
 /// Whether a frame read back from the player is the one at a frame of a sequence, and
 /// not the one from before a seek that is still landing.
-fn is_frame(
-    shot: &crate::viewer::PlayerFrame,
-    sequence: &studio_core::Sequence,
-    frame: i64,
-) -> bool {
+fn is_frame(shot: &preview::PlayerFrame, sequence: &studio_core::Sequence, frame: i64) -> bool {
     let rate = sequence.format.frame_rate;
     let slack = rate.frames_to_micros(3) / 2;
     (shot.shown_us - rate.frames_to_micros(frame)).abs() <= slack
@@ -1104,7 +982,7 @@ pub fn viewer_scopes(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<ScopeTrace>> {
-    let Some(shot) = player_frame(&window) else {
+    let Some(shot) = preview::engine().frame(&window) else {
         return Ok(None);
     };
     if let Some(frame) = frame {
@@ -1183,7 +1061,8 @@ pub fn viewer_node_thumbs(
         .unwrap_or_default();
     // The frame the player has already decoded, where it is at this frame; the file is
     // only read again when it is not, which is the slow way.
-    let pixels = match player_frame(&window)
+    let pixels = match preview::engine()
+        .frame(&window)
         .filter(|shot| is_frame(shot, sequence, frame) && (shot.width, shot.height) == SCOPE_SAMPLE)
     {
         Some(shot) => shot.rgb,
@@ -1238,7 +1117,7 @@ pub fn viewer_table(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> CommandResult<bool> {
-    let asked = TABLE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let asked = preview::tables().next();
     let table = if live {
         let project = {
             let slot = state.session();
@@ -1273,7 +1152,7 @@ pub fn viewer_table(
         Err(error) => (None, Some(error)),
     };
     let shown = table.is_some();
-    lay_table(&window, asked, Table::File(table));
+    preview::engine().set_table(&window, asked, preview::Table::File(table));
     match failed {
         Some(error) => Err(error.into()),
         None => Ok(shown),
@@ -1283,24 +1162,7 @@ pub fn viewer_table(
 /// The font families a title can be set in: what is installed on this machine.
 #[tauri::command(async)]
 pub fn font_families(app: AppHandle) -> Vec<String> {
-    #[cfg(target_os = "macos")]
-    {
-        // The font manager answers on the main thread only.
-        let (send, receive) = std::sync::mpsc::channel();
-        let _ = app.run_on_main_thread(move || {
-            if let Some(mtm) = objc2::MainThreadMarker::new() {
-                let _ = send.send(crate::viewer::font_families(mtm));
-            }
-        });
-        receive
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap_or_default()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        Vec::new()
-    }
+    preview::engine().font_families(&app)
 }
 
 /// What the camera says a video in the bin was shot in, from metadata it wrote into
@@ -1348,6 +1210,16 @@ pub fn lut_digest(path: String) -> CommandResult<String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
+/// A pointer event as the web layer reads it.
+pub(crate) fn pointer(pointer: preview::Pointer) -> ViewerPointer {
+    ViewerPointer {
+        phase: pointer.phase.name().to_string(),
+        x: pointer.x,
+        y: pointer.y,
+        shift: pointer.shift,
+    }
+}
+
 /// What the mouse did over the picture, for the web layer to interpret.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -1364,28 +1236,17 @@ pub struct ViewerPointer {
 /// something over the viewer, because the surface would otherwise cover it (ADR-0003).
 #[tauri::command]
 pub fn viewer_set_hidden(window: tauri::WebviewWindow, hidden: bool) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(move |webview| {
-        crate::viewer::set_hidden(webview.ns_window(), hidden);
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, hidden);
+    preview::engine().set_hidden(&window, hidden);
 }
 
 #[tauri::command]
 pub fn viewer_play(window: tauri::WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(|webview| crate::viewer::play(webview.ns_window()));
-    #[cfg(not(target_os = "macos"))]
-    let _ = window;
+    preview::engine().play(&window);
 }
 
 #[tauri::command]
 pub fn viewer_pause(window: tauri::WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    let _ = window.with_webview(|webview| crate::viewer::pause(webview.ns_window()));
-    #[cfg(not(target_os = "macos"))]
-    let _ = window;
+    preview::engine().pause(&window);
 }
 
 /// Seek the preview to a frame of the sequence that is open. The frame is converted here
@@ -1397,24 +1258,17 @@ pub fn viewer_seek(
     sequence_id: SequenceId,
     frame: i64,
 ) {
-    #[cfg(target_os = "macos")]
-    {
-        let Some(micros) = ({
-            let slot = state.session();
-            slot.as_ref().and_then(|session| {
-                session
-                    .editor
-                    .project()
-                    .sequence(sequence_id)
-                    .map(|s| s.format.frame_rate.frames_to_micros(frame))
-            })
-        }) else {
-            return;
-        };
-        let _ = window.with_webview(move |webview| {
-            crate::viewer::seek(webview.ns_window(), micros);
-        });
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, state, sequence_id, frame);
+    let Some(micros) = ({
+        let slot = state.session();
+        slot.as_ref().and_then(|session| {
+            session
+                .editor
+                .project()
+                .sequence(sequence_id)
+                .map(|s| s.format.frame_rate.frames_to_micros(frame))
+        })
+    }) else {
+        return;
+    };
+    preview::engine().seek(&window, micros);
 }

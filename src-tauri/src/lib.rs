@@ -10,6 +10,7 @@ mod jobs;
 mod menu;
 mod peaks;
 mod pictures;
+mod preview;
 mod recents;
 mod review;
 mod state;

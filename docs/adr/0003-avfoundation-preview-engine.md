@@ -57,7 +57,17 @@ Render and export are unchanged: they stay with the FFmpeg argument vector in
 - Playback resolution rules live in two places again (`src/playback/resolve.ts` mirrors
   `render.rs`). The composition builder becomes a third. It is covered by tests that
   assert the composition's time ranges match what `resolve.rs` reports for the same frame.
-- Windows and Linux keep the current preview until a second backend exists. The viewer is
-  behind a trait so a wgpu or GStreamer backend can be added without touching the UI.
+- Windows and Linux keep the current preview until a second backend exists. The engine is
+  behind the `Preview` trait in `src-tauri/src/preview/`, whose every method declines by
+  default, so a wgpu or GStreamer backend can be added without touching the UI and a
+  platform with no engine is one where the picture does not move rather than one that
+  does not compile. What a composition is belongs to `preview::composition` rather than
+  to any engine. `STUDIO_NO_PREVIEW=1` runs the declining engine on macOS, so the path
+  every other platform takes is compiled and exercised on the one that has another.
+
+  This was written when the decision was made and was not true of the code for some
+  time: the commands branched on the platform themselves, eleven times over. Recorded
+  here because an ADR that describes an intention is worth less than one that describes
+  what is there.
 - Revisit if effects need per pixel control that `AVVideoCompositing` makes awkward, which
   is the point where the wgpu compositor in ADR-0001 earns its cost.
