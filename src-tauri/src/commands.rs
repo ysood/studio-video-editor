@@ -5,7 +5,7 @@ use crate::error::{CommandError, CommandResult, ErrorCode};
 use crate::jobs;
 use crate::menu;
 use crate::preview;
-use crate::state::{AppState, Session, Snapshot};
+use crate::state::{Document, Jobs, Session, Snapshot, Toolchain};
 use crate::tools::{self, ToolsStatus};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -187,8 +187,8 @@ pub fn native_menu_active(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
-pub fn session_snapshot(state: State<'_, AppState>) -> Option<Snapshot> {
-    state.session().as_ref().map(Session::snapshot)
+pub fn session_snapshot(document: State<'_, Document>) -> Option<Snapshot> {
+    document.session().as_ref().map(Session::snapshot)
 }
 
 #[tauri::command]
@@ -201,11 +201,11 @@ pub fn project_new(
     name: String,
     format: SequenceFormat,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Snapshot> {
     let project = Project::new(name.trim(), format);
     project.validate().map_err(studio_core::EditError::from)?;
-    let mut slot = state.session();
+    let mut slot = document.session();
     *slot = Some(Session {
         editor: Editor::new(project),
         path: None,
@@ -218,11 +218,11 @@ pub fn project_new(
 pub fn project_open(
     path: String,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Snapshot> {
     let path = absolute(&path)?;
     let project = persist::load(&path)?;
-    let mut slot = state.session();
+    let mut slot = document.session();
     // The open project's claim goes first, so opening the same file again is not
     // refused by this app's own claim on it.
     let lock = persist::ProjectLock::acquire(&path, "Studio")?;
@@ -241,9 +241,9 @@ pub fn project_open(
 pub fn project_save(
     path: Option<String>,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Snapshot> {
-    let mut slot = state.session();
+    let mut slot = document.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
     let target = match path {
         Some(p) => absolute(&p)?,
@@ -270,8 +270,8 @@ pub fn project_save(
 /// Unsaved work is the UI's business: it asks before calling this, the way it already
 /// does before opening another project.
 #[tauri::command]
-pub fn project_close(app: AppHandle, state: State<'_, AppState>) {
-    *state.session() = None;
+pub fn project_close(app: AppHandle, document: State<'_, Document>) {
+    *document.session() = None;
     menu::refresh(&app, None);
 }
 
@@ -291,9 +291,9 @@ pub fn recents_forget(path: String, app: AppHandle) {
 pub fn edit(
     command: EditCommand,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<EditResponse> {
-    let mut slot = state.session();
+    let mut slot = document.session();
     let report = slot
         .as_mut()
         .ok_or_else(no_project)?
@@ -315,9 +315,9 @@ pub fn edit(
 pub fn edit_all(
     commands: Vec<EditCommand>,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Snapshot> {
-    let mut slot = state.session();
+    let mut slot = document.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
     let mut scratch = session.editor.detached();
     for command in &commands {
@@ -330,15 +330,15 @@ pub fn edit_all(
 }
 
 #[tauri::command]
-pub fn undo(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Snapshot> {
-    let mut slot = state.session();
+pub fn undo(app: AppHandle, document: State<'_, Document>) -> CommandResult<Snapshot> {
+    let mut slot = document.session();
     slot.as_mut().ok_or_else(no_project)?.editor.undo();
     reply(&app, slot)
 }
 
 #[tauri::command]
-pub fn redo(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Snapshot> {
-    let mut slot = state.session();
+pub fn redo(app: AppHandle, document: State<'_, Document>) -> CommandResult<Snapshot> {
+    let mut slot = document.session();
     slot.as_mut().ok_or_else(no_project)?.editor.redo();
     reply(&app, slot)
 }
@@ -349,9 +349,10 @@ pub fn redo(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Snapsho
 pub async fn media_import(
     paths: Vec<String>,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<ImportResponse> {
-    let ffprobe = state.ffprobe().ok_or_else(|| {
+    let ffprobe = toolchain.ffprobe().ok_or_else(|| {
         CommandError::new(
             ErrorCode::Tool,
             "ffprobe was not found. Install FFmpeg (brew install ffmpeg).",
@@ -384,7 +385,7 @@ pub async fn media_import(
         }
     }
 
-    let mut slot = state.session();
+    let mut slot = document.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
     let report = if assets.is_empty() {
         EditReport::default()
@@ -424,11 +425,11 @@ pub fn export_interchange(
     sequence_id: SequenceId,
     format: InterchangeFormat,
     path: String,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<()> {
     let path = absolute(&path)?;
     let text = {
-        let slot = state.session();
+        let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
         let sequence = project.sequence(sequence_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
@@ -447,10 +448,11 @@ pub fn export_package(
     sequence_id: SequenceId,
     folder: String,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    job: State<'_, Jobs>,
 ) -> CommandResult<()> {
     let root = absolute(&folder)?;
-    let project = state
+    let project = document
         .session()
         .as_ref()
         .ok_or_else(no_project)?
@@ -461,7 +463,7 @@ pub fn export_package(
         CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
     })?;
     let plan = package::plan(&project, sequence, &root);
-    jobs::start_package(&app, &state, project, plan)
+    jobs::start_package(&app, &job, project, plan)
 }
 
 #[tauri::command]
@@ -470,18 +472,20 @@ pub fn render_start(
     path: String,
     settings: RenderSettings,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    job: State<'_, Jobs>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<()> {
     let output = absolute(&path)?;
     let plan = {
-        let slot = state.session();
+        let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
         let sequence = project.sequence(sequence_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
         })?;
         render::plan(project, sequence, &settings, &output)?
     };
-    jobs::start_render(&app, &state, plan, output)
+    jobs::start_render(&app, &job, &toolchain, plan, output)
 }
 
 /// Start making a proxy of one media file and name it as that media's proxy.
@@ -493,11 +497,13 @@ pub fn media_make_proxy(
     media_id: studio_core::ids::MediaId,
     path: String,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    job: State<'_, Jobs>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Snapshot> {
     let output = absolute(&path)?;
     let plan = {
-        let slot = state.session();
+        let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
         let media = project.media(media_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that media is not in the project")
@@ -505,8 +511,8 @@ pub fn media_make_proxy(
         let rate = project.first_sequence().format.frame_rate;
         render::proxy_plan(media, rate, &output)?
     };
-    jobs::start_render(&app, &state, plan, output.clone())?;
-    let mut slot = state.session();
+    jobs::start_render(&app, &job, &toolchain, plan, output.clone())?;
+    let mut slot = document.session();
     slot.as_mut()
         .ok_or_else(no_project)?
         .editor
@@ -518,8 +524,8 @@ pub fn media_make_proxy(
 }
 
 #[tauri::command]
-pub fn render_cancel(state: State<'_, AppState>) {
-    jobs::cancel(&state);
+pub fn render_cancel(job: State<'_, Jobs>) {
+    jobs::cancel(&job);
 }
 
 /// Position the native preview surface over the viewer's matte (ADR-0003). The rect
@@ -547,13 +553,13 @@ pub fn viewer_set_rect(window: tauri::WebviewWindow, x: f64, y: f64, width: f64,
 pub fn viewer_sync(
     review_key: Option<String>,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
     sequence_id: SequenceId,
     frame: i64,
 ) {
     let app = window.app_handle().clone();
     let Some((segments, canvas, at_us)) = ({
-        let slot = state.session();
+        let slot = document.session();
         slot.as_ref().and_then(|session| {
             let project = session.editor.project();
             project.sequence(sequence_id).map(|sequence| {
@@ -671,7 +677,8 @@ pub fn viewer_exact_frame(
     token: u64,
     options: Option<FrameOptions>,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<ExactFrame> {
     let FrameOptions {
         bypass_clip,
@@ -698,7 +705,7 @@ pub fn viewer_exact_frame(
     };
     // A copy, so the session is not held for as long as FFmpeg takes.
     let mut project = {
-        let slot = state.session();
+        let slot = document.session();
         slot.as_ref()
             .ok_or_else(no_project)?
             .editor
@@ -753,7 +760,7 @@ pub fn viewer_exact_frame(
     if let Some(frames) = plan.managed.as_mut() {
         frames.scope = scope_file.as_ref().map(|f| f.path().to_owned());
     }
-    let ffmpeg = state
+    let ffmpeg = toolchain
         .ffmpeg()
         .ok_or_else(|| CommandError::new(ErrorCode::Io, "ffmpeg was not found"))?;
     let ran = studio_agent::host::run_current(
@@ -823,11 +830,12 @@ pub fn viewer_draft_table(
     nodes: Vec<studio_core::color::ColorNode>,
     frame: Option<i64>,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Option<ScopeTrace>> {
     let asked = preview::tables().next();
     let project = {
-        let slot = state.session();
+        let slot = document.session();
         slot.as_ref()
             .ok_or_else(no_project)?
             .editor
@@ -840,7 +848,7 @@ pub fn viewer_draft_table(
     let table = studio_core::export::managed::draft_cube(&project, sequence, clip_id, nodes)?;
     // The scopes of the same draft, from the same table, when the frame is given: they
     // follow the drag as the picture does.
-    let scopes = match (frame, state.ffmpeg()) {
+    let scopes = match (frame, toolchain.ffmpeg()) {
         (Some(frame), Some(ffmpeg)) => {
             match studio_core::export::managed::source_at(&project, sequence, frame)? {
                 Some(source) if source.clip == clip_id => table_scopes(
@@ -980,13 +988,13 @@ pub fn viewer_scopes(
     sequence_id: SequenceId,
     frame: Option<i64>,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Option<ScopeTrace>> {
     let Some(shot) = preview::engine().frame(&window) else {
         return Ok(None);
     };
     if let Some(frame) = frame {
-        let slot = state.session();
+        let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
         match project.sequence(sequence_id) {
             Some(sequence) if is_frame(&shot, sequence, frame) => {}
@@ -1035,10 +1043,11 @@ pub fn viewer_node_thumbs(
     clip_id: studio_core::ClipId,
     frame: i64,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Option<NodeThumbs>> {
     let project = {
-        let slot = state.session();
+        let slot = document.session();
         slot.as_ref()
             .ok_or_else(no_project)?
             .editor
@@ -1051,7 +1060,7 @@ pub fn viewer_node_thumbs(
     let Some(source) = studio_core::export::managed::source_at(&project, sequence, frame)? else {
         return Ok(None);
     };
-    let (Some(ffmpeg), true) = (state.ffmpeg(), source.clip == clip_id) else {
+    let (Some(ffmpeg), true) = (toolchain.ffmpeg(), source.clip == clip_id) else {
         return Ok(None);
     };
     let nodes = sequence
@@ -1115,12 +1124,12 @@ pub fn viewer_table(
     frame: i64,
     live: bool,
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<bool> {
     let asked = preview::tables().next();
     let table = if live {
         let project = {
-            let slot = state.session();
+            let slot = document.session();
             slot.as_ref()
                 .ok_or_else(no_project)?
                 .editor
@@ -1171,10 +1180,10 @@ pub fn font_families(app: AppHandle) -> Vec<String> {
 #[tauri::command(async)]
 pub fn media_camera_profile(
     media_id: studio_core::MediaId,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
 ) -> CommandResult<Option<studio_core::color_management::InputProfile>> {
     let path = {
-        let slot = state.session();
+        let slot = document.session();
         let session = slot
             .as_ref()
             .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
@@ -1254,12 +1263,12 @@ pub fn viewer_pause(window: tauri::WebviewWindow) {
 #[tauri::command]
 pub fn viewer_seek(
     window: tauri::WebviewWindow,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
     sequence_id: SequenceId,
     frame: i64,
 ) {
     let Some(micros) = ({
-        let slot = state.session();
+        let slot = document.session();
         slot.as_ref().and_then(|session| {
             session
                 .editor

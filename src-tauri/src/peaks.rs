@@ -28,7 +28,7 @@ use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
 use crate::error::{CommandError, CommandResult, ErrorCode};
-use crate::state::AppState;
+use crate::state::{Document, Toolchain};
 use studio_core::model::Fingerprint;
 use studio_core::MediaId;
 
@@ -75,12 +75,13 @@ pub struct Peaks {
 pub async fn media_peaks(
     media_id: MediaId,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Option<Peaks>> {
     // The session lock is taken and dropped before any work, so decoding a long file
     // never holds the document against an edit.
     let found = {
-        let slot = state.session();
+        let slot = document.session();
         let session = slot
             .as_ref()
             .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
@@ -105,7 +106,7 @@ pub async fn media_peaks(
         return Ok(Some(encode(cached)));
     }
 
-    let ffmpeg = state.ffmpeg().ok_or_else(|| {
+    let ffmpeg = toolchain.ffmpeg().ok_or_else(|| {
         CommandError::new(
             ErrorCode::Tool,
             "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",

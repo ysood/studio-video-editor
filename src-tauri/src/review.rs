@@ -1,7 +1,7 @@
 //! Rendered all-intra review media. A completed cache entry is immutable and only
 //! becomes visible after its encoder closes the movie.
 use crate::error::{CommandError, CommandResult, ErrorCode};
-use crate::state::AppState;
+use crate::state::{Document, Toolchain};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -111,7 +111,8 @@ fn trim_cache(dir: &Path, keep: &Path) -> std::io::Result<()> {
 #[tauri::command(async)]
 pub fn viewer_review(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
     sequence_id: Option<SequenceId>,
     token: u64,
 ) -> CommandResult<Option<String>> {
@@ -120,7 +121,7 @@ pub fn viewer_review(
     let Some(id) = sequence_id.filter(|_| current()) else {
         return Ok(None);
     };
-    let project = state
+    let project = document
         .session()
         .as_ref()
         .map(|s| s.editor.project().clone())
@@ -162,7 +163,7 @@ pub fn viewer_review(
         }
     }
     let plan = render::plan_picture(&project, &sequence, &settings, &output, true)?;
-    let ffmpeg = state
+    let ffmpeg = toolchain
         .ffmpeg()
         .ok_or_else(|| CommandError::new(ErrorCode::Tool, "ffmpeg was not found"))?;
     let mut errors = tempfile::tempfile()?;

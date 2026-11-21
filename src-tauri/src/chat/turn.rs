@@ -29,7 +29,7 @@ use ts_rs::TS;
 
 use super::client;
 use super::error::{ChatError, ChatErrorCode, ChatResult};
-use crate::state::AppState;
+use crate::state::{Document, Jobs, ToolPolicy, Toolchain};
 
 /// How many times round the loop before giving up.
 ///
@@ -193,8 +193,8 @@ pub fn tools_payload(offered: &[Tool]) -> Vec<Value> {
 
 /// The tools the assistant may use: the ones switched on, and no others.
 fn offered(app: &AppHandle) -> Vec<Tool> {
-    let state = app.state::<AppState>();
-    studio_agent::surface(&crate::agent::policy(app, &state))
+    let switches = app.state::<ToolPolicy>();
+    studio_agent::surface(&crate::agent::policy(app, &switches))
 }
 
 /// The calls in a finished response.
@@ -448,8 +448,22 @@ fn perform(app: &AppHandle, call: &Call, revision: Option<u64>) -> Ran {
             ok: false,
         };
     };
-    let state = app.state::<AppState>();
-    match crate::agent::run(&name, call.arguments.clone(), revision, app, &state) {
+    let switches = app.state::<ToolPolicy>();
+    let document = app.state::<Document>();
+    let jobs = app.state::<Jobs>();
+    let toolchain = app.state::<Toolchain>();
+    match crate::agent::run(
+        &name,
+        call.arguments.clone(),
+        revision,
+        app,
+        &switches,
+        crate::agent::Reach {
+            document: &document,
+            jobs: &jobs,
+            toolchain: &toolchain,
+        },
+    ) {
         Ok(reply) => {
             // Every answer says where the document is, whether or not it moved it.
             let after = reply
@@ -517,8 +531,8 @@ fn rewind_to_question() {
 }
 
 fn revision(app: &AppHandle) -> Option<u64> {
-    let state = app.state::<AppState>();
-    let mut slot = state.session();
+    let document = app.state::<Document>();
+    let mut slot = document.session();
     slot.as_mut().map(|session| session.editor.revision())
 }
 
@@ -611,8 +625,8 @@ fn seen(project: &studio_core::Project, view: &View) -> Option<String> {
 /// against a project that has since been closed, saved as something else, or edited by
 /// hand while the conversation sat idle.
 fn instructions(app: &AppHandle) -> String {
-    let state = app.state::<AppState>();
-    let mut slot = state.session();
+    let document = app.state::<Document>();
+    let mut slot = document.session();
     let Some(session) = slot.as_mut() else {
         return format!("{INSTRUCTIONS}\n\nNo project is open, so nothing can be read or changed.");
     };

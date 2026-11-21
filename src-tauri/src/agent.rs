@@ -24,7 +24,7 @@ use ts_rs::TS;
 
 use crate::commands::{allow_media, probe_file, reply_as, Source};
 use crate::jobs;
-use crate::state::{AppState, Snapshot};
+use crate::state::{Document, Jobs, Snapshot, ToolPolicy, Toolchain};
 
 /// What came back, and the document if it changed.
 #[derive(Debug, Serialize, TS)]
@@ -102,9 +102,22 @@ fn write_policy(app: &AppHandle, policy: &Policy) -> std::io::Result<()> {
     std::fs::rename(&temporary, &path)
 }
 
+/// What a tool call can reach beyond the document: the job it may start and the
+/// external tools it runs.
+///
+/// Taken together because `Host` is defined by needing all three, and apart from
+/// everything else for the same reason: a command that only reads the document still
+/// asks for the document alone.
+#[derive(Clone, Copy)]
+pub struct Reach<'a> {
+    pub document: &'a Document,
+    pub jobs: &'a Jobs,
+    pub toolchain: &'a Toolchain,
+}
+
 /// Which tools are in play, as the person last left them.
-pub fn policy(app: &AppHandle, state: &AppState) -> Policy {
-    let mut slot = state.tool_policy.lock().unwrap_or_else(|e| e.into_inner());
+pub fn policy(app: &AppHandle, policy: &ToolPolicy) -> Policy {
+    let mut slot = policy.0.lock().unwrap_or_else(|e| e.into_inner());
     slot.get_or_insert_with(|| read_policy(app)).clone()
 }
 
@@ -126,7 +139,7 @@ fn settings(policy: &Policy) -> Vec<ToolSetting> {
 
 struct Shell<'a> {
     app: &'a AppHandle,
-    state: &'a AppState,
+    reach: Reach<'a>,
     offline: Vec<MediaId>,
 }
 
@@ -145,7 +158,7 @@ fn refused(error: crate::error::CommandError) -> ToolError {
 
 impl Host for Shell<'_> {
     fn probe(&self, paths: &[String]) -> Result<(Vec<MediaAsset>, Vec<AgentFailure>), ToolError> {
-        let ffprobe = self.state.ffprobe().ok_or_else(|| {
+        let ffprobe = self.reach.toolchain.ffprobe().ok_or_else(|| {
             ToolError::host(
                 "ffprobe was not found. Install FFmpeg (brew install ffmpeg).",
                 0,
@@ -193,7 +206,14 @@ impl Host for Shell<'_> {
     }
 
     fn start_render(&self, plan: RenderPlan, output: &Path) -> Result<(), ToolError> {
-        jobs::start_render(self.app, self.state, plan, output.to_path_buf()).map_err(refused)
+        jobs::start_render(
+            self.app,
+            self.reach.jobs,
+            self.reach.toolchain,
+            plan,
+            output.to_path_buf(),
+        )
+        .map_err(refused)
     }
 
     fn write_text(&self, path: &Path, contents: &str) -> Result<(), ToolError> {
@@ -204,20 +224,21 @@ impl Host for Shell<'_> {
     }
 
     fn start_package(&self, original: &Project, plan: PackagePlan) -> Result<(), ToolError> {
-        jobs::start_package(self.app, self.state, original.clone(), plan).map_err(refused)
+        jobs::start_package(self.app, self.reach.jobs, original.clone(), plan).map_err(refused)
     }
 
     fn job(&self) -> JobStatus {
-        jobs::status(self.state)
+        jobs::status(self.reach.jobs)
     }
 
     fn cancel_job(&self) -> bool {
-        jobs::cancel(self.state)
+        jobs::cancel(self.reach.jobs)
     }
 
     fn render_still(&self, plan: &RenderPlan) -> Result<(), ToolError> {
         let ffmpeg = self
-            .state
+            .reach
+            .toolchain
             .ffmpeg()
             .ok_or_else(|| ToolError::host("ffmpeg was not found", 0))?;
         let mut command = plan
@@ -233,7 +254,7 @@ impl Host for Shell<'_> {
     }
 
     fn ffmpeg(&self, args: &[String]) -> Result<String, ToolError> {
-        let ffmpeg = self.state.ffmpeg().ok_or_else(|| {
+        let ffmpeg = self.reach.toolchain.ffmpeg().ok_or_else(|| {
             ToolError::host(
                 "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
                 0,
@@ -272,14 +293,14 @@ fn no_project() -> ToolError {
 
 /// What can be done from inside the app, as it is switched on now.
 #[tauri::command]
-pub fn agent_list_tools(app: AppHandle, state: State<'_, AppState>) -> Vec<Tool> {
-    studio_agent::surface(&policy(&app, &state))
+pub fn agent_list_tools(app: AppHandle, switches: State<'_, ToolPolicy>) -> Vec<Tool> {
+    studio_agent::surface(&policy(&app, &switches))
 }
 
 /// Every tool there is, and whether each is switched on.
 #[tauri::command]
-pub fn agent_tool_settings(app: AppHandle, state: State<'_, AppState>) -> Vec<ToolSetting> {
-    settings(&policy(&app, &state))
+pub fn agent_tool_settings(app: AppHandle, switches: State<'_, ToolPolicy>) -> Vec<ToolSetting> {
+    settings(&policy(&app, &switches))
 }
 
 /// Switch one tool, or one whole area, on or off, and remember it.
@@ -288,13 +309,13 @@ pub fn agent_set_tool_enabled(
     name: String,
     enabled: bool,
     app: AppHandle,
-    state: State<'_, AppState>,
+    switches: State<'_, ToolPolicy>,
 ) -> Result<Vec<ToolSetting>, ToolError> {
-    let mut next = policy(&app, &state);
+    let mut next = policy(&app, &switches);
     next.set(&name, enabled);
     write_policy(&app, &next)
         .map_err(|e| ToolError::host(format!("the setting could not be saved: {e}"), 0))?;
-    *state.tool_policy.lock().unwrap_or_else(|e| e.into_inner()) = Some(next.clone());
+    *switches.get() = Some(next.clone());
     Ok(settings(&next))
 }
 
@@ -309,14 +330,24 @@ pub fn agent_call_tool(
     arguments: Option<Value>,
     expected_revision: Option<u64>,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    jobs: State<'_, Jobs>,
+    toolchain: State<'_, Toolchain>,
 ) -> Result<AgentReply, ToolError> {
+    // Which tools are switched on is not something a caller passes: it is the person's
+    // setting, read from the state the window manages.
+    let switches = app.state::<ToolPolicy>();
     run(
         &name,
         arguments.unwrap_or(Value::Null),
         expected_revision,
         &app,
-        &state,
+        &switches,
+        Reach {
+            document: &document,
+            jobs: &jobs,
+            toolchain: &toolchain,
+        },
     )
 }
 
@@ -331,16 +362,17 @@ pub fn run(
     arguments: Value,
     expected_revision: Option<u64>,
     app: &AppHandle,
-    state: &AppState,
+    switches: &ToolPolicy,
+    reach: Reach<'_>,
 ) -> Result<AgentReply, ToolError> {
     run_under(
-        policy(app, state),
+        policy(app, switches),
         Source::Agent,
         name,
         arguments,
         expected_revision,
         app,
-        state,
+        reach,
     )
 }
 
@@ -355,7 +387,9 @@ pub fn pane_call_tool(
     name: String,
     arguments: Option<Value>,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    jobs: State<'_, Jobs>,
+    toolchain: State<'_, Toolchain>,
 ) -> Result<AgentReply, ToolError> {
     let mut everything = Policy::new(Surface::InApp);
     everything.also = studio_agent::catalogue()
@@ -371,7 +405,11 @@ pub fn pane_call_tool(
         arguments.unwrap_or(Value::Null),
         None,
         &app,
-        &state,
+        Reach {
+            document: &document,
+            jobs: &jobs,
+            toolchain: &toolchain,
+        },
     )
 }
 
@@ -382,9 +420,9 @@ fn run_under(
     arguments: Value,
     expected_revision: Option<u64>,
     app: &AppHandle,
-    state: &AppState,
+    reach: Reach<'_>,
 ) -> Result<AgentReply, ToolError> {
-    let mut slot = state.session();
+    let mut slot = reach.document.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
 
     // The revision travels as an argument, which is where every carrier puts it. A
@@ -393,7 +431,7 @@ fn run_under(
 
     let host = Shell {
         app,
-        state,
+        reach,
         offline: session
             .editor
             .project()

@@ -1,4 +1,10 @@
-//! Process-wide state shared by IPC commands.
+//! Process-wide state shared by IPC commands, in four pieces.
+//!
+//! One `AppState` held all of this: the open document, the render job, the assistant's
+//! tool policy and where FFmpeg is. They have nothing to do with each other, and
+//! every command that wanted any of it was handed all of it, so nothing recorded which
+//! commands touch the document and which only look up a path. Four states, managed
+//! separately, put that back in the signatures.
 
 use crate::tools;
 use serde::Serialize;
@@ -57,31 +63,23 @@ pub struct Job {
     pub cancel_requested: Arc<AtomicBool>,
 }
 
-pub struct AppState {
+/// The project that is open, if one is.
+///
+/// Its own state, rather than a field of one big one, so that a command that only reads
+/// the document cannot reach the render job or the toolchain by accident, and so that
+/// what a command touches is visible in its signature.
+pub struct Document {
     /// `None` until a project is made or opened. Launching into a scratch project would
     /// mean the app always has a document it cannot name, which is a thing to auto-save,
     /// a thing to prompt about discarding, and a lie the home screen would have to work
     /// around. Both reference editors open on a hub instead.
     session: Mutex<Option<Session>>,
-    pub job: Mutex<Option<Job>>,
-    /// What the job is doing, or how the last one ended, for a caller that asks rather
-    /// than listens.
-    pub job_status: Mutex<studio_agent::JobStatus>,
-    /// Which tools the assistant may use. Read from disk the first time it is wanted.
-    pub tool_policy: Mutex<Option<studio_agent::Policy>>,
-    ffmpeg: Mutex<Option<PathBuf>>,
-    ffprobe: Mutex<Option<PathBuf>>,
 }
 
-impl AppState {
+impl Document {
     pub fn new() -> Self {
         Self {
             session: Mutex::new(None),
-            job: Mutex::new(None),
-            job_status: Mutex::new(studio_agent::JobStatus::Idle),
-            tool_policy: Mutex::new(None),
-            ffmpeg: Mutex::new(None),
-            ffprobe: Mutex::new(None),
         }
     }
 
@@ -89,6 +87,69 @@ impl AppState {
     /// swapped in atomically, so the session itself is still consistent; keep going.
     pub fn session(&self) -> MutexGuard<'_, Option<Session>> {
         self.session.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The one long job: a render or a conform package.
+pub struct Jobs {
+    pub running: Mutex<Option<Job>>,
+    /// What the job is doing, or how the last one ended, for a caller that asks rather
+    /// than listens.
+    pub status: Mutex<studio_agent::JobStatus>,
+}
+
+impl Jobs {
+    pub fn new() -> Self {
+        Self {
+            running: Mutex::new(None),
+            status: Mutex::new(studio_agent::JobStatus::Idle),
+        }
+    }
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Which tools the assistant may use. Read from disk the first time it is wanted.
+pub struct ToolPolicy(pub Mutex<Option<studio_agent::Policy>>);
+
+impl ToolPolicy {
+    pub fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    pub fn get(&self) -> MutexGuard<'_, Option<studio_agent::Policy>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Default for ToolPolicy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Where the external tools are on this machine.
+pub struct Toolchain {
+    ffmpeg: Mutex<Option<PathBuf>>,
+    ffprobe: Mutex<Option<PathBuf>>,
+}
+
+impl Toolchain {
+    pub fn new() -> Self {
+        Self {
+            ffmpeg: Mutex::new(None),
+            ffprobe: Mutex::new(None),
+        }
     }
 
     pub fn ffmpeg(&self) -> Option<PathBuf> {
@@ -100,7 +161,7 @@ impl AppState {
     }
 }
 
-impl Default for AppState {
+impl Default for Toolchain {
     fn default() -> Self {
         Self::new()
     }

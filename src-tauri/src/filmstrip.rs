@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
 use crate::error::{CommandError, CommandResult, ErrorCode};
-use crate::state::AppState;
+use crate::state::{Document, Toolchain};
 use studio_core::model::Fingerprint;
 use studio_core::MediaId;
 
@@ -46,10 +46,11 @@ pub struct Filmstrip {
 pub async fn media_filmstrip(
     media_id: MediaId,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Option<Filmstrip>> {
     let found = {
-        let slot = state.session();
+        let slot = document.session();
         let session = slot
             .as_ref()
             .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
@@ -63,14 +64,14 @@ pub async fn media_filmstrip(
         return Ok(None);
     };
     Ok(Some(encode(
-        &strip(&app, &state, path, fingerprint, duration).await?,
+        &strip(&app, &toolchain, path, fingerprint, duration).await?,
     )))
 }
 
 /// A video's strip as a JPEG, from the cache or made and put there.
 async fn strip(
     app: &AppHandle,
-    state: &State<'_, AppState>,
+    toolchain: &State<'_, Toolchain>,
     path: String,
     fingerprint: Fingerprint,
     duration: Option<i64>,
@@ -80,7 +81,7 @@ async fn strip(
     if let Some(jpeg) = cached.as_ref().and_then(|file| read_jpeg(file)) {
         return Ok(jpeg);
     }
-    let ffmpeg = state.ffmpeg().ok_or_else(|| {
+    let ffmpeg = toolchain.ffmpeg().ok_or_else(|| {
         CommandError::new(
             ErrorCode::Tool,
             "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
@@ -120,10 +121,11 @@ pub async fn clip_graded_thumb(
     sequence_id: studio_core::SequenceId,
     clip_id: studio_core::ClipId,
     app: AppHandle,
-    state: State<'_, AppState>,
+    document: State<'_, Document>,
+    toolchain: State<'_, Toolchain>,
 ) -> CommandResult<Option<GradedThumb>> {
     let (project, media, index) = {
-        let slot = state.session();
+        let slot = document.session();
         let session = slot
             .as_ref()
             .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
@@ -155,8 +157,8 @@ pub async fn clip_graded_thumb(
         let media = (media.path.clone(), media.fingerprint, media.duration_us);
         (project, media, index)
     };
-    let jpeg = strip(&app, &state, media.0, media.1, media.2).await?;
-    let ffmpeg = state.ffmpeg().ok_or_else(|| {
+    let jpeg = strip(&app, &toolchain, media.0, media.1, media.2).await?;
+    let ffmpeg = toolchain.ffmpeg().ok_or_else(|| {
         CommandError::new(
             ErrorCode::Tool,
             "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",

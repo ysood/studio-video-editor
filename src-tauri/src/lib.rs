@@ -18,12 +18,15 @@ mod tools;
 #[cfg(target_os = "macos")]
 mod viewer;
 
-use state::AppState;
+use state::{Document, Jobs, ToolPolicy, Toolchain};
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState::new())
+        .manage(Document::new())
+        .manage(Jobs::new())
+        .manage(ToolPolicy::new())
+        .manage(Toolchain::new())
         .setup(|app| {
             use tauri::Manager;
             studio_core::export::managed::set_bundled_worker(&app.path().resource_dir()?);

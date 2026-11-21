@@ -10,7 +10,7 @@
 
 use crate::commands::{JobFinished, JobKind, JobProgress, EVENT_FINISHED, EVENT_PROGRESS};
 use crate::error::{CommandError, CommandResult, ErrorCode};
-use crate::state::{AppState, Job};
+use crate::state::{Job, Jobs, Toolchain};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -35,8 +35,8 @@ fn busy() -> CommandError {
 }
 
 fn set_status(app: &AppHandle, status: JobStatus) {
-    if let Some(state) = app.try_state::<AppState>() {
-        *state.job_status.lock().unwrap_or_else(|e| e.into_inner()) = status;
+    if let Some(jobs) = app.try_state::<Jobs>() {
+        *jobs.status.lock().unwrap_or_else(|e| e.into_inner()) = status;
     }
 }
 
@@ -53,9 +53,8 @@ fn progress(app: &AppHandle, kind: JobKind, fraction: f64) {
 }
 
 /// What the job is doing, or how the last one ended.
-pub fn status(state: &AppState) -> JobStatus {
-    state
-        .job_status
+pub fn status(jobs: &Jobs) -> JobStatus {
+    jobs.status
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
@@ -64,17 +63,18 @@ pub fn status(state: &AppState) -> JobStatus {
 /// Run FFmpeg with a finished plan. Returns as soon as it has started.
 pub fn start_render(
     app: &AppHandle,
-    state: &AppState,
+    jobs: &Jobs,
+    toolchain: &Toolchain,
     plan: RenderPlan,
     output: PathBuf,
 ) -> CommandResult<()> {
-    let ffmpeg = state.ffmpeg().ok_or_else(|| {
+    let ffmpeg = toolchain.ffmpeg().ok_or_else(|| {
         CommandError::new(
             ErrorCode::Tool,
             "ffmpeg was not found. Install FFmpeg (brew install ffmpeg).",
         )
     })?;
-    let mut job = state.job.lock().unwrap_or_else(|e| e.into_inner());
+    let mut job = jobs.running.lock().unwrap_or_else(|e| e.into_inner());
     if job.is_some() {
         return Err(busy());
     }
@@ -168,11 +168,11 @@ pub fn start_render(
 /// Copy a conform package. Returns as soon as it has started.
 pub fn start_package(
     app: &AppHandle,
-    state: &AppState,
+    jobs: &Jobs,
     original: Project,
     plan: PackagePlan,
 ) -> CommandResult<()> {
-    let mut job = state.job.lock().unwrap_or_else(|e| e.into_inner());
+    let mut job = jobs.running.lock().unwrap_or_else(|e| e.into_inner());
     if job.is_some() {
         return Err(busy());
     }
@@ -202,8 +202,8 @@ pub fn start_package(
 }
 
 /// Stop the running render. False when there was nothing that could be stopped.
-pub fn cancel(state: &AppState) -> bool {
-    let job = state.job.lock().unwrap_or_else(|e| e.into_inner());
+pub fn cancel(jobs: &Jobs) -> bool {
+    let job = jobs.running.lock().unwrap_or_else(|e| e.into_inner());
     let Some(job) = job.as_ref() else {
         return false;
     };
@@ -225,8 +225,8 @@ fn finish(
     result: Result<(), String>,
     cancelled: bool,
 ) {
-    if let Some(state) = app.try_state::<AppState>() {
-        *state.job.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Some(jobs) = app.try_state::<Jobs>() {
+        *jobs.running.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     let finished = JobFinished {
         kind,

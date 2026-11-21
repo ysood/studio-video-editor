@@ -13,7 +13,8 @@ Last verified: 2026-11-20
                 │ Snapshot / events                              │ EditCommand, file commands
 ┌───────────────┴──────────── Tauri shell (src-tauri/) ─────────▼──────────────┐
 │  commands.rs: validate paths, call core, spawn ffprobe/ffmpeg, emit job events│
-│  state.rs: Session (Editor + save path), running job, cached tool paths       │
+│  preview/: the engine seam (trait, composition, AVFoundation)                 │
+│  state.rs: Document, Jobs, ToolPolicy, Toolchain: four states, managed apart  │
 │  peaks.rs: audio peaks, decoded once per file and cached outside the project  │
 │  agent.rs: the catalogue over IPC   chat/: sign-in, the model, the turn loop  │
 └───────────────▲──────────────────────────────────────────────┬──────────────┘
