@@ -6,7 +6,7 @@ import type { Clip } from "../bindings/Clip";
 import type { Rational } from "../bindings/Rational";
 import { RAMP_LIMIT, SPEED_RANGE } from "../clip";
 import { setDissolve, setFade, setRamp, setSpeed } from "../edits";
-import { useEditor } from "../store";
+import { useDocument } from "../store";
 import { MILLI, milli, units } from "../transform";
 import { Field, IconButton, Note, Param, Section, Switch } from "../ui";
 
@@ -30,8 +30,8 @@ export function SectionReset({ label, show, onClick }: { label: string; show: bo
 }
 
 export function SpeedSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
   return (
     <Section
       title="Speed"
@@ -89,7 +89,7 @@ export function FadeSection({ clip, ids, locked, rate, follows }: Selected & {
   /** Whether a clip on the same track ends exactly where this one begins. */
   follows: boolean;
 }) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const second = Math.max(1, Math.round(rate.num / rate.den));
   // A fade longer than two seconds is rare, and a slider the length of the clip would
   // put every useful value in its first few pixels.

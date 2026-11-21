@@ -7,14 +7,13 @@ import { useShortcut } from "../keyboard";
 import { useNativeViewer } from "../playback/nativeViewer";
 import { audioAt, sequenceEnd, videoStackAt } from "../playback/resolve";
 import { isBrowserPreview } from "../preview/mode";
-import { useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { layerStyle } from "../transform";
 import { useExactFrame, type FrameState } from "../playback/exactFrame";
 import { useFraming } from "../viewer/useFraming";
 import { HANDLE_SIZE, type OverlayBox } from "../viewer/framing";
 import { IconButton, Panel, Timecode } from "../ui";
 import "./viewer.css";
-import { useActiveSequence } from "../store";
 
 /** Seek a playing element only when it drifts this far, so playback stays smooth. */
 const DRIFT_SECONDS = 0.12;
@@ -107,10 +106,10 @@ export function ViewerPanel() {
 }
 
 export function PictureViewer({ grading = false, bypassClip = null, onFrameState, onScopes }: { grading?: boolean; bypassClip?: string | null; onFrameState?: (state: FrameState) => void; onScopes?: (s: import("../bindings/ScopeTrace").ScopeTrace | null) => void }) {
-  const snapshot = useEditor((s) => s.snapshot);
-  const playhead = useEditor((s) => s.playhead);
-  const playing = useEditor((s) => s.playing);
-  const { setPlayhead, setPlaying } = useEditor.getState();
+  const snapshot = useDocument((s) => s.snapshot);
+  const playhead = useViewport((s) => s.playhead);
+  const playing = useViewport((s) => s.playing);
+  const { setPlayhead, setPlaying } = useViewport.getState();
 
   const stageRef = useRef<HTMLDivElement>(null);
   // Seeks issued before a video has loaded are dropped, so re-sync once data arrives.
@@ -146,7 +145,7 @@ export function PictureViewer({ grading = false, bypassClip = null, onFrameState
   // frame on screen. Wall time here would drift from the picture.
   useEffect(() => {
     if (!isBrowserPreview || !playing || !project) return;
-    const startFrame = useEditor.getState().playhead >= end ? 0 : useEditor.getState().playhead;
+    const startFrame = useViewport.getState().playhead >= end ? 0 : useViewport.getState().playhead;
     const startTime = performance.now();
     const fps = rate.num / rate.den;
     let raf = 0;
@@ -269,12 +268,12 @@ export function PictureViewer({ grading = false, bypassClip = null, onFrameState
   // seeks AVFoundation before it starts) then sees the frame playback really begins at.
   const startPlaying = useCallback(() => {
     if (end === 0) return;
-    if (useEditor.getState().playhead >= end) setPlayhead(0);
+    if (useViewport.getState().playhead >= end) setPlayhead(0);
     setPlaying(true);
   }, [end, setPlayhead, setPlaying]);
 
   const togglePlay = useCallback(() => {
-    if (useEditor.getState().playing) {
+    if (useViewport.getState().playing) {
       setPlaying(false);
       return;
     }

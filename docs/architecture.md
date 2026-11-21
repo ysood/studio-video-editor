@@ -7,7 +7,7 @@ Last verified: 2026-11-20
 ```
 ┌────────────────────────────── React UI (src/) ──────────────────────────────┐
 │  Workspace (Dockview)  Media bin  Viewer  Timeline  Properties  Assistant    │
-│  store.ts: latest Snapshot + view state (selection, playhead, zoom)          │
+│  store/: document, viewport, shell, status: four stores, one way between     │
 │  geometry.ts / resolve.ts / framing.ts: pure, tested mirrors of core rules   │
 └───────────────▲──────────────────────────────────────────────┬──────────────┘
                 │ Snapshot / events                              │ EditCommand, file commands
@@ -62,7 +62,8 @@ Model Context Protocol server over stdio, for a caller with no window (see
 4. `edit::apply` clones the project, clamps and applies the trim to the link group,
    normalizes links, runs `Project::validate`, and returns the new project.
 5. The editor pushes the old project onto the undo stack and returns a fresh `Snapshot`.
-6. The store replaces its snapshot and prunes selection; panels re-render.
+6. The document store replaces its snapshot; the viewport follows it, pruning the
+   selection and keeping the open sequence; panels re-render.
 
 ## Color workspace
 

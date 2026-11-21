@@ -14,7 +14,7 @@ import { ipc } from "../ipc";
 import { clearExactFrame } from "../playback/exactFrame";
 import { playsGraded } from "../playback/nativeViewer";
 import { isBrowserPreview } from "../preview/mode";
-import { useEditor } from "../store";
+import { useDocument, useStatus, useViewport } from "../store";
 import {
   arrivingAt,
   copied,
@@ -50,7 +50,8 @@ export function useChain({
   /** Hears the scopes of a grade while it is being dragged. */
   onScopes: (scopes: ScopeTrace) => void;
 }) {
-  const { edit, fail } = useEditor.getState();
+  const { edit } = useDocument.getState();
+  const { fail } = useStatus.getState();
   const nodes = clip?.colorNodes ?? [];
   const managed = !!sequence?.timelineColor;
 
@@ -93,7 +94,7 @@ export function useChain({
       sequenceId: sequence.id,
       clipId: clip.id,
       nodes: replaced(nodes, next),
-      frame: useEditor.getState().playhead,
+      frame: useViewport.getState().playhead,
     });
     // The rendered still from before the drag would hide the drag's grade.
     if (starts) clearExactFrame();

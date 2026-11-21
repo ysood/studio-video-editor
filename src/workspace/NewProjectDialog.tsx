@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 
 import { DEFAULT_FORMAT } from "../actions";
 import { ipc } from "../ipc";
-import { useEditor } from "../store";
+import { useDocument, useStatus } from "../store";
 import { Actions, Button, Dialog, Field, Note, TextInput } from "../ui";
 import "./home.css";
 
@@ -23,8 +23,8 @@ function safeName(name: string): string {
 export function NewProjectDialog({ open: isOpen, onClose }: { open: boolean; onClose: () => void }) {
   const [name, setName] = useState("Untitled");
   const [folder, setFolder] = useState<string | null>(null);
-  const fail = useEditor((s) => s.fail);
-  const setSnapshot = useEditor((s) => s.setSnapshot);
+  const fail = useStatus((s) => s.fail);
+  const setSnapshot = useDocument((s) => s.setSnapshot);
 
   // A fresh name each time the dialog opens, so yesterday's typing is not in the way.
   useEffect(() => {

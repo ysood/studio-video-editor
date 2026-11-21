@@ -6,7 +6,7 @@
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import { placeMedia } from "../edits";
 import { formatRate } from "../format";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useShell, useActiveSequence } from "../store";
 import { Actions, Button, Dialog } from "../ui";
 
 function describe(format: SequenceFormat): string {
@@ -14,10 +14,10 @@ function describe(format: SequenceFormat): string {
 }
 
 export function MatchSequenceDialog() {
-  const pending = useEditor((s) => s.pendingInsert);
-  const setPendingInsert = useEditor((s) => s.setPendingInsert);
-  const edit = useEditor((s) => s.edit);
-  const project = useEditor((s) => s.snapshot?.project);
+  const pending = useShell((s) => s.pendingInsert);
+  const setPendingInsert = useShell((s) => s.setPendingInsert);
+  const edit = useDocument((s) => s.edit);
+  const project = useDocument((s) => s.snapshot?.project);
   const sequence = useActiveSequence();
   const media = project?.media.find((m) => m.id === pending?.mediaId);
 

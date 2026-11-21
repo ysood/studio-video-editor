@@ -12,7 +12,7 @@ import { microsToFrames } from "../format";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useOverlaysOpen } from "../ui/overlay";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useStatus, useActiveSequence } from "../store";
 import { sequenceEnd } from "./resolve";
 
 /**
@@ -51,10 +51,10 @@ let reviewToken = 0;
 const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
 
 export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
-  const snapshot = useEditor((s) => s.snapshot);
-  const reviewState = useEditor(s => s.reviewState);
-  const playing = useEditor((s) => s.playing);
-  const playhead = useEditor((s) => s.playhead);
+  const snapshot = useDocument((s) => s.snapshot);
+  const reviewState = useViewport(s => s.reviewState);
+  const playing = useViewport((s) => s.playing);
+  const playhead = useViewport((s) => s.playhead);
   const lastRect = useRef("");
   // Whether the surface is currently out of the way. Held in a ref so the effect that
   // puts it back knows there is something to put back.
@@ -153,18 +153,18 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
     const managed = !!sequence?.timelineColor && end > 0 && !playsGraded(sequence);
     const token = nextReview();
     let current = true;
-    useEditor.setState({ reviewState: managed ? "building" : "source" });
-    void ipc.viewerSync(sequenceId, useEditor.getState().playhead);
+    useViewport.setState({ reviewState: managed ? "building" : "source" });
+    void ipc.viewerSync(sequenceId, useViewport.getState().playhead);
     const timer = window.setTimeout(() => {
       if (!managed) return;
       void ipc.viewerReview(sequenceId, token).then(async key => {
         if (!key || !current) return;
-        await ipc.viewerSync(sequenceId, useEditor.getState().playhead, key);
-        if (current) useEditor.setState({reviewState: "ready"});
+        await ipc.viewerSync(sequenceId, useViewport.getState().playhead, key);
+        if (current) useViewport.setState({reviewState: "ready"});
       }).catch(error => {
         if (current) {
-          useEditor.setState({reviewState:"failed", playing:false});
-          useEditor.getState().fail(error);
+          useViewport.setState({reviewState:"failed", playing:false});
+          useStatus.getState().fail(error);
         }
       });
     }, 350);
@@ -178,12 +178,12 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   // Follow the player's clock while it runs, and stop when it reaches the end.
   useEffect(() => {
     if (isBrowserPreview) return;
-    const { setPlayhead, setPlaying } = useEditor.getState();
+    const { setPlayhead, setPlaying } = useViewport.getState();
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     void events
       .onViewerTime((micros: number) => {
-        if (!useEditor.getState().playing) return;
+        if (!useViewport.getState().playing) return;
         const frame = Math.min(microsToFrames(micros, { num, den }), end);
         fromPlayer.current = frame;
         setPlayhead(frame);
@@ -208,7 +208,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
     }
     // Start from where the playhead is, then hand timing to AVFoundation.
     let current = true;
-    void ipc.viewerSeek(sequenceId, useEditor.getState().playhead).then(() => {
+    void ipc.viewerSeek(sequenceId, useViewport.getState().playhead).then(() => {
       if (current) return ipc.viewerPlay();
     });
     return () => { current = false; };

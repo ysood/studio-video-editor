@@ -12,7 +12,7 @@ import { MediaBinPanel } from "../panels/MediaBinPanel";
 import { TimelinePanel } from "../panels/TimelinePanel";
 import { PropertiesPanel } from "../panels/PropertiesPanel";
 import { ViewerPanel } from "../panels/ViewerPanel";
-import { useEditor } from "../store";
+import { useShell } from "../store";
 import { holdDock, resetLayout } from "./layout";
 import { makeHeaderActions, PanelTab } from "./PanelHeader";
 
@@ -29,7 +29,7 @@ const components: Record<string, FunctionComponent<IDockviewPanelProps>> = {
 function onReady(event: DockviewReadyEvent) {
   // Which workspace that turned out to be is the store's to know: the bar that
   // switches between them shows it.
-  useEditor.getState().setWorkspace(holdDock(event.api), { arrange: false });
+  useShell.getState().setWorkspace(holdDock(event.api), { arrange: false });
 }
 
 // The headless panels have no entries: both of their actions already live somewhere

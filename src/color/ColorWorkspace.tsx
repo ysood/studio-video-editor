@@ -6,7 +6,7 @@ import { type FrameState } from "../playback/exactFrame";
 import { playsGraded } from "../playback/nativeViewer";
 import { videoAt } from "../playback/resolve";
 import { isBrowserPreview } from "../preview/mode";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { Button, EmptyState } from "../ui";
 import { Slider } from "../ui/Field";
 import { VideoScopes } from "../ui/VideoScopes";
@@ -29,12 +29,12 @@ import "./color.css";
  */
 export function ColorWorkspace() {
   const sequence = useActiveSequence();
-  const snapshot = useEditor((s) => s.snapshot);
-  const selection = useEditor((s) => s.selection);
-  const playhead = useEditor((s) => s.playhead);
-  const reviewState = useEditor((s) => s.reviewState);
-  const playing = useEditor((s) => s.playing);
-  const { select, setPlayhead, setPlaying } = useEditor.getState();
+  const snapshot = useDocument((s) => s.snapshot);
+  const selection = useViewport((s) => s.selection);
+  const playhead = useViewport((s) => s.playhead);
+  const reviewState = useViewport((s) => s.reviewState);
+  const playing = useViewport((s) => s.playing);
+  const { select, setPlayhead, setPlaying } = useViewport.getState();
 
   // The shot being graded: the selected one under the playhead, else whatever is.
   const shots = useMemo(
@@ -98,7 +98,7 @@ export function ColorWorkspace() {
     ) ?? 0;
   useEffect(
     () => () => {
-      useEditor.setState({ scrubbing: false });
+      useViewport.setState({ scrubbing: false });
     },
     [],
   );
@@ -147,14 +147,14 @@ export function ColorWorkspace() {
             <div
               className="grade-scrub"
               onPointerDownCapture={() =>
-                useEditor.setState({ playing: false, scrubbing: true })
+                useViewport.setState({ playing: false, scrubbing: true })
               }
               onPointerUpCapture={() =>
-                useEditor.setState({ scrubbing: false })
+                useViewport.setState({ scrubbing: false })
               }
-              onPointerCancel={() => useEditor.setState({ scrubbing: false })}
+              onPointerCancel={() => useViewport.setState({ scrubbing: false })}
               onLostPointerCapture={() =>
-                useEditor.setState({ scrubbing: false })
+                useViewport.setState({ scrubbing: false })
               }
             >
               <Slider

@@ -15,9 +15,9 @@ import type { SequenceFormat } from "./bindings/SequenceFormat";
 import type { TrackChoice } from "./bindings/TrackChoice";
 import type { TrackId } from "./bindings/TrackId";
 import type { TrackKind } from "./bindings/TrackKind";
-import { useEditor } from "./store";
 import { activeSequence } from "./sequences";
 import type { Sequence } from "./bindings/Sequence";
+import { useDocument, useViewport, useShell } from "./store";
 
 /** First unlocked track of a kind in document order (V1, A1). */
 export function firstTrack(sequence: Sequence, kind: TrackKind): TrackId | null {
@@ -80,13 +80,14 @@ export async function placeMedia(
   frame: number,
   targets: { video?: TrackChoice; audio?: TrackChoice } = {},
 ) {
-  const store = useEditor.getState();
-  const project = store.snapshot?.project;
+  const view = useViewport.getState();
+  const doc = useDocument.getState();
+  const project = doc.snapshot?.project;
   if (!project) return;
-  const sequence = activeSequence(project, store.activeSequenceId);
+  const sequence = activeSequence(project, view.activeSequenceId);
   const media = project.media.find((m) => m.id === mediaId);
   if (!media) return;
-  const report = await store.edit({
+  const report = await doc.edit({
     type: "InsertMedia",
     sequenceId: sequence.id,
     mediaId,
@@ -97,7 +98,7 @@ export async function placeMedia(
     audioTrack: targets.audio ?? trackChoice(sequence, "audio", media.audio !== null),
   });
   if (report && report.createdClips.length > 0) {
-    store.select(report.createdClips);
+    view.select(report.createdClips);
   }
 }
 
@@ -111,14 +112,16 @@ export async function insertMedia(
   frame: number,
   targets: { video?: TrackChoice; audio?: TrackChoice } = {},
 ) {
-  const store = useEditor.getState();
-  const project = store.snapshot?.project;
+  const view = useViewport.getState();
+  const shell = useShell.getState();
+  const doc = useDocument.getState();
+  const project = doc.snapshot?.project;
   if (!project) return;
-  const sequence = activeSequence(project, store.activeSequenceId);
+  const sequence = activeSequence(project, view.activeSequenceId);
   const media = project.media.find((m) => m.id === mediaId);
   const suggested = media ? formatMismatch(sequence, media) : null;
   if (suggested) {
-    store.setPendingInsert({ mediaId, frame, targets, suggested });
+    shell.setPendingInsert({ mediaId, frame, targets, suggested });
     return;
   }
   await placeMedia(mediaId, frame, targets);

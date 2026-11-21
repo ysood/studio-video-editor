@@ -11,7 +11,7 @@ import { openProject } from "../actions";
 import type { Recent } from "../bindings/Recent";
 import { timeAgo } from "../format";
 import { ipc } from "../ipc";
-import { useEditor } from "../store";
+import { useDocument, useStatus } from "../store";
 import { Button, Icon, IconButton, List, PlainButton, Row } from "../ui";
 import "./home.css";
 
@@ -23,8 +23,8 @@ function folderOf(path: string): string {
 
 export function HomeScreen({ onNew }: { onNew: () => void }) {
   const [recents, setRecents] = useState<Recent[]>([]);
-  const fail = useEditor((s) => s.fail);
-  const setSnapshot = useEditor((s) => s.setSnapshot);
+  const fail = useStatus((s) => s.fail);
+  const setSnapshot = useDocument((s) => s.setSnapshot);
 
   const load = useCallback(() => {
     void ipc

@@ -13,7 +13,7 @@ import { useEffect, useRef } from "react";
 import type { Sequence } from "../bindings/Sequence";
 import { ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { playsGraded } from "./nativeViewer";
 
 /** How long the playhead has to rest before a frame is worth rendering for it. */
@@ -102,11 +102,11 @@ export function useExactFrame(
   onScopes?: (s: import("../bindings/ScopeTrace").ScopeTrace | null) => void,
 ) {
   const sequence = useActiveSequence();
-  const playing = useEditor((s) => s.playing);
-  const scrubbing = useEditor((s) => s.scrubbing);
-  const playhead = useEditor((s) => s.playhead);
+  const playing = useViewport((s) => s.playing);
+  const scrubbing = useViewport((s) => s.scrubbing);
+  const playhead = useViewport((s) => s.playhead);
   // A new document is a new object, so its identity is the sign that something changed.
-  const project = useEditor((s) => s.snapshot?.project ?? null);
+  const project = useDocument((s) => s.snapshot?.project ?? null);
   // Laid over the picture when the player cannot show the frame truly, or to compare
   // against the grade being switched off; otherwise rendered only for the scopes,
   // and not shown.

@@ -2,18 +2,18 @@ import { useState } from "react";
 import { runAction } from "../actions";
 import { chord } from "../keyboard";
 import { isBrowserPreview } from "../preview/mode";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useShell, useStatus, useActiveSequence } from "../store";
 import { Button, IconButton, Menu, type MenuEntry, ProgressBar, Segmented, TextInput } from "../ui";
 import type { WorkspaceName } from "./layout";
 
 export function TopBar() {
-  const snapshot = useEditor((s) => s.snapshot);
-  const nativeMenu = useEditor((s) => s.nativeMenu);
-  const edit = useEditor((s) => s.edit);
-  const status = useEditor((s) => s.status);
-  const job = useEditor((s) => s.job);
-  const workspace = useEditor((s) => s.workspace);
-  const setWorkspace = useEditor((s) => s.setWorkspace);
+  const snapshot = useDocument((s) => s.snapshot);
+  const nativeMenu = useShell((s) => s.nativeMenu);
+  const edit = useDocument((s) => s.edit);
+  const status = useStatus((s) => s.message);
+  const job = useStatus((s) => s.job);
+  const workspace = useShell((s) => s.workspace);
+  const setWorkspace = useShell((s) => s.setWorkspace);
   const sequence = useActiveSequence();
   // Renamed in place, the way the timelines in the bin are: the title itself becomes
   // the field, so there is no dialog to say what is being renamed.

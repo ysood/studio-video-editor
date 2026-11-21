@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Snapshot } from "./bindings/Snapshot";
-import { sampleSnapshot } from "./preview/sampleProject";
-import { useEditor } from "./store";
+import type { Snapshot } from "../bindings/Snapshot";
+import { sampleSnapshot } from "../preview/sampleProject";
+import { useDocument, useViewport } from "./index";
 
 /** The sample project with a second, empty sequence added. */
 function twoSequences(): Snapshot {
@@ -22,58 +22,58 @@ describe("switching sequences", () => {
       removeItem: (key: string) => void saved.delete(key),
       clear: () => saved.clear(),
     });
-    useEditor.setState({ activeSequenceId: null, views: {}, playhead: 0, zoom: 4, scrollX: 0 });
+    useViewport.setState({ activeSequenceId: null, views: {}, playhead: 0, zoom: 4, scrollX: 0 });
   });
 
   it("keeps each sequence's playhead and zoom", () => {
     const snapshot = twoSequences();
-    const store = useEditor.getState();
-    store.setSnapshot(snapshot);
+    const doc = useDocument.getState();
+    doc.setSnapshot(snapshot);
 
     // Move about in the first, then switch away and back.
-    useEditor.getState().setPlayhead(120);
-    useEditor.getState().setZoom(12);
-    useEditor.getState().setActiveSequence("sequence-2");
+    useViewport.getState().setPlayhead(120);
+    useViewport.getState().setZoom(12);
+    useViewport.getState().setActiveSequence("sequence-2");
 
-    expect(useEditor.getState().playhead).toBe(0);
-    expect(useEditor.getState().zoom).toBe(4);
+    expect(useViewport.getState().playhead).toBe(0);
+    expect(useViewport.getState().zoom).toBe(4);
 
-    useEditor.getState().setActiveSequence(snapshot.project.sequences[0]!.id);
-    expect(useEditor.getState().playhead).toBe(120);
-    expect(useEditor.getState().zoom).toBe(12);
+    useViewport.getState().setActiveSequence(snapshot.project.sequences[0]!.id);
+    expect(useViewport.getState().playhead).toBe(120);
+    expect(useViewport.getState().zoom).toBe(12);
   });
 
   it("stays put when asked for the sequence already open", () => {
     const snapshot = twoSequences();
-    useEditor.getState().setSnapshot(snapshot);
-    useEditor.getState().setPlayhead(42);
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().setPlayhead(42);
     // Null means the first sequence, so naming it is not a switch.
-    useEditor.getState().setActiveSequence(snapshot.project.sequences[0]!.id);
-    expect(useEditor.getState().playhead).toBe(42);
+    useViewport.getState().setActiveSequence(snapshot.project.sequences[0]!.id);
+    expect(useViewport.getState().playhead).toBe(42);
   });
 
   it("reopens the project on the sequence it was left on", () => {
     const snapshot = twoSequences();
-    useEditor.getState().setSnapshot(snapshot);
-    useEditor.getState().setActiveSequence("sequence-2");
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().setActiveSequence("sequence-2");
 
     // A fresh session: the store forgets, local storage does not.
-    useEditor.setState({ activeSequenceId: null, views: {} });
-    useEditor.getState().setSnapshot(snapshot);
-    expect(useEditor.getState().activeSequenceId).toBe("sequence-2");
+    useViewport.setState({ activeSequenceId: null, views: {} });
+    useDocument.getState().setSnapshot(snapshot);
+    expect(useViewport.getState().activeSequenceId).toBe("sequence-2");
   });
 
   it("falls back when the remembered sequence has been deleted", () => {
     const snapshot = twoSequences();
-    useEditor.getState().setSnapshot(snapshot);
-    useEditor.getState().setActiveSequence("sequence-2");
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().setActiveSequence("sequence-2");
 
     const without = {
       ...snapshot,
       project: { ...snapshot.project, sequences: [snapshot.project.sequences[0]!] },
     };
-    useEditor.setState({ activeSequenceId: null, views: {} });
-    useEditor.getState().setSnapshot(without);
-    expect(useEditor.getState().activeSequenceId).toBeNull();
+    useViewport.setState({ activeSequenceId: null, views: {} });
+    useDocument.getState().setSnapshot(without);
+    expect(useViewport.getState().activeSequenceId).toBeNull();
   });
 });

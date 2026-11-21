@@ -3,7 +3,7 @@ import { runAction } from "./actions";
 import { onDocumentChanged, onJobFinished } from "./documentEvents";
 import { events, ipc } from "./ipc";
 import { useGlobalShortcuts } from "./keyboard";
-import { useEditor } from "./store";
+import { useDocument, useShell, useStatus } from "./store";
 import { ChatDialogs } from "./panels/ChatPanel";
 import { ExportDialog } from "./workspace/ExportDialog";
 import { HomeScreen } from "./workspace/HomeScreen";
@@ -13,26 +13,29 @@ import { TopBar } from "./workspace/TopBar";
 import { Workspace } from "./workspace/Workspace";
 
 export function App() {
-  const init = useEditor((s) => s.init);
-  const exportOpen = useEditor((s) => s.exportOpen);
-  const setExportOpen = useEditor((s) => s.setExportOpen);
-  const hasProject = useEditor((s) => s.snapshot !== null);
-  const ready = useEditor((s) => s.ready);
+  const init = useDocument((s) => s.init);
+  const initShell = useShell((s) => s.init);
+  const exportOpen = useShell((s) => s.exportOpen);
+  const setExportOpen = useShell((s) => s.setExportOpen);
+  const hasProject = useDocument((s) => s.snapshot !== null);
+  const ready = useDocument((s) => s.ready);
   // In the store rather than here, so File > New project can reach it too.
-  const newProjectOpen = useEditor((s) => s.newProjectOpen);
-  const setNewProjectOpen = useEditor((s) => s.setNewProjectOpen);
+  const newProjectOpen = useShell((s) => s.newProjectOpen);
+  const setNewProjectOpen = useShell((s) => s.setNewProjectOpen);
 
   useEffect(() => {
     void init();
-  }, [init]);
+    void initShell();
+  }, [init, initShell]);
 
   // Events from Rust: background jobs and native menu choices.
   useEffect(() => {
-    const { setJob, notify } = useEditor.getState();
+    const { setJob, notify } = useStatus.getState();
     // Read each time, so that what is acted on is the document as it is when the
     // event arrives and not as it was when the listeners were put up.
     const asWindow = () => {
-      const { snapshot, setSnapshot, notify, fail, edit } = useEditor.getState();
+      const { snapshot, setSnapshot, edit } = useDocument.getState();
+  const { notify, fail } = useStatus.getState();
       return { snapshot, setSnapshot, notify, fail, edit, read: ipc.snapshot };
     };
     const subscriptions = [

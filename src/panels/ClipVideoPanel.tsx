@@ -14,7 +14,7 @@ import type { SourceSpace } from "../bindings/SourceSpace";
 import { moveClips, removeEffect, removeKeyframes, setBlend, setEffect, setKeyframe, type TransformPatch } from "../edits";
 import { ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useStatus, useActiveSequence } from "../store";
 import { findClip } from "../timeline/geometry";
 import { IDENTITY, MILLI, isIdentity, milli, units } from "../transform";
 import { Button, Checkbox, EmptyState, Field, IconButton, Note, NumberInput, Param, Section, Select, Switch, TextArea, Value, type SelectOption } from "../ui";
@@ -114,8 +114,8 @@ const DEFAULT_TEXT = { type: "text", text: "Title", size: 80, color: { r: 255, g
  * the sound half of a linked pair is on the Audio tab.
  */
 export function ClipVideoBody() {
-  const snapshot = useEditor((s) => s.snapshot);
-  const selection = useEditor((s) => s.selection);
+  const snapshot = useDocument((s) => s.snapshot);
+  const selection = useViewport((s) => s.selection);
   const sequence = useActiveSequence();
   if (!snapshot?.project || !sequence) return null;
 
@@ -164,10 +164,10 @@ export function ClipVideoBody() {
 }
 
 function TransformSection({ clip, clips, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
-  const fail = useEditor((s) => s.fail);
-  const playhead = useEditor((s) => s.playhead);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
+  const fail = useStatus((s) => s.fail);
+  const playhead = useViewport((s) => s.playhead);
   // What the clip is doing where the playhead is. For a clip that sits still that is
   // its one transform; for one with keyframes it is what they give at this frame, and
   // a change made here is made at this frame.
@@ -315,9 +315,9 @@ function TransformSection({ clip, clips, locked }: Selected) {
 }
 
 function CompositeSection({ clip, ids, clips, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
-  const playhead = useEditor((s) => s.playhead);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
+  const playhead = useViewport((s) => s.playhead);
   const opacity = transformAt(clip, frameInClip(clip, playhead) - clip.start).opacity;
   return (
     <Section title="Composite">
@@ -346,10 +346,10 @@ function CompositeSection({ clip, ids, clips, locked }: Selected) {
 }
 
 function ColorSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
-  const fail = useEditor((s) => s.fail);
-  const playhead = useEditor((s) => s.playhead);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
+  const fail = useStatus((s) => s.fail);
+  const playhead = useViewport((s) => s.playhead);
   const frame = frameInClip(clip, playhead);
   // A colour that changes over the clip lives on its keyframes. The rows then show
   // the colour at the playhead, and a change is made there, as a keyframe.
@@ -443,7 +443,7 @@ function ColorSection({ clip, ids, locked }: Selected) {
 }
 
 function CurvesSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const curves = effectOf(clip, "curves") ?? NEUTRAL_CURVES;
   const value = useMemo(() => ({
     type: "curves" as const,
@@ -468,10 +468,10 @@ function CurvesSection({ clip, ids, locked }: Selected) {
 }
 
 function MaskSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const mask = effectOf(clip, "mask");
-  const drawing = useEditor((s) => s.maskDrawing);
-  const setDrawing = useEditor((s) => s.setMaskDrawing);
+  const drawing = useViewport((s) => s.maskDrawing);
+  const setDrawing = useViewport((s) => s.setMaskDrawing);
   // The tool is put down when there is no drawn mask left to add points to, so it is
   // never on with nothing to act on, swallowing clicks meant for the clip.
   const drawn = mask?.shape === "polygon";
@@ -596,8 +596,8 @@ function MaskSection({ clip, ids, locked }: Selected) {
 }
 
 function DetailSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
   const blur = effectOf(clip, "blur")?.radius ?? 0;
   const sharpen = effectOf(clip, "sharpen")?.amount ?? 0;
   const denoise = effectOf(clip, "denoise")?.strength ?? 0;
@@ -662,7 +662,7 @@ const fromHex = (text: string): Rgb => ({
 });
 
 function KeySection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const key = effectOf(clip, "chromaKey");
   const change = (patch: Partial<Extract<Effect, { type: "chromaKey" }>>) =>
     key && void edit(setEffect(ids, { ...key, ...patch }));
@@ -742,8 +742,8 @@ const asTenths = (value: number) => value / 10;
 const fromTenths = (value: number) => Math.round(value * 10);
 
 function TextSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const fail = useEditor((s) => s.fail);
+  const edit = useDocument((s) => s.edit);
+  const fail = useStatus((s) => s.fail);
   const text = effectOf(clip, "text");
   const change = (patch: Partial<Extract<Effect, { type: "text" }>>) =>
     text && void edit(setEffect(ids, { ...text, ...patch })).catch(fail);
@@ -846,8 +846,8 @@ function TextSection({ clip, ids, locked }: Selected) {
 }
 
 function LutSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const fail = useEditor((s) => s.fail);
+  const edit = useDocument((s) => s.edit);
+  const fail = useStatus((s) => s.fail);
   const lut = effectOf(clip, "lut");
   const choose = async () => {
     const path = await open({
@@ -886,7 +886,7 @@ function LutSection({ clip, ids, locked }: Selected) {
 }
 
 function CorrectionSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const toggle = (kind: "deinterlace" | "stabilize") => (on: boolean) =>
     void edit(on ? setEffect(ids, { type: kind }) : removeEffect(ids, kind));
   return (

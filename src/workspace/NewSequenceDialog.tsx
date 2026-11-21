@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import { formatRate } from "../format";
 import { FRAME_RATES, SIZES } from "../panels/InspectorPanel";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { Actions, Button, Dialog, Field, Select, TextInput } from "../ui";
 
 export function NewSequenceDialog({
@@ -19,11 +19,11 @@ export function NewSequenceDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const edit = useEditor((s) => s.edit);
-  const setActiveSequence = useEditor((s) => s.setActiveSequence);
+  const edit = useDocument((s) => s.edit);
+  const setActiveSequence = useViewport((s) => s.setActiveSequence);
   // Selecting a count, not a derived array: a selector that builds a new array every
   // call never compares equal and spins the store forever.
-  const sequenceCount = useEditor(
+  const sequenceCount = useDocument(
     (s) => s.snapshot?.project.sequences.length ?? 0,
   );
   const current = useActiveSequence();

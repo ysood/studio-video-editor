@@ -2,7 +2,7 @@ import type { Clip } from "../bindings/Clip";
 import type { Track } from "../bindings/Track";
 import { GAIN_RANGE, effectOf } from "../clip";
 import { removeEffect, setEffect, setGain } from "../edits";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { findClip } from "../timeline/geometry";
 import { milli, units } from "../transform";
 import { EmptyState, Note, Param, Section, Switch } from "../ui";
@@ -16,8 +16,8 @@ const DEFAULT_LUFS = -14;
  * sits between the speakers, and whether it is brought to a standard loudness.
  */
 export function ClipAudioBody() {
-  const snapshot = useEditor((s) => s.snapshot);
-  const selection = useEditor((s) => s.selection);
+  const snapshot = useDocument((s) => s.snapshot);
+  const selection = useViewport((s) => s.selection);
   const sequence = useActiveSequence();
   if (!snapshot?.project || !sequence) return null;
 
@@ -56,8 +56,8 @@ export function ClipAudioBody() {
 }
 
 function LevelSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
-  const editAll = useEditor((s) => s.editAll);
+  const edit = useDocument((s) => s.edit);
+  const editAll = useDocument((s) => s.editAll);
   const pan = effectOf(clip, "pan");
   return (
     <Section
@@ -102,7 +102,7 @@ function LevelSection({ clip, ids, locked }: Selected) {
 }
 
 function LoudnessSection({ clip, ids, locked }: Selected) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const loudness = effectOf(clip, "loudness");
   return (
     <Section

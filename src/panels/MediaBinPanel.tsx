@@ -6,7 +6,7 @@ import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag } from "../edits";
 import { chord } from "../keyboard";
 import { formatDuration, formatRate } from "../format";
 import { ipc } from "../ipc";
-import { useEditor } from "../store";
+import { useDocument, useViewport, useShell, useStatus, fail, notify } from "../store";
 import { useTheme } from "../theme";
 import { cn } from "../lib/cn";
 import { ContextMenu, EmptyState, Icon, IconButton, List, Menu, Panel, PanelToolbar, PlainButton, Row, SearchInput, Segmented, Slider, TextInput, type MenuEntry } from "../ui";
@@ -115,10 +115,10 @@ function SortHeading({ column, prefs, onSort, className }: {
 
 export function MediaBinPanel() {
   const theme = useTheme();
-  const snapshot = useEditor((s) => s.snapshot);
-  const playhead = useEditor((s) => s.playhead);
-  const edit = useEditor((s) => s.edit);
-  const setExportOpen = useEditor((s) => s.setExportOpen);
+  const snapshot = useDocument((s) => s.snapshot);
+  const playhead = useViewport((s) => s.playhead);
+  const edit = useDocument((s) => s.edit);
+  const setExportOpen = useShell((s) => s.setExportOpen);
   const [selected, setSelected] = useState<MediaId | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [newSequence, setNewSequence] = useState(false);
@@ -166,8 +166,8 @@ export function MediaBinPanel() {
   // editors do it: the row's own name turns into the field, so there is no dialog to
   // explain what is being renamed.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const activeId = useEditor((st) => st.activeSequenceId);
-  const setActiveSequence = useEditor((st) => st.setActiveSequence);
+  const activeId = useViewport((st) => st.activeSequenceId);
+  const setActiveSequence = useViewport((st) => st.setActiveSequence);
   const openSequenceId = snapshot ? activeSequence(snapshot.project, activeId).id : null;
   const showingTimelines = prefs.bin === TIMELINES_BIN;
   const bin = bins.find((b) => b.id === prefs.bin) ?? bins[0]!;
@@ -213,18 +213,19 @@ export function MediaBinPanel() {
   // is one more thing to lose track of, and a folder that can hold the footage can
   // hold a copy a fraction of its size.
   const makeProxy = async (m: MediaAsset) => {
-    const store = useEditor.getState();
+    const status = useStatus.getState();
+    const doc = useDocument.getState();
     try {
       const path = m.path.replace(/(\.[^./]+)?$/, ".proxy.mp4");
-      store.setSnapshot(await ipc.mediaMakeProxy(m.id, path));
-      store.setJob({ kind: "render", fraction: 0 });
-      store.notify("info", `Making a proxy of ${m.name}`);
+      doc.setSnapshot(await ipc.mediaMakeProxy(m.id, path));
+      status.setJob({ kind: "render", fraction: 0 });
+      notify("info", `Making a proxy of ${m.name}`);
     } catch (error) {
-      store.fail(error);
+      fail(error);
     }
   };
   // The file is left where it is: it is the document that stops naming it.
-  const removeProxy = (m: MediaAsset) => useEditor.getState().edit({ type: "SetMediaProxy", mediaId: m.id, path: null });
+  const removeProxy = (m: MediaAsset) => useDocument.getState().edit({ type: "SetMediaProxy", mediaId: m.id, path: null });
 
   const menuFor = (m: MediaAsset): MenuEntry[] => {
     const used = usedIds.has(m.id);

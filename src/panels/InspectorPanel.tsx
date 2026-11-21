@@ -5,7 +5,7 @@ import type { SequenceFormat } from "../bindings/SequenceFormat";
 import type { Track } from "../bindings/Track";
 import { formatRate } from "../format";
 import { findClip } from "../timeline/geometry";
-import { useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import {
   Actions,
   Button,
@@ -19,7 +19,6 @@ import {
 } from "../ui";
 import "./inspector.css";
 import type { Sequence } from "../bindings/Sequence";
-import { useActiveSequence } from "../store";
 
 export const FRAME_RATES: Rational[] = [
   { num: 24000, den: 1001 },
@@ -42,8 +41,8 @@ export const SIZES: { label: string; width: number; height: number }[] = [
 ];
 
 export function InspectorBody() {
-  const snapshot = useEditor((s) => s.snapshot);
-  const selection = useEditor((s) => s.selection);
+  const snapshot = useDocument((s) => s.snapshot);
+  const selection = useViewport((s) => s.selection);
   const project = snapshot?.project;
   const sequence = useActiveSequence();
   if (!project || !sequence) return null;
@@ -72,7 +71,7 @@ function ClipDetails({
   project: Project;
   entry: { clip: Clip; track: Track };
 }) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const { clip, track } = entry;
   const media = project.media.find((m) => m.id === clip.source.mediaId);
   const locked = track.locked;
@@ -152,7 +151,7 @@ function ClipDetails({
 }
 
 function MultipleClips({ count, ids }: { count: number; ids: string[] }) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   return (
     <Section title={`${count} clips selected`}>
       <Actions>
@@ -167,7 +166,7 @@ function MultipleClips({ count, ids }: { count: number; ids: string[] }) {
 }
 
 function SequenceSettings({ project, sequence }: { project: Project; sequence: Sequence }) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const format = sequence.format;
   const hasClips = sequence.tracks.some((t) => t.clips.length > 0);
   const apply = (patch: Partial<SequenceFormat>) =>

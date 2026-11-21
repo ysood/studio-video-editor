@@ -18,7 +18,7 @@ import { effectOf, frameInClip, transformAt } from "../clip";
 import { moveClip, setEffect } from "../edits";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
-import { useActiveSequence, useEditor } from "../store";
+import { useDocument, useViewport, useActiveSequence } from "../store";
 import { findClip } from "../timeline/geometry";
 import {
   pictureShare,
@@ -68,9 +68,9 @@ const CLICK_SLACK = 4;
 const MAX_MASK_POINTS = 16;
 
 export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true): Framing {
-  const selection = useEditor((s) => s.selection);
+  const selection = useViewport((s) => s.selection);
   const sequence = useActiveSequence();
-  const snapshot = useEditor((s) => s.snapshot);
+  const snapshot = useDocument((s) => s.snapshot);
   const entry = enabled ? framedClip(selection, sequence) : null;
   const format = sequence?.format ?? null;
   const media = entry
@@ -91,7 +91,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true)
 
   // Where the clip is at the playhead, which for one with keyframes is not where it
   // is anywhere else.
-  const playhead = useEditor((s) => s.playhead);
+  const playhead = useViewport((s) => s.playhead);
   const resting = entry ? transformAt(entry.clip, frameInClip(entry.clip, playhead) - entry.clip.start) : null;
   const transform = preview ?? resting;
   const size = stageSize();
@@ -100,7 +100,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true)
 
   // The selected clip's drawn mask, when it has one, whose points are shown on the
   // picture and, while the tool is on, placed by clicking it.
-  const maskDrawing = useEditor((s) => s.maskDrawing);
+  const maskDrawing = useViewport((s) => s.maskDrawing);
   const mask = entry ? effectOf(entry.clip, "mask") : undefined;
   const polygon = mask?.shape === "polygon" ? mask : null;
   const drawing = useRef(false);
@@ -131,7 +131,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true)
       if (locked || travelled > CLICK_SLACK || polygon.points.length >= MAX_MASK_POINTS || !box) return;
       const share = pictureShare(box, at);
       const within = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000);
-      void useEditor.getState().edit(
+      void useDocument.getState().edit(
         setEffect([entry.clip.id], { ...polygon, points: [...polygon.points, { x: within(share.x), y: within(share.y) }] }),
       );
       return;
@@ -159,7 +159,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true)
     setPreview(null);
     // Nothing to undo for a click that did not move anything.
     if (changed(started.transform, next)) {
-      void useEditor.getState().edit(
+      void useDocument.getState().edit(
         moveClip(entry.clip, [entry.clip.id], playhead, {
           position: next.position,
           scale: next.scale,

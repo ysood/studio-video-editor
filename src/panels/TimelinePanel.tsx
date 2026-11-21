@@ -10,7 +10,7 @@ import type { TrackId } from "../bindings/TrackId";
 import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag, trackChoice } from "../edits";
 import { microsToFrames } from "../format";
 import { chord, useShortcut } from "../keyboard";
-import { useEditor, ZOOM_MAX, ZOOM_MIN, useActiveSequence } from "../store";
+import { useDocument, useViewport, useActiveSequence, ZOOM_MIN, ZOOM_MAX } from "../store";
 import { surfaceColors, useTheme, useThemeRevision } from "../theme";
 import { draw, type Ghost } from "../timeline/draw";
 import { usePeaks } from "../timeline/peaks";
@@ -60,12 +60,13 @@ function mediaLength(project: Project, sequence: Sequence, mediaId: string): num
 }
 
 export function TimelinePanel({ api }: IDockviewPanelProps) {
-  const snapshot = useEditor((s) => s.snapshot);
-  const selection = useEditor((s) => s.selection);
-  const playhead = useEditor((s) => s.playhead);
-  const zoom = useEditor((s) => s.zoom);
-  const scrollX = useEditor((s) => s.scrollX);
-  const { edit, select, setPlayhead, setZoom, setScrollX } = useEditor.getState();
+  const snapshot = useDocument((s) => s.snapshot);
+  const selection = useViewport((s) => s.selection);
+  const playhead = useViewport((s) => s.playhead);
+  const zoom = useViewport((s) => s.zoom);
+  const scrollX = useViewport((s) => s.scrollX);
+  const { edit } = useDocument.getState();
+  const { select, setPlayhead, setZoom, setScrollX } = useViewport.getState();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -73,7 +74,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   // The drawing area's own height, which the rows are centred in.
   const [areaHeight, setAreaHeight] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
-  useEffect(() => () => useEditor.setState({scrubbing: false}), []);
+  useEffect(() => () => useViewport.setState({scrubbing: false}), []);
   const [drop, setDrop] = useState<DropPreview | null>(null);
   const [snap, setSnap] = useState(true);
   const [menuOnClip, setMenuOnClip] = useState(false);
@@ -123,7 +124,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   }, [hasProject, api]);
 
   // Page the view along with the playhead during playback.
-  const playing = useEditor((s) => s.playing);
+  const playing = useViewport((s) => s.playing);
   useEffect(() => {
     if (!playing) return;
     const x = frameToX(playhead, view);
@@ -218,7 +219,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     const hit = hitTest(rows, view, x, y, metrics);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (hit.type === "ruler") {
-      useEditor.setState({ playing: false, scrubbing: true });
+      useViewport.setState({ playing: false, scrubbing: true });
       setPlayhead(xToFrame(x, view));
       setDrag({ kind: "scrub" });
       return;
@@ -296,7 +297,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   const onPointerUp = () => {
     if (!project || !sequence || !drag) return;
     setDrag(null);
-    if (drag.kind === "scrub") useEditor.setState({scrubbing: false});
+    if (drag.kind === "scrub") useViewport.setState({scrubbing: false});
     if (drag.kind === "move" && drag.active) {
       const found = findClip(sequence, drag.clipId);
       if (found && (found.clip.start !== drag.start || found.track.id !== drag.trackId)) {
@@ -415,10 +416,10 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
             deleteSelection();
             return true;
           case e.key === "ArrowLeft":
-            setPlayhead(useEditor.getState().playhead - (e.shiftKey ? fps : 1));
+            setPlayhead(useViewport.getState().playhead - (e.shiftKey ? fps : 1));
             return true;
           case e.key === "ArrowRight":
-            setPlayhead(useEditor.getState().playhead + (e.shiftKey ? fps : 1));
+            setPlayhead(useViewport.getState().playhead + (e.shiftKey ? fps : 1));
             return true;
           case e.key === "Home":
             setPlayhead(0);
@@ -427,10 +428,10 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
             setPlayhead(sequence ? Math.max(0, ...sequence.tracks.flatMap((t) => t.clips.map(clipEnd))) : 0);
             return true;
           case e.key === "=" || e.key === "+":
-            setZoom(useEditor.getState().zoom * 1.5);
+            setZoom(useViewport.getState().zoom * 1.5);
             return true;
           case e.key === "-":
-            setZoom(useEditor.getState().zoom / 1.5);
+            setZoom(useViewport.getState().zoom / 1.5);
             return true;
           case e.key === "\\":
             zoomToFit();
@@ -553,8 +554,8 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
-                onLostPointerCapture={() => useEditor.setState({scrubbing: false})}
-                onPointerCancel={() => { setDrag(null); useEditor.setState({scrubbing: false}); }}
+                onLostPointerCapture={() => useViewport.setState({scrubbing: false})}
+                onPointerCancel={() => { setDrag(null); useViewport.setState({scrubbing: false}); }}
               />
             </ContextMenu>
           </div>
@@ -594,7 +595,7 @@ function clipMenu(
 }
 
 function TrackHeader({ track, height, top }: { track: Track; height: number; top: number }) {
-  const edit = useEditor((s) => s.edit);
+  const edit = useDocument((s) => s.edit);
   const setState = (patch: { enabled?: boolean; locked?: boolean }) =>
     void edit({
       type: "SetTrackState",
