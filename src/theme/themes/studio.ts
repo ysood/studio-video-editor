@@ -5,22 +5,22 @@
 // you think the picture is doing. Premiere, Resolve and Avid all arrive at the same
 // answer, and so does this.
 //
-// The chrome is shadcn/ui's stock dark surfaces at chroma zero, so there is no hue
-// anywhere in the frame. Colour appears in exactly three places:
+// The colours are the ohm design system's dark palette (`ohm` in primitives.ts): greys
+// at chroma zero, and one forest green. Colour appears in exactly four places:
 //
 //   1. The clips. Blue, green and violet mean media kind, and they are vivid because
 //      they are the only thing in the product a person reads meaning from colour.
 //   2. The playhead, which is red, because time has to be found without looking for it
 //      and red is the one hue none of the clips occupy.
 //   3. Danger: offline media, destructive menu items.
+//   4. The accent, ohm's green: the action that commits, and a control that is on.
+//      It is a yellower, lighter green than an audio clip's, and the two never share
+//      a surface: one is on the timeline and the other in the chrome around it.
 //
-// The primary action is white, as it is in any shadcn dark theme. Selection is white
-// too, and that is not a collision: "this is now" is red, so the only two whites in
-// play are "this is chosen" and "this is the action", which never appear on the same
-// element.
+// Selection stays white. "This is now" is red and "this is on" is green, so white is
+// left meaning only "this is chosen".
 
 import {
-  accentWhite,
   geistFaces,
   geistMono,
   geistSans,
@@ -28,6 +28,7 @@ import {
   mediaGreen,
   mediaViolet,
   neutral,
+  ohm,
   red,
 } from "../primitives";
 import type { Theme } from "../types";
@@ -49,13 +50,13 @@ export const studioTheme: Theme = {
     // and a field is a few rectangles. Grey only ever means raised (a quiet button, the
     // chosen segment, a menu), and there is very little of it.
     surface: {
-      base: neutral[950],
-      gutter: neutral[950],
-      panel: neutral[950],
-      raised: neutral[900],
-      input: neutral[950],
-      overlay: neutral[900],
-      locked: neutral[900],
+      base: ohm.panel,
+      gutter: ohm.panel,
+      panel: ohm.panel,
+      raised: ohm.wash,
+      input: ohm.panel,
+      overlay: ohm.menu,
+      locked: ohm.wash,
     },
 
     // What is happening to a thing, rather than what the thing is. Translucent, so one
@@ -77,19 +78,23 @@ export const studioTheme: Theme = {
     },
 
     text: {
-      primary: neutral[50], // shadcn `foreground`
-      secondary: neutral[400], // shadcn `muted-foreground`
+      primary: ohm.ink, // shadcn `foreground`
+      secondary: ohm.muted, // shadcn `muted-foreground`
       tertiary: neutral[500],
-      onAccent: accentWhite.ink,
+      onAccent: ohm.onForest,
       onMedia: "rgba(255, 255, 255, 0.95)",
-      heading: neutral[400],
+      heading: ohm.muted,
     },
 
     accent: {
-      base: accentWhite.base,
-      hover: accentWhite.bright,
-      wash: "rgba(255, 255, 255, 0.12)",
+      base: ohm.forest,
+      hover: ohm.forestHover,
+      mark: ohm.greenLight,
+      wash: ohm.greenLightWash,
     },
+
+    // ohm's own choice in the dark: its ink, which shows on the green fill as well.
+    focus: ohm.ink,
 
     // Lit from inside: the core sits above the ground and the edge below it, so the
     // letters look pressed into the page rather than printed on it.
@@ -113,12 +118,12 @@ export const studioTheme: Theme = {
       imageBand: mediaViolet.band,
     },
 
-    status: { danger: red.danger },
+    status: { danger: ohm.red },
 
     // Neutral around the picture and black behind it. Nothing else may sit here.
     viewer: {
-      surround: neutral[950],
-      matte: neutral[1000],
+      surround: ohm.panel,
+      matte: ohm.paper,
     },
 
     scrim: "rgba(0, 0, 0, 0.68)",
@@ -135,8 +140,8 @@ export const studioTheme: Theme = {
   // input likewise. Inside an overlay, raised goes up one more and an input sinks back
   // to black.
   surfaces: {
-    well: { surface: { panel: neutral[900], raised: neutral[800], input: neutral[950] } },
-    stage: { surface: { base: neutral[1000], panel: neutral[950] } },
+    well: { surface: { panel: ohm.menu, raised: ohm.line, input: ohm.panel } },
+    stage: { surface: { base: ohm.paper, panel: ohm.panel } },
   },
 
   font: {

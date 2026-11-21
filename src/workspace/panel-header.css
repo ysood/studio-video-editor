@@ -28,7 +28,7 @@
 }
 
 .app .dv-tabs-and-actions-container .dv-tab:focus-visible {
-  outline: var(--border-focus-width) solid var(--color-accent-base);
+  outline: var(--border-focus-width) solid var(--color-focus);
   outline-offset: calc(-1 * var(--border-focus-width));
 }
 

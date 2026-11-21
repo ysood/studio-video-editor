@@ -30,7 +30,7 @@
 
 .gallery-link {
   margin-left: auto;
-  color: var(--color-accent-base);
+  color: var(--color-accent-mark);
   font: var(--type-label);
 }
 
@@ -108,7 +108,7 @@
 
 .gallery-bar {
   height: var(--space-4);
-  background: var(--color-accent-base);
+  background: var(--color-accent-mark);
 }
 
 .gallery-radii {

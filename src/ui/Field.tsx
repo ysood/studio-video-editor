@@ -480,10 +480,10 @@ export function RadioGroup({ value, options, onChange, name, ariaLabel }: {
                 // against a block that may be one line or two.
                 "mt-1 grid size-icon place-items-center self-start rounded-round",
                 "border border-edge-strong bg-field",
-                option.value === value && "border-accent",
+                option.value === value && "border-accent-mark",
               )}
             >
-              <RadioGroupPrimitive.Indicator className="size-dot rounded-round bg-accent" />
+              <RadioGroupPrimitive.Indicator className="size-dot rounded-round bg-accent-mark" />
             </span>
             {/* min-w-0, or a grid child keeps its content's intrinsic width and a long
                 explanation runs out past the card instead of wrapping inside it. */}
@@ -579,7 +579,7 @@ export function Slider({ value, min, max, step, onChange, onCommit, resetTo, dis
       <SliderPrimitive.Track data-grade-ramp={ramp} className="relative h-slider-track w-full grow overflow-hidden rounded-round bg-edge-strong">
         {/* The travelled part is the accent, because a slider is a value being set and
             the accent is the colour of committing one. */}
-        {!ramp && <SliderPrimitive.Range className="absolute h-full bg-accent" />}
+        {!ramp && <SliderPrimitive.Range className="absolute h-full bg-accent-mark" />}
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         className={cn(
@@ -619,11 +619,12 @@ export function Switch({ checked, onChange, disabled, ariaLabel }: {
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          "block aspect-square h-full rounded-round bg-fg-muted",
+          // On, the knob is the accent's mark: the rail's fill is too dark a green to
+          // say "on" by itself against a black panel.
+          "block aspect-square h-full rounded-round bg-fg-muted data-[state=checked]:bg-accent-mark",
           "transition-transform duration-quick ease-standard",
           // The knob travels the rail less its own width and the two hairlines.
           "data-[state=checked]:translate-x-[calc(var(--size-switch-width)-var(--size-switch-height))]", // design-allow: derived from two tokens
-          "data-[state=checked]:bg-fg-on-accent",
         )}
       />
     </SwitchPrimitive.Root>

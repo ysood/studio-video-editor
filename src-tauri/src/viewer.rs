@@ -1093,10 +1093,10 @@ fn overlay_layer() -> Retained<CALayer> {
 }
 
 fn accent() -> CFRetained<CGColor> {
-    // `color.accent.base` in src/theme/themes/studio.ts (#e5e5e5), which is what the
-    // browser preview draws the same box in. It was a red left over from a theme that
-    // no longer exists, and red now means the playhead.
-    CGColor::new_srgb(0.898, 0.898, 0.898, 1.0)
+    // `color.accent.mark` in src/theme/themes/studio.ts (#7bd389), which is what the
+    // browser preview draws the same box in. `npm run check:design` compares the two,
+    // because a constant here cannot be seen from the browser preview.
+    CGColor::new_srgb(0.482, 0.827, 0.537, 1.0)
 }
 
 /// An event's position in the surface's own coordinates, or `None` when it is somewhere

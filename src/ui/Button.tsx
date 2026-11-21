@@ -83,7 +83,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cn(
         buttonVariants({ variant, size }),
         // A toggle that is on reads the same everywhere: accent text on an accent wash.
-        "aria-pressed:bg-accent-wash aria-pressed:text-accent",
+        "aria-pressed:bg-accent-wash aria-pressed:text-accent-mark",
         className,
       )}
       {...rest}
@@ -158,7 +158,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         type={type}
         className={cn(
           iconButtonVariants({ shape, size }),
-          "aria-pressed:bg-accent-wash aria-pressed:text-accent",
+          "aria-pressed:bg-accent-wash aria-pressed:text-accent-mark",
           className,
         )}
         aria-label={label}

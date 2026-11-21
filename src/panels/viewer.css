@@ -75,12 +75,12 @@
 
 .viewer-handle-box {
   fill: none;
-  stroke: var(--color-accent-base);
+  stroke: var(--color-accent-mark);
   stroke-width: var(--border-width);
 }
 
 .viewer-handle {
-  fill: var(--color-accent-base);
+  fill: var(--color-accent-mark);
   width: var(--size-viewer-handle);
   height: var(--size-viewer-handle);
 }

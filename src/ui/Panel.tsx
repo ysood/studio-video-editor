@@ -192,7 +192,7 @@ export function ProgressBar({ fraction }: { fraction: number }) {
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <div className="h-full bg-accent transition-all duration-base ease-standard" style={{ width: `${percent}%` }} />
+      <div className="h-full bg-accent-mark transition-all duration-base ease-standard" style={{ width: `${percent}%` }} />
     </div>
   );
 }

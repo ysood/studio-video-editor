@@ -37,7 +37,7 @@ export const overlayMenuPanel = cn(overlayPanel, "min-w-menu-min-width");
 export const overlayItem = cn(
   "relative flex h-control cursor-default select-none items-center gap-4 rounded-control px-4",
   "text-label text-fg outline-none",
-  "data-[highlighted]:state-hover data-[state=checked]:text-accent",
+  "data-[highlighted]:state-hover data-[state=checked]:text-accent-mark",
   "data-[disabled]:pointer-events-none data-[disabled]:opacity-disabled",
   "[&_svg]:shrink-0",
 );

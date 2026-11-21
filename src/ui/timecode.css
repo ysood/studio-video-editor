@@ -1,5 +1,5 @@
 .ui-timecode[data-tone="accent"] {
-  color: var(--color-accent-base);
+  color: var(--color-accent-mark);
 }
 
 .ui-timecode[data-tone="muted"] {

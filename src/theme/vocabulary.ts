@@ -27,7 +27,7 @@ export const COLOR_TOKENS = [
   // Text
   "fg", "fg-muted", "fg-faint", "fg-heading", "fg-on-accent", "fg-on-media",
   // Accent, and the things that are their own meaning
-  "accent", "accent-hover", "accent-wash", "selection", "playhead", "danger", "scrim",
+  "accent", "accent-hover", "accent-mark", "accent-wash", "focus", "selection", "playhead", "danger", "scrim",
   // Media kind
   "media-video", "media-video-band",
   "media-audio", "media-audio-band", "media-audio-wave",

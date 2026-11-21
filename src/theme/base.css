@@ -29,7 +29,7 @@
     font: var(--type-body);
     letter-spacing: var(--type-body-tracking);
     -webkit-font-smoothing: antialiased;
-    accent-color: var(--color-accent-base);
+    accent-color: var(--color-accent-mark);
     -webkit-user-select: none;
     user-select: none;
     overflow: hidden;
@@ -83,7 +83,7 @@
   }
 
   :focus-visible {
-    outline: var(--border-focus-width) solid var(--color-accent-base);
+    outline: var(--border-focus-width) solid var(--color-focus);
     outline-offset: var(--border-width);
     /* An outline paints with its own element, so the next sibling's background would
        cover the part that sits in the gap between them. Lift the focused element. */

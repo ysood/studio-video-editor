@@ -98,10 +98,17 @@ export interface ColorRoles {
     heading: string; // section headings inside panels
   };
   accent: {
-    base: string; // the one primary action in a region, the focus ring, a toggle that is on
+    base: string; // a fill with a label on it: the one primary action in a region
     hover: string;
+    /** The accent drawn on the surface itself, as a line, a dot or type: a slider's
+     *  range, a toggle that is on, a link. Its own value because a fill dark enough
+     *  to carry white type cannot be seen as a hairline. */
+    mark: string;
     wash: string; // translucent accent for drop targets
   };
+  /** The focus ring. Not the accent: it has to be found on every surface, the accent
+   *  fill included. */
+  focus: string;
   /** The wordmark is filled with a gradient between these, not a flat color, so the
    *  letters read as lit rather than printed. Both sit near the text color. */
   wordmark: {

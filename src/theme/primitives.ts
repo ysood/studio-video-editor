@@ -39,14 +39,32 @@ export const neutral = {
 } as const;
 
 /**
- * The accent is white, because in a shadcn dark theme the primary action is a near-white
- * fill with dark text on it, and because a video editor should not be sprinkled with a
- * brand hue. Colour in this product belongs to the clips.
+ * The ohm design system's dark palette (design.ohmmmm.com), as it publishes it. Studio
+ * takes its colours from here and nothing else of ohm's: the sizes, radii and type stay
+ * an editor's. To move the whole product to another palette, change these values, or
+ * point the theme at another set like it.
+ *
+ * ohm's greys are as neutral as the ramp above (chroma zero), which is what lets a tool
+ * for judging colour wear them. Its one hue is a forest green. That green is nearly
+ * black, so it is a fill and never a line: `forest` goes under white type, and anything
+ * drawn on the surface itself (a slider's range, a toggle that is on, a link) is
+ * `greenLight`, which ohm keeps for exactly that.
  */
-export const accentWhite = {
-  base: neutral[200],
-  bright: neutral[50], // hover
-  ink: neutral[900], // text on a white fill
+export const ohm = {
+  paper: "#000000",
+  panel: "#0b0b0b",
+  menu: "#111111",
+  wash: "#171717",
+  raised: "#191919",
+  line: "#262626",
+  ink: "#ededed",
+  muted: "#a1a1a1",
+  forest: "#013220",
+  forestHover: "#00261a",
+  onForest: "#ffffff",
+  greenLight: "#7bd389",
+  greenLightWash: "rgba(123, 211, 137, 0.14)",
+  red: "#e5484d",
 } as const;
 
 /**
@@ -55,10 +73,10 @@ export const accentWhite = {
  * `now` is the playhead. With the accent neutral, time needs a colour of its own, and a
  * red position indicator is what Resolve uses: against blue, green and violet clips it
  * is the one hue that cannot be mistaken for any of them, and a hairline has to be found
- * instantly. `danger` is the softer red for text and icons, taken from shadcn's own dark
- * `destructive`, because an alarm set in type wants less saturation than a one pixel line.
+ * instantly. Danger is ohm's red, which is softer,
+ * because an alarm set in type wants less saturation than a one pixel line.
  */
-export const red = { now: "#ff4538", danger: "#ff6467" } as const;
+export const red = { now: "#ff4538" } as const;
 
 /**
  * Media hues. These are the only saturated fills in Studio, and the only place a person

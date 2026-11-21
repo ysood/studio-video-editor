@@ -96,33 +96,44 @@ simply absent in the browser. So `check:design` asserts that `vocabulary.ts` and
 
 ## Colour
 
-The whole idea of the palette is that **colour is rationed**, and the chrome gets none of
-it at all.
+The colours are the ohm design system's dark palette (design.ohmmmm.com), held as `ohm`
+in `primitives.ts`. Only its colours are taken: sizes, radii and type stay an editor's.
+The whole idea is that **colour is rationed**, and the chrome gets one hue, sparingly.
 
 | | Values | What it is |
 |---|---|---|
-| `neutral` | 12 steps | shadcn/ui's stock dark surfaces, and the whole of the chrome |
-| `accentWhite` | 3 | the one accent, which is white |
-| `red` | 2 | the playhead, and danger |
+| `ohm` | 14 | the chrome's greys, the green accent, and danger |
+| `neutral` | 12 steps | the greys ohm does not name: tertiary text, the wordmark |
+| `red` | 1 | the playhead |
 | `mediaBlue`, `mediaGreen`, `mediaViolet` | 2 each | video, audio, stills |
 
-**Neutral** is shadcn/ui's dark scaffold, which is Tailwind's `neutral` scale, and the
-important thing about it is that its chroma is exactly zero. An earlier ramp here carried
+**The greys** have a chroma of exactly zero, ohm's and Tailwind's `neutral` alike, and
+that is the important thing about them. An earlier ramp here carried
 about 8% of blue on the theory that a trace of hue reads as an instrument rather than a
 utility. It does not. At these lightnesses a tinted grey reads as a grey that has gone
 wrong, the whole window looks lifted toward blue, and on a tool whose job is judging
 colour that is the one mistake worth never making.
 
-The named steps map onto shadcn's semantic tokens, which is what lets a pasted component
-land correctly: `950` is `background`, `900` is `card`, `800` is `secondary` and `muted`,
-`400` is `muted-foreground`, `200` is `primary`, `50` is `foreground`.
+ohm's names map onto shadcn's semantic tokens, which is what lets a pasted component
+land correctly: `panel` is `background` and `card`, `menu` is `popover`, `wash` is
+`secondary` and `muted`, `muted` is `muted-foreground`, `forest` is `primary`, `ink` is
+`foreground` and `ring`.
 
-**The accent is white**, as the primary is in any shadcn dark theme. It was amber, and
-amber turned up on the Export button, the timecode, every toggle that was on and the zoom
-slider, which is a brand hue sprinkled across the chrome of a tool whose whole job is
-showing you someone else's colours.
+**The accent is ohm's green, and it is three roles**, because one value cannot do all
+three on a black window:
 
-Three things have a hue, and nothing else gets one:
+| Role | Value | Where |
+|---|---|---|
+| `accent.base` (`bg-accent`) | `forest` `#013220` | a fill with white type on it: the primary button, a checked box, a switch that is on |
+| `accent.mark` (`bg-accent-mark`, `text-accent-mark`) | `greenLight` `#7bd389` | the accent drawn on the surface: a slider's range, a toggle that is on, a link, a progress bar, the viewer's handles |
+| `focus` (`focus-ring`) | `ink` `#ededed` | the focus ring, which has to show on the green fill too |
+
+Forest is nearly black, so as a hairline or as type on the panel it cannot be seen; that
+is what `accent.mark` is for. A new use picks by asking whether it has type on it.
+The native viewer's clip handles are `accent.mark` as a constant in `viewer.rs`, and
+`check:design` fails when the two differ.
+
+Four things have a hue, and nothing else gets one:
 
 1. **Blue, green and violet mean media kind**, on clips, bin swatches and tiles, never on
    chrome. The assignment follows Premiere and Resolve rather than taste: video is blue
@@ -140,9 +151,12 @@ Three things have a hue, and nothing else gets one:
    because an alarm set in type wants less saturation than a one pixel line. The two never
    share a surface.
 
-**Selection is white**, and that is not a collision with the accent. "This is now" is the
-red one, so the only two whites in play are "this is chosen" and "this is the action",
-which never appear on the same element.
+4. **Green means the action, and on.** It is a lighter, yellower green than an audio
+   clip's, and the two never share a surface: one is on the timeline, the other in the
+   chrome around it.
+
+**Selection is white.** "This is now" is red and "this is on" is green, which leaves
+white meaning only "this is chosen".
 
 Each media kind is a pair. `base` fills the clip; `band` is the same hue taken down hard
 and carries the clip's name. The band **darkens** rather than lightening, which is what
@@ -157,14 +171,14 @@ and on the stage, and a hairline never has to be re-picked per surface.
 ## Depth
 
 The workspace is flat and black. The window and every panel in it are one surface
-(`neutral[950]`, `#0a0a0a`), and a panel is told from its neighbour by a hairline, which
+(`ohm.panel`, `#0b0b0b`), and a panel is told from its neighbour by a hairline, which
 is how Premiere and Resolve divide a workspace.
 
 | Surface | What is on it |
 |---|---|
-| panel (`neutral[950]`) | the window, the bars, every panel body, and every field |
-| raised (`neutral[900]`) | the few things that are lifted: a quiet button, the chosen segment, a track header, a menu |
-| stage (`neutral[1000]`) | the viewer's frame and the gaps of the timeline canvas |
+| panel (`ohm.panel`) | the window, the bars, every panel body, and every field |
+| raised (`ohm.wash`) | the few things that are lifted: a quiet button, the chosen segment, a track header, a menu |
+| stage (`ohm.paper`) | the viewer's frame and the gaps of the timeline canvas |
 
 **A field is an outline, not a fill.** An input, a search box and a switcher's trough are
 the panel's own black inside a thin outline (`border.strong`). Lifting the whole window a
@@ -461,7 +475,8 @@ letter-spacing: var(--type-label-tracking);`. In TypeScript, read the object wit
 
 | To change | Edit |
 |---|---|
-| The palette | `color` in `themes/studio.ts`, and `surfaces` for per-region colors |
+| A colour's value, everywhere it is used | `ohm` in `primitives.ts` |
+| Which colour a role uses | `color` in `themes/studio.ts`, and `surfaces` for per-region colors |
 | Fonts | `font.ui` / `font.display` / `font.numeric`, plus `font.faces` |
 | Type scale or weights | `type` roles |
 | Density | `size` (control and bar heights) and `timeline.rowHeight` / `rulerHeight` |

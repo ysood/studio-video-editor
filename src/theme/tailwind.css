@@ -59,8 +59,10 @@
   /* Accent: time, and the action that commits it. Nothing else. */
   --color-accent: var(--color-accent-base);
   --color-accent-hover: var(--color-accent-hover);
+  --color-accent-mark: var(--color-accent-mark);
   --color-accent-wash: var(--color-accent-wash);
 
+  --color-focus: var(--color-focus);
   --color-selection: var(--color-selection);
   --color-playhead: var(--color-playhead);
   --color-danger: var(--color-status-danger);
@@ -97,7 +99,7 @@
   --color-destructive-foreground: var(--color-text-on-accent);
   --color-border: var(--color-border-subtle);
   --color-input: var(--color-border-strong);
-  --color-ring: var(--color-accent-base);
+  --color-ring: var(--color-focus);
 
   /* --------------------------------------------------------------- spacing --
      Tailwind's own 4px multiplier is switched off. Studio's scale is 2px-based and
@@ -328,7 +330,7 @@
   built here.
 */
 @utility focus-ring {
-  outline: var(--border-focus-width) solid var(--color-accent-base);
+  outline: var(--border-focus-width) solid var(--color-focus);
   outline-offset: var(--border-width);
   position: relative;
   z-index: var(--z-raised);
