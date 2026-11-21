@@ -1,4 +1,5 @@
 import { Button, IconButton, NumberInput, Segmented } from "../ui";
+import "./color-controls.css";
 import { useRef, useState, type PointerEvent } from "react";
 import type { CurvePoint } from "../bindings/CurvePoint";
 import {

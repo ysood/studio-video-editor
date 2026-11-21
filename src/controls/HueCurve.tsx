@@ -1,4 +1,5 @@
 import { IconButton } from "../ui";
+import "./color-controls.css";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { CurvePoint } from "../bindings/CurvePoint";
 

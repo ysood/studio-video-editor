@@ -1,4 +1,4 @@
-import "./color-controls.css";
+import "./slider-ramps.css";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";

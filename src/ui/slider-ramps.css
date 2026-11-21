@@ -1,0 +1,13 @@
+/* What a slider's rail shows about what moving it does.
+ *
+ * On the primitive, not on the colour controls, because `Slider` takes a `ramp` and
+ * draws it: the gradient is how that control looks, not what a grade is. The names are
+ * the grading words because that is what the ramps are for.
+ *
+ * Cooler to the left and warmer to the right, greener to the left and more magenta to
+ * the right, as Lightroom and Resolve draw theirs.
+ */
+[data-grade-ramp="tone"] { background: linear-gradient(to right, var(--color-surface-raised), var(--color-text-primary)); }
+[data-grade-ramp="saturation"] { background: linear-gradient(to right, var(--color-text-secondary), var(--color-grade-magenta)); }
+[data-grade-ramp="temperature"] { background: linear-gradient(to right, var(--color-grade-blue), var(--color-text-secondary), var(--color-grade-yellow)); }
+[data-grade-ramp="tint"] { background: linear-gradient(to right, var(--color-grade-green), var(--color-text-secondary), var(--color-grade-magenta)); }

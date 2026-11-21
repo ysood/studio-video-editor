@@ -1,4 +1,5 @@
 import { IconButton, NumberInput } from "../ui";
+import "./color-controls.css";
 import { useRef, useState, type PointerEvent } from "react";
 import type { ColorWheel } from "../bindings/ColorWheel";
 

@@ -1,11 +1,4 @@
 .curve-editor { display: grid; gap: var(--space-7); }
-[data-grade-ramp="tone"] { background: linear-gradient(to right, var(--color-surface-raised), var(--color-text-primary)); }
-[data-grade-ramp="saturation"] { background: linear-gradient(to right, var(--color-text-secondary), var(--color-grade-magenta)); }
-/* What moving the handle does, drawn on the rail: cooler to the left and warmer to the
-   right, greener to the left and more magenta to the right, as Lightroom and Resolve
-   draw theirs. */
-[data-grade-ramp="temperature"] { background: linear-gradient(to right, var(--color-grade-blue), var(--color-text-secondary), var(--color-grade-yellow)); }
-[data-grade-ramp="tint"] { background: linear-gradient(to right, var(--color-grade-green), var(--color-text-secondary), var(--color-grade-magenta)); }
 .curve-editor {
   --channel: var(--color-text-primary);
 }
