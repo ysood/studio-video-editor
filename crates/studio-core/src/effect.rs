@@ -20,7 +20,7 @@
 //! Every number is thousandths of its unit, for the reason the transform's are: the
 //! document holds no floats, so two documents that look the same are equal.
 
-use crate::model::{Milli, MILLI};
+use crate::units::{Milli, MILLI};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

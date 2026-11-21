@@ -4,6 +4,9 @@
 use crate::effect::Effect;
 use crate::ids::{ClipId, LinkId, MediaId, ProjectId, SequenceId, TrackId};
 use crate::time::{Frame, Micros, Rational};
+// Re-exported so the document's scalar reads as part of the schema where it is used,
+// while `units` stays a leaf everything may depend on.
+pub use crate::units::{units, Milli, MILLI};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -810,23 +813,6 @@ impl Clip {
     pub fn contains(&self, frame: Frame) -> bool {
         frame >= self.start && frame < self.end()
     }
-}
-
-/// A transform quantity in thousandths of its unit.
-///
-/// The document keeps no floats (`docs/schema.md`), so a transform is exact, comparable
-/// and diffable: undo and dirty tracking compare whole documents, which float drift from
-/// a dragged slider would make unreliable. It becomes a float only where it leaves the
-/// document, the same treatment `Frame` gets. Thousandths throughout, so one divisor
-/// reads every field.
-pub type Milli = i32;
-
-/// Thousandths in one unit: one pixel, one degree, or a factor of one.
-pub const MILLI: Milli = 1000;
-
-/// A thousandths value as the unit it counts. Only for tool boundaries.
-pub fn units(value: Milli) -> f64 {
-    f64::from(value) / f64::from(MILLI)
 }
 
 /// A point in the frame, as an offset from its centre in thousandths of a pixel.

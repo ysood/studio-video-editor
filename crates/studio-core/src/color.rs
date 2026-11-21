@@ -3,7 +3,7 @@
 use crate::color_management::{ColorSpace, Gamma, ToneMapping};
 use crate::effect::{lut_path_ok, Grade, Tone};
 use crate::ids::ColorNodeId;
-use crate::Milli;
+use crate::units::Milli;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;

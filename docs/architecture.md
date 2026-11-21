@@ -29,6 +29,7 @@ Last verified: 2026-11-20
 │  validate.rs invariants     history.rs  undo/redo snapshots, dirty tracking  │
 │  persist.rs versioned JSON  probe.rs    ffprobe JSON to MediaAsset           │
 │  query.rs   reading         select.rs   naming things in text, not uuids     │
+│  units.rs   the fixed point scalar, below everything that measures in it      │
 │  export/    otio.rs  fcp7.rs  render.rs (FFmpeg plan)  package.rs (conform)  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```

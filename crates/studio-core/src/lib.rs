@@ -18,6 +18,7 @@ pub mod query;
 pub mod scopes;
 pub mod select;
 pub mod time;
+pub mod units;
 pub mod validate;
 pub mod white_balance;
 
@@ -32,4 +33,5 @@ pub use history::{Editor, HistoryState};
 pub use ids::*;
 pub use model::*;
 pub use time::{timecode, Frame, Micros, Rational};
+pub use units::{units, Milli, MILLI};
 pub use validate::ValidationError;
