@@ -123,12 +123,12 @@
 .curve-other[data-channel="master"] {
   --channel: var(--color-text-secondary);
 }
-.serial-wheels { grid-template-columns: repeat(auto-fit,minmax(var(--size-thumbnail-min),1fr)); border-top: var(--border-width) solid var(--color-border-strong); padding-top: var(--space-5); }
+.serial-wheels { grid-template-columns: repeat(auto-fit,minmax(var(--size-thumbnail-min),1fr)); padding-top: var(--space-5); }
 .curve-toolbar { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); }
 .custom-plot { height:auto; aspect-ratio: 2 / 1; }
-.scope-panel { display:flex; flex-direction:column; min-height:0; border-left:var(--border-width) solid var(--color-border-strong); }
-/* The same bar as every other panel header: its height, inset, hairline and title. */
-.scope-panel header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); padding:var(--space-3) var(--space-6); min-height:var(--size-toolbar); border-bottom:var(--border-width) solid var(--color-border-subtle); }
+.scope-panel { display:flex; flex-direction:column; min-height:0; }
+/* The same bar as every other panel header: its height, inset and title. */
+.scope-panel header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); padding:var(--space-3) var(--space-6); min-height:var(--size-toolbar); }
 .scope-panel h2 { margin:0; font:var(--type-heading); letter-spacing:var(--type-heading-tracking); }
 .scope-body { flex:1; min-height:0; display:flex; gap:var(--space-3); padding:var(--space-3) var(--space-7); background:var(--color-viewer-matte); }
 .scope-scale { display:flex; flex-direction:column; justify-content:space-between; text-align:right; font:var(--type-caption); color:var(--color-text-secondary); }

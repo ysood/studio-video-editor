@@ -19,9 +19,10 @@ import { overlayItem, overlayMenuPanel } from "./overlayStyles";
  * strip it sits in is one. Both still take their look from here, so changing what a
  * field looks like changes every field.
  */
-// The outline is the whole of what marks a field, since its fill is the panel's own
-// black, so it takes the firmer of the two hairlines.
-const fieldFrame = "h-control rounded-control border border-edge-strong bg-field hover:border-fg-faint";
+// A field is a fill a step up from its panel, and no outline: a panel of fields drawn
+// as outlines is a panel of boxes, and the lines were most of what was on screen. The
+// border is kept, transparent, so the pointer can bring one up without moving anything.
+const fieldFrame = "h-control rounded-control border border-transparent bg-field hover:border-edge-strong";
 // The value is secondary text at rest and primary once the field has focus. A panel of
 // fields is mostly values, and with every one of them at full white the panel had no
 // quiet part; the field you are in is now the one that stands out.
@@ -64,7 +65,9 @@ export function Value({ children, numeric, truncate = "end", title }: {
   const content = truncate === "start" ? <bdi>{children}</bdi> : children;
   return (
     <span
-      className={cn("truncate", numeric && "numeric", truncate === "start" && "text-left")}
+      // Secondary, as a field's value is at rest: it is read, not acted on, and at full
+      // white a column of these was the loudest thing in the panel.
+      className={cn("truncate text-fg-muted", numeric && "numeric", truncate === "start" && "text-left")}
       dir={truncate === "start" ? "rtl" : undefined}
       title={title}
     >

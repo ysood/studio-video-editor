@@ -12,8 +12,7 @@
   --dv-activegroup-hiddenpanel-tab-color: var(--color-text-tertiary);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--color-text-tertiary);
   /* The same bar as PanelToolbar: one height (set on the Dockview root from
-     size.toolbar), a hairline against the body, the panel's own surface. */
-  border-bottom: var(--border-width) solid var(--color-border-subtle);
+     size.toolbar) and the panel's own surface, with no line against the body. */
   background: var(--color-surface-panel);
   color: var(--color-text-primary);
 }

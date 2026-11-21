@@ -52,8 +52,8 @@ export function Well({ children, className }: { children: ReactNode; className?:
 const toolbarVariants = cva("relative flex flex-none items-center gap-2 px-6", {
   variants: {
     placement: {
-      top: "h-toolbar border-b border-edge",
-      bottom: "h-panel-footer border-t border-edge",
+      top: "h-toolbar",
+      bottom: "h-panel-footer",
     },
   },
   defaultVariants: { placement: "top" },
@@ -73,11 +73,11 @@ const bodyVariants = cva("min-h-0 flex-1 overflow-auto", {
     layout: {
       // Separate wells, at the panel inset and one gap apart.
       wells: "flex flex-col gap-6 p-6 [&>[data-note]]:mx-0 [&>[data-note]]:my-2",
-      // One surface: sections run together and are told apart by a divider. A section
-      // brings the panel inset itself, so its fields line up under the header's
-      // contents. A divider earns its place only between two sections, so the last one
-      // keeps no line.
-      sheet: "[&>section:not(:has(~section))]:border-b-0",
+      // One surface: sections run together and are told apart by the space between
+      // them and by their titles, which are the only primary text in the panel. A
+      // section brings the panel inset itself, so its fields line up under the
+      // header's contents.
+      sheet: "",
     },
   },
 });
@@ -146,9 +146,9 @@ export function Section({ title, children, surface, lead, action }: {
   return (
     <section
       className={cn(
-        "rows-compact border-b border-edge p-6 [&_[data-note]]:mx-0 [&_[data-note]]:my-2",
+        "rows-compact px-6 pt-6 pb-8 [&_[data-note]]:mx-0 [&_[data-note]]:my-2",
         // An inset section is a well; the panel body spaces wells, so no margins here.
-        "data-[surface]:rounded-panel data-[surface]:border-b-0 data-[surface]:bg-panel",
+        "data-[surface]:rounded-panel data-[surface]:bg-panel",
       )}
       data-surface={surface}
     >

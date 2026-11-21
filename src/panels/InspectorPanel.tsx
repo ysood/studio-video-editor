@@ -3,7 +3,7 @@ import type { Project } from "../bindings/Project";
 import type { Rational } from "../bindings/Rational";
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import type { Track } from "../bindings/Track";
-import { formatRate, timecode } from "../format";
+import { formatRate } from "../format";
 import { findClip } from "../timeline/geometry";
 import { useEditor } from "../store";
 import {
@@ -58,7 +58,7 @@ export function InspectorBody() {
     <>
       {selected.length === 0 && <SequenceSettings project={project} sequence={sequence} />}
       {selected.length > 0 && links.size === 1 && (
-        <ClipDetails project={project} sequence={sequence} entry={selected[0]!} />
+        <ClipDetails project={project} entry={selected[0]!} />
       )}
       {links.size > 1 && <MultipleClips count={links.size} ids={selection} />}
     </>
@@ -67,16 +67,13 @@ export function InspectorBody() {
 
 function ClipDetails({
   project,
-  sequence,
   entry,
 }: {
   project: Project;
-  sequence: Sequence;
   entry: { clip: Clip; track: Track };
 }) {
   const edit = useEditor((s) => s.edit);
   const { clip, track } = entry;
-  const rate = sequence.format.frameRate;
   const media = project.media.find((m) => m.id === clip.source.mediaId);
   const locked = track.locked;
 
@@ -104,33 +101,6 @@ function ClipDetails({
           />
         </Field>
       </Section>
-      <Section title="Timing">
-        <Field label="Start (frames)">
-          <NumberInput
-            value={clip.start}
-            disabled={locked}
-            onCommit={(start) => void edit({ type: "MoveClip", clipId: clip.id, start, trackId: null })}
-          />
-        </Field>
-        <Field label="Duration (frames)">
-          <NumberInput
-            value={clip.duration}
-            disabled={locked}
-            onCommit={(duration) =>
-              void edit({ type: "TrimClip", clipId: clip.id, edge: "end", frame: clip.start + duration })
-            }
-          />
-        </Field>
-        <Field label="In">
-          <Value numeric>{timecode(clip.start, rate)}</Value>
-        </Field>
-        <Field label="Out">
-          <Value numeric>{timecode(clip.start + clip.duration, rate)}</Value>
-        </Field>
-        <Field label="Source in">
-          <Value numeric>{timecode(clip.source.sourceStart, rate)}</Value>
-        </Field>
-      </Section>
       {media && (
         <Section title="Source">
           <Field label="File">
@@ -138,19 +108,35 @@ function ClipDetails({
               {media.name}
             </Value>
           </Field>
+          {/* One fact to a row, so a column of them is read down and none has to be
+              picked out of a sentence. */}
           {media.video && (
-            <Field label="Picture">
-              <Value numeric>
-                {media.video.width}×{media.video.height}, {formatRate(media.video.frameRate)} fps, {media.video.codec}
-              </Value>
-            </Field>
+            <>
+              <Field label="Resolution">
+                <Value numeric>
+                  {media.video.width} × {media.video.height}
+                </Value>
+              </Field>
+              <Field label="Frame rate">
+                <Value numeric>{formatRate(media.video.frameRate)} fps</Value>
+              </Field>
+              <Field label="Video codec">
+                <Value>{media.video.codec}</Value>
+              </Field>
+            </>
           )}
           {media.audio && (
-            <Field label="Sound">
-              <Value numeric>
-                {media.audio.sampleRate} Hz, {media.audio.channels} ch, {media.audio.codec}
-              </Value>
-            </Field>
+            <>
+              <Field label="Sample rate">
+                <Value numeric>{media.audio.sampleRate} Hz</Value>
+              </Field>
+              <Field label="Channels">
+                <Value numeric>{media.audio.channels}</Value>
+              </Field>
+              <Field label="Audio codec">
+                <Value>{media.audio.codec}</Value>
+              </Field>
+            </>
           )}
         </Section>
       )}

@@ -7,8 +7,10 @@
   height: 100%;
 }
 
+/* The window shows round the panels by the same step it shows between them. */
 .dock {
   min-height: 0;
+  padding: 0 var(--space-3) var(--space-3);
 }
 
 /* Top bar: the pages on the left, the project's name in the middle of the window, and
@@ -23,8 +25,8 @@
   gap: var(--space-6);
   /* The panel inset, so the bar's last control sits over the panels' last. */
   padding: 0 var(--space-6);
-  border-bottom: var(--border-width) solid var(--color-border-subtle);
-  background: var(--color-surface-panel);
+  /* The window's own surface, with no line under it: the panels below are cards on it. */
+  background: var(--color-surface-base);
 }
 
 .topbar-side {
@@ -124,7 +126,7 @@
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--color-surface-base);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--color-text-tertiary);
   /* The line between two panels. It is the only thing that divides the workspace. */
-  --dv-separator-border: var(--color-border-subtle);
+  --dv-separator-border: transparent;
   --dv-sash-color: transparent;
   --dv-active-sash-color: var(--color-accent-mark);
   --dv-tab-divider-color: transparent;
@@ -139,13 +141,12 @@
   display: none;
 }
 
-/* A dock group is flat: no gap around it, no corner, no fill of its own. The workspace
-   is one black surface and Dockview's separator is the hairline between two panels. A
-   group used to be a card with a gutter and a radius, which rounded a corner against
-   every edge of the window and left the frame showing through as stripes of a second
-   colour between panels that were supposed to be one thing. */
+/* A dock group is a card: the panel's surface, a corner, and the window showing in the
+   gap round it (the gap is the Dockview theme's, set in Workspace.tsx). Panels are told
+   apart by that gap and not by a hairline, so nothing in the frame is a drawn line. */
 .app .dv-groupview {
   overflow: hidden;
+  border-radius: var(--radius-panel);
 }
 
 /* A floating group is an overlay, not a panel in the grid, and it has to say so: it sits

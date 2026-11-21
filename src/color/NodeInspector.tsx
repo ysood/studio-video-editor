@@ -46,7 +46,7 @@ export function NodeInspector({
       </div>
       {/* A section as the edit page's inspector has them: compact rows, the panel
           inset, a hairline under it. */}
-      <div className="rows-compact border-b border-edge p-6">
+      <div className="rows-compact p-6">
         <Field label="Node name">
           <TextInput
             ariaLabel="Node name"

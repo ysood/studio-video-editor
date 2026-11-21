@@ -107,7 +107,7 @@ export function TopBar() {
           onClick={() => runAction("redo")}
           />
         </div>
-        <Button variant="solid" icon="export" onClick={() => runAction("export")} disabled={!hasClips}>
+        <Button variant="solid" onClick={() => runAction("export")} disabled={!hasClips}>
           Export
         </Button>
       </div>

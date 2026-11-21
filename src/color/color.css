@@ -3,6 +3,10 @@
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 3fr) auto minmax(0, 1.3fr);
+  /* One docked panel that is several: each region is a card as a docked panel is, with
+     the window showing between them by the dock's own gap. */
+  gap: var(--space-3);
+  background: var(--color-surface-gutter);
   color: var(--color-text-primary);
   font: var(--type-label);
 }
@@ -10,6 +14,19 @@
   display: grid;
   min-height: 0;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+.color-view,
+.color-inspector,
+.color-shots,
+.color-graph,
+.color-page .scope-panel {
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-panel);
+  overflow: hidden;
+}
+.color-inspector {
+  overflow: auto;
 }
 .color-view,
 .color-graph {
@@ -18,23 +35,19 @@
   min-height: 0;
   min-width: 0;
 }
-.color-view {
-  border-right: var(--border-width) solid var(--color-border-strong);
-}
 .color-picture {
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 /* A panel's header on this page, the same bar a docked panel has on the others: one
-   height, the panel inset, a hairline under it, and its title in the heading role. */
+   height, the panel inset, and its title in the heading role. */
 .color-heading {
   display: flex;
   align-items: center;
   gap: var(--space-5);
   padding: var(--space-3) var(--space-6);
   min-height: var(--size-toolbar);
-  border-bottom: var(--border-width) solid var(--color-border-subtle);
 }
 .color-heading h2 {
   font: var(--type-heading);
@@ -88,7 +101,6 @@
   overflow-x: auto;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-7);
-  border-block: var(--border-width) solid var(--color-border-strong);
 }
 .color-shot {
   flex: none;
@@ -230,7 +242,7 @@
   font: var(--type-caption);
 }
 .conversion-controls p { margin: 0; color: var(--color-text-secondary); }
-.grade-bottom { display:grid; min-height:0; }
+.grade-bottom { display:grid; min-height:0; gap:var(--space-3); }
 .grade-bottom[data-managed="true"] { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); }
 .color-tools { flex-shrink:0; }
 .color-graph .color-heading { flex-wrap:wrap; }

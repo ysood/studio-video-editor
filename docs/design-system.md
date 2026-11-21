@@ -174,26 +174,33 @@ and on the stage, and a hairline never has to be re-picked per surface.
 
 ## Depth
 
-The workspace is flat and black. The window and every panel in it are one surface
-(`ohm.panel`, `#0b0b0b`), and a panel is told from its neighbour by a hairline, which
-is how Premiere and Resolve divide a workspace.
+The window is black, and every panel is a card on it: a step up in grey, a 12px corner,
+and the window showing in a 6px gap round it. Panels are told apart by that gap. No
+line is drawn between panels, under a header, between the sections of a panel, or
+round a field. A window of forty controls drawn as outlines inside ruled boxes was
+mostly lines, and that, not the amount in it, is what read as clutter.
 
-| Surface | What is on it |
-|---|---|
-| panel (`ohm.panel`) | the window, the bars, every panel body, and every field |
-| raised (`ohm.wash`) | the few things that are lifted: a quiet button, the chosen segment, a track header, a menu |
-| stage (`ohm.paper`) | the viewer's frame and the gaps of the timeline canvas |
+| Surface | Value | What is on it |
+|---|---|---|
+| base (`ohm.paper`) | `#000000` | the window, the top bar, the gaps, the stage of the viewer and timeline |
+| panel (`ohm.menu`) | `#111111` | every panel body and its header |
+| field (`ohm.inkFill`) | ink at 6% | an input, a select, a search box, a switcher's trough |
+| raised (`ohm.line`) | `#262626` | what is pressed: a quiet button, the chosen segment, a slider's rail |
+| overlay (`ohm.wash`) | `#171717` | menus and dialogs, with a shadow |
 
-**A field is an outline, not a fill.** An input, a search box and a switcher's trough are
-the panel's own black inside a thin outline (`border.strong`). Lifting the whole window a
-few points so fields could be a darker black was tried and reverted: it made the window
-grey to make the fields black, and the background is most of the screen. A field's value
-is secondary text at rest and primary once the field has focus.
+Three greys, each meaning one thing. The gap between docked panels is the Dockview
+theme's `gap`, set from `space[3]` in `Workspace.tsx`. The Color page is one docked
+panel made of several regions, and gives each the same card and gap in `color.css`.
 
-Grey means raised. A grey region that is not a control or an overlay is wrong.
+**A field is a fill, not an outline.** Its border is kept, transparent, and comes up under
+the pointer, so nothing moves. A field's value is secondary text at rest and primary
+once the field has focus; a read-only value is secondary always.
 
-Hairlines are white at 6% and 10%. In a window that is nothing but panels the rules add
-up, and at shadcn's own 10% and 15% the grid of lines was the loudest thing on screen.
+**Order comes from text colour.** A section's title is the only primary text in a panel
+at rest. Names and values are secondary. Sections are separated by space alone.
+
+Hairlines (white at 6% and 10%) remain only where a line is the thing itself: the
+timeline's ruler and track rows, a checkbox, a floating panel's edge.
 
 ## Panel anatomy
 
@@ -362,7 +369,7 @@ elements, so the browser puts them and their backdrop in the top layer.
 
 ## Type
 
-Geist and Geist Mono, bundled. The scale is four sizes and it is closed:
+The system's interface face (San Francisco on a Mac), for text, numbers and timecode alike, with tabular figures on numbers; Geist is bundled for the wordmark only. The scale is four sizes and it is closed:
 
 | Size | Role | Used for |
 |---|---|---|
@@ -412,12 +419,12 @@ These keep every panel reading as one product. The gallery shows each rule.
    block of layout rather than a label is a `PlainButton`.
 3. **Disabled fades.** Disabled controls use `opacity.disabled` instead of a color, so
    they stay legible on any surface.
-4. **Inputs.** `inputBase` in `src/ui/Field.tsx`: `surface.input` fill, `border.subtle`
-   outline, `border.strong` on hover, the one focus ring. Select triggers are the same
+4. **Inputs.** `inputBase` in `src/ui/Field.tsx`: `surface.input` fill, no
+   outline at rest, `border.strong` on hover, the one focus ring. Select triggers are the same
    `inputBase`, because a thing that sits beside an input has to read as its equal.
 5. **Toolbars.** `PanelToolbar` at the top or bottom of a panel: `size.toolbar` tall, the
    panel inset at the sides, `space.2` between controls, `Gap` between groups. Prefer icon
-   buttons with tooltips over text buttons. A bar draws a hairline against the body and
+   buttons with tooltips over text buttons. A bar draws no line against the body and
    takes no margin: its height already clears its controls from both edges.
 6. **Wells.** A panel body that holds wells uses `PanelBody layout="wells"`. Wells never
    set their own margins.

@@ -22,7 +22,6 @@
 
 import {
   geistFaces,
-  geistMono,
   geistSans,
   mediaBlue,
   mediaGreen,
@@ -30,6 +29,7 @@ import {
   neutral,
   ohm,
   red,
+  systemSans,
 } from "../primitives";
 import type { Theme } from "../types";
 
@@ -40,22 +40,23 @@ export const studioTheme: Theme = {
 
   color: {
     grade: { red: "#f36a73", green: "#69d599", blue: "#719fff", yellow: "#efc969", cyan: "#68d8db", magenta: "#d182ee" },
-    // Flat, and black. The window and every panel in it are one surface, told apart by
-    // hairlines, as in Premiere and Resolve.
+    // The window is black and the panels are cards on it, a step up, with the window
+    // showing in the gaps between them: a panel is told from its neighbour by that
+    // gap and a corner, and no line is drawn anywhere in the frame.
     //
-    // A field is the same black as the panel it sits in and is marked by a thin outline,
-    // not by a fill. Lifting the whole window a few points so that fields could be cut
-    // into it as a darker black was tried, and it made the window grey to make the
-    // fields black, which is the wrong way round: the background is most of the screen
-    // and a field is a few rectangles. Grey only ever means raised (a quiet button, the
-    // chosen segment, a menu), and there is very little of it.
+    // Inside a panel the same rule holds. A field is a fill a step above the panel and
+    // has no outline, and what is pressed (a quiet button, the chosen segment) is a
+    // step above that. Three greys, each meaning one thing, in place of one black
+    // divided up by hairlines.
     surface: {
-      base: ohm.panel,
-      gutter: ohm.panel,
-      panel: ohm.panel,
-      raised: ohm.wash,
-      input: ohm.panel,
-      overlay: ohm.menu,
+      base: ohm.paper,
+      gutter: ohm.paper,
+      panel: ohm.menu,
+      raised: ohm.line,
+      // Translucent, as the states and hairlines are, so a field is the same step up
+      // from whatever it sits on.
+      input: ohm.inkFill,
+      overlay: ohm.wash,
       locked: ohm.wash,
     },
 
@@ -83,7 +84,9 @@ export const studioTheme: Theme = {
       tertiary: neutral[500],
       onAccent: ohm.wash,
       onMedia: "rgba(255, 255, 255, 0.95)",
-      heading: ohm.muted,
+      // The only primary text in a panel besides what is being edited: with titles,
+      // names and values all one grey a panel had no order to read it in.
+      heading: ohm.ink,
     },
 
     accent: {
@@ -124,7 +127,7 @@ export const studioTheme: Theme = {
 
     // Neutral around the picture and black behind it. Nothing else may sit here.
     viewer: {
-      surround: ohm.panel,
+      surround: ohm.menu,
       matte: ohm.paper,
     },
 
@@ -142,14 +145,14 @@ export const studioTheme: Theme = {
   // input likewise. Inside an overlay, raised goes up one more and an input sinks back
   // to black.
   surfaces: {
-    well: { surface: { panel: ohm.menu, raised: ohm.line, input: ohm.panel } },
-    stage: { surface: { base: ohm.paper, panel: ohm.panel } },
+    well: { surface: { panel: ohm.wash, raised: ohm.line, input: ohm.panel } },
+    stage: { surface: { base: ohm.paper, panel: ohm.menu } },
   },
 
   font: {
-    ui: geistSans,
-    display: geistSans,
-    numeric: geistMono,
+    ui: systemSans,
+    display: systemSans,
+    numeric: systemSans,
     wordmark: geistSans,
     faces: [...geistFaces],
     numericVariant: "tabular-nums",
@@ -195,7 +198,7 @@ export const studioTheme: Theme = {
   // Buttons are pills and icon buttons circles: what is pressed is round, and what is
   // typed into or read (a field, a panel, a clip) keeps a small corner, so the two are
   // told apart by shape before they are read.
-  radius: { control: 6, button: 9999, panel: 8, dialog: 10, clip: 4, round: 9999 },
+  radius: { control: 8, button: 9999, panel: 12, dialog: 14, clip: 4, round: 9999 },
 
   // 1.25 on a 16 unit grid, which comes out a shade under a pixel and a quarter at the
   // size icons are actually drawn. At 1.5 the set read as heavy next to Geist, which is

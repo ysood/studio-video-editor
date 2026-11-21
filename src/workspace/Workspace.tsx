@@ -5,11 +5,12 @@ import {
   type IDockviewPanelProps,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import type { FunctionComponent } from "react";
+import { useMemo, type FunctionComponent } from "react";
 import { ColorWorkspace } from "../color/ColorWorkspace";
 import { ChatPanel, chatMenu } from "../panels/ChatPanel";
 import { MediaBinPanel } from "../panels/MediaBinPanel";
 import { TimelinePanel } from "../panels/TimelinePanel";
+import { useTheme } from "../theme";
 import { PropertiesPanel } from "../panels/PropertiesPanel";
 import { ViewerPanel } from "../panels/ViewerPanel";
 import { useEditor } from "../store";
@@ -42,6 +43,9 @@ const HeaderActions = makeHeaderActions(
 );
 
 export function Workspace() {
+  // The panels are cards with the window showing between them; the gap is the theme's.
+  const gap = useTheme().space[3];
+  const theme = useMemo(() => ({ ...themeDark, gap }), [gap]);
   return (
     <div className="dock" data-surface="chrome">
       <DockviewReact
@@ -49,7 +53,7 @@ export function Workspace() {
         defaultTabComponent={PanelTab}
         rightHeaderActionsComponent={HeaderActions}
         onReady={onReady}
-        theme={themeDark}
+        theme={theme}
       />
     </div>
   );

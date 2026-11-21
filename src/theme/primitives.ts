@@ -1,6 +1,5 @@
 // Raw values. Themes pick from these; components never import this file.
 
-import geistMonoVariable from "./fonts/GeistMono-Variable.woff2";
 import geistVariable from "./fonts/Geist-Variable.woff2";
 
 /**
@@ -60,6 +59,7 @@ export const ohm = {
   muted: "#a1a1a1",
   inkBright: "#ffffff",
   inkWash: "rgba(237, 237, 237, 0.12)",
+  inkFill: "rgba(237, 237, 237, 0.06)",
   red: "#e5484d",
 } as const;
 
@@ -93,10 +93,15 @@ export const mediaBlue = { base: "#2f6bff", band: "#1b3da8" } as const;
 export const mediaGreen = { base: "#0fa97f", band: "#075f48" } as const;
 export const mediaViolet = { base: "#a855f7", band: "#5f2b91" } as const;
 
-export const geistSans = '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-export const geistMono = '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace';
+/**
+ * The system's own interface face: San Francisco on a Mac, Segoe on Windows. Geist was
+ * here, and at 12px across a dense panel it read as wiry and a little bright, where the
+ * face the rest of the desktop is set in reads as part of it. Its figures can be set
+ * tabular, so numbers and timecode take the same face and a panel is one typeface.
+ */
+export const systemSans = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
-export const geistFaces = [
-  { family: "Geist", src: geistVariable, weight: "100 900" },
-  { family: "Geist Mono", src: geistMonoVariable, weight: "100 900" },
-] as const;
+/** Kept for the wordmark, which is a drawing of the name and not interface text. */
+export const geistSans = '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+export const geistFaces = [{ family: "Geist", src: geistVariable, weight: "100 900" }] as const;
