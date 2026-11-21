@@ -7,6 +7,7 @@ mod commands;
 mod error;
 mod filmstrip;
 mod jobs;
+mod luts;
 mod menu;
 mod peaks;
 mod pictures;
@@ -60,6 +61,9 @@ pub fn run() {
             commands::media_camera_profile,
             commands::viewer_exact_frame,
             commands::lut_digest,
+            luts::lut_library,
+            luts::lut_folder,
+            luts::lut_reveal,
             commands::native_menu_active,
             commands::viewer_set_rect,
             commands::viewer_sync,

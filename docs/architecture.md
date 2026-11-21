@@ -16,6 +16,7 @@ Last verified: 2026-11-20
 │  preview/: the engine seam (trait, composition, AVFoundation)                 │
 │  state.rs: Document, Jobs, ToolPolicy, Toolchain: four states, managed apart  │
 │  peaks.rs: audio peaks, decoded once per file and cached outside the project  │
+│  luts.rs: the lookup tables this installation has, beside its own config     │
 │  agent.rs: the catalogue over IPC   chat/: sign-in, the model, the turn loop  │
 └───────────────▲──────────────────────────────────────────────┬──────────────┘
                 │                                                │

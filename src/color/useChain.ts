@@ -123,14 +123,9 @@ export function useChain({
   }
 
   // A LUT's file, from the file picker: for the selected LUT node, or a new one.
-  async function chooseLut(replace: boolean) {
+  /** Use this file, whether it came from the library or from the picker. */
+  async function useLut(path: string, replace: boolean) {
     try {
-      const path = await open({
-        title: "Choose a lookup table",
-        multiple: false,
-        filters: [{ name: "Lookup table", extensions: ["cube", "3dl"] }],
-      });
-      if (typeof path !== "string") return;
       // A LUT node holds the file and what was in it; it maps whatever reaches it.
       if (replace && node?.operation.type === "look") {
         const file = { path, sha256: await ipc.lutDigest(path) };
@@ -143,6 +138,21 @@ export function useChain({
       } else {
         insert({ type: "lut", path });
       }
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** The picker, for a LUT that is not in the library. */
+  async function chooseLut(replace: boolean) {
+    try {
+      const path = await open({
+        title: "Choose a lookup table",
+        multiple: false,
+        filters: [{ name: "Lookup table", extensions: ["cube", "3dl"] }],
+      });
+      if (typeof path !== "string") return;
+      await useLut(path, replace);
     } catch (error) {
       fail(error);
     }
@@ -197,6 +207,7 @@ export function useChain({
     addSerial,
     move,
     chooseLut,
+    useLut,
     remove: () => node && void write(without(nodes, node.id)),
     toggle: () => node && update({ ...node, enabled: !node.enabled }),
     duplicate: () => node && insert(node.operation, node.name, node.enabled),

@@ -177,6 +177,7 @@ export function ColorWorkspace() {
               update={chain.update}
               preview={chain.preview}
               chooseLut={() => void chain.chooseLut(true)}
+              useLut={(path) => void chain.useLut(path, true)}
             />
           ) : (
             <EmptyState

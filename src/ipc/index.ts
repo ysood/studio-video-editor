@@ -23,6 +23,7 @@ import type { ImportResponse } from "../bindings/ImportResponse";
 import type { InterchangeFormat } from "../bindings/InterchangeFormat";
 import type { JobFinished } from "../bindings/JobFinished";
 import type { JobProgress } from "../bindings/JobProgress";
+import type { Lut } from "../bindings/Lut";
 import type { MenuAction } from "../bindings/MenuAction";
 import type { Filmstrip } from "../bindings/Filmstrip";
 import type { GradedThumb } from "../bindings/GradedThumb";
@@ -70,6 +71,12 @@ export function errorMessage(error: unknown): string {
 
 export const ipc = {
   lutDigest: (path: string) => invoke<string>("lut_digest", { path }),
+  /** The lookup tables this installation has to hand, the person's own first. */
+  lutLibrary: () => invoke<Lut[]>("lut_library"),
+  /** Where a person's own lookup tables go. Made if it is not there yet. */
+  lutFolder: () => invoke<string | null>("lut_folder"),
+  /** Show that folder in the file manager. */
+  lutReveal: () => invoke<void>("lut_reveal"),
   /** Null until a project is made or opened. */
   snapshot: () => invoke<Snapshot | null>("session_snapshot"),
   toolsStatus: () => invoke<ToolsStatus>("tools_status"),

@@ -168,6 +168,16 @@ export function installMockBackend() {
     native_menu_active: () => false,
     recents_list: () => sampleRecents(),
     recents_forget: () => null,
+    // A library with something in it, which is the case the picker has to lay out; the
+    // folder cannot be opened from a browser.
+    lut_library: () => [
+      { name: "Kodak 2383 D65", path: "/Users/you/Library/Application Support/com.ysood.studio/LUTs/Kodak 2383 D65.cube", bundled: false },
+      { name: "Teal and Orange", path: "/Users/you/Library/Application Support/com.ysood.studio/LUTs/Teal and Orange.cube", bundled: false },
+      { name: "Rec709 to sRGB", path: "/Applications/Studio.app/Contents/Resources/luts/Rec709 to sRGB.cube", bundled: true },
+    ],
+    lut_folder: () => "/Users/you/Library/Application Support/com.ysood.studio/LUTs",
+    lut_reveal: () => null,
+    lut_digest: () => "0".repeat(64),
     // Answered rather than refused, so the assistant can be styled in a browser the way
     // the rest of the app can. The sample account is as real as the sample project.
     chat_status: () => ({ signedIn: true, email: "you@example.com", canInfer: true }),

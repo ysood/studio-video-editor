@@ -1,5 +1,6 @@
 import type { ColorOperation } from "../bindings/ColorOperation";
-import { Button, Field, Param } from "../ui";
+import { Param } from "../ui";
+import { LutField } from "./LutField";
 
 type Look = Extract<ColorOperation, { type: "look" }>;
 
@@ -17,22 +18,25 @@ export function LookInspector({
   commit,
   preview,
   chooseLut,
+  useLut,
 }: {
   op: Look;
   disabled: boolean;
   commit: (op: Look) => void;
   preview?: (op: Look) => void;
   chooseLut: () => void;
+  useLut: (path: string) => void;
 }) {
   const at = (intensity: number) => ({ ...op, intensity: Math.round(intensity * 10) });
   const file = op.file;
   return (
     <div className="conversion-controls rows-compact">
-      <Field label="LUT file">
-        <Button disabled={disabled} title={file?.path} onClick={chooseLut}>
-          <span className="truncate">{file ? file.path.split("/").pop() : "Choose file…"}</span>
-        </Button>
-      </Field>
+      <LutField
+        path={file?.path}
+        disabled={disabled}
+        onPick={useLut}
+        onChoose={chooseLut}
+      />
       {/* A LUT maps the numbers that reach it, so there is nothing to tell it about
           them; until a file is chosen the node passes the picture through. */}
       {file && (

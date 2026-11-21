@@ -1,9 +1,10 @@
 import { LookInspector } from "./LookInspector";
+import { LutField } from "./LutField";
 import { SerialInspector } from "./SerialInspector";
 import { ConversionInspector } from "./ConversionInspector";
 import type { ColorNode } from "../bindings/ColorNode";
 import type { Grade } from "../bindings/Grade";
-import { Button, Field, NumberInput, Switch, TextInput } from "../ui";
+import { Field, NumberInput, Switch, TextInput } from "../ui";
 import { BalanceWheel } from "../controls";
 import { bands } from "./grade";
 import { CurveEditor } from "../controls";
@@ -23,6 +24,7 @@ export function NodeInspector({
   update,
   preview,
   chooseLut,
+  useLut,
 }: {
   node: ColorNode;
   /** Show the node as it would be, without writing it: for a control being dragged. */
@@ -31,6 +33,7 @@ export function NodeInspector({
   disabled: boolean;
   update: (node: ColorNode) => void;
   chooseLut: () => void;
+  useLut: (path: string) => void;
 }) {
   const op = node.operation;
   return (
@@ -142,16 +145,18 @@ export function NodeInspector({
           op={op}
           disabled={disabled}
           chooseLut={chooseLut}
+          useLut={useLut}
           commit={(operation) => update({ ...node, operation })}
           preview={preview && ((operation) => preview({ ...node, operation }))}
         />
       )}
       {op.type === "lut" && (
-        <Field label="LUT file">
-          <Button disabled={disabled} title={op.path} onClick={chooseLut}>
-            <span className="truncate">{op.path.split("/").pop()}</span>
-          </Button>
-        </Field>
+        <LutField
+          path={op.path}
+          disabled={disabled}
+          onPick={useLut}
+          onChoose={chooseLut}
+        />
       )}
     </div>
   );
