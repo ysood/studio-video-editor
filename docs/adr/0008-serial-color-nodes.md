@@ -331,11 +331,17 @@ YRGB), which is how the grades this is built for are made:
   was made for is done by the node before it, a transform to Cineon Film Log ahead of a
   film print LUT for example.
 - A corrector works on the numbers as they arrive. Exposure and white balance are
-  defined on light, so those two read what the numbers are from the sequence's timeline
-  color space, as Resolve's color space aware tools read its timeline color space.
-- A new chain is CST In (from what the clip was shot in, read from the camera's metadata
-  where it is there, to the timeline's space), a corrector, and CST Out (to Rec.709,
-  Rec.709-A, tone mapped).
+  defined on light, so those two go by what the numbers are: the color space and gamma
+  of the last color space transform they came through, or the sequence's timeline color
+  space before any. One sequence-wide setting could not be right for a camera clip
+  graded in DaVinci Wide Gamut and a phone clip graded in Rec.709 on the same timeline,
+  so the setting has no control in the interface; the chain says it.
+- A clip arrives on the color page with CST IN and CST OUT already in place. A Sony
+  S-Log3 clip, known from its camera's metadata, goes into DaVinci Wide Gamut /
+  Intermediate and out to Rec.709 / Rec.709-A with its highlights rolled off. A clip
+  that says nothing about itself (a phone clip, a graphic) is taken as Rec.709 /
+  Rec.709-A on both sides of both, so its transforms change nothing and it is graded
+  where it already is. A chain emptied on purpose stays empty.
 
 The lists are short on purpose, and every definition is published:
 

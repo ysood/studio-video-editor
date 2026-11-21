@@ -463,8 +463,8 @@ def serial_correct(rgb, timeline, op, histograms=None, key=None):
     # In Lumetri's order, top down: Basic Correction, Curves, Color Wheels, then the
     # log primaries Lumetri does not have. Everything works on the numbers as they
     # arrive, except exposure and white balance, which are defined on light: a stop
-    # and a light's colour only mean what they say there, so those two read what the
-    # numbers are from the timeline's colour space and gamma.
+    # and a light's colour only mean what they say there, so those two go by what the
+    # numbers are (`timeline`: the colour space and gamma they were last transformed to).
     balanced = op["temperature"] != REFERENCE_KELVIN or op["tint"]
     if op["exposure"] or balanced:
         light = to_light(rgb, timeline["gamma"])
@@ -557,7 +557,12 @@ EFFECT_PIVOT = 0.435
 
 
 def grade(rgb, nodes, timeline, histograms=None, clip_id=""):
-    # The nodes in order, each on what the one before it left.
+    # The nodes in order, each on what the one before it left. What the numbers are is
+    # known from the last colour space transform they came through, which is what a
+    # corrector's exposure and white balance go by; before any, it is the sequence's
+    # timeline colour space. So a camera clip taken into DaVinci Wide Gamut and a phone
+    # clip left in Rec.709 are each corrected as what they are.
+    known = timeline
     for node in nodes:
         if not node["enabled"]:
             continue
@@ -565,9 +570,10 @@ def grade(rgb, nodes, timeline, histograms=None, clip_id=""):
         kind = op["type"]
         if kind == "conversion":
             rgb = color_space_transform(rgb, op)
+            known = {"space": op["outputSpace"], "gamma": op["outputGamma"]}
         elif kind == "serial":
             rgb = serial_correct(
-                rgb, timeline, op, histograms, f"{clip_id}/{node.get('id','')}"
+                rgb, known, op, histograms, f"{clip_id}/{node.get('id','')}"
             )
         elif kind == "look":
             rgb = look_node(rgb, op)

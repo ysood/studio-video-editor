@@ -1,8 +1,6 @@
 import { VideoScopes } from "../ui/VideoScopes";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
-import type { ColorSpace } from "../bindings/ColorSpace";
-import type { Gamma } from "../bindings/Gamma";
 import { Slider } from "../ui/Field";
 import type { InputProfile } from "../bindings/InputProfile";
 import { videoAt } from "../playback/resolve";
@@ -25,7 +23,6 @@ import {
   IconButton,
   Menu,
   PlainButton,
-  Select,
 } from "../ui";
 import {
   colorSpaces,
@@ -33,6 +30,7 @@ import {
   gammas,
   newSerial,
   sourceOf,
+  startingChain,
   neutral,
   newCurves,
   operationNames,
@@ -50,13 +48,14 @@ const cameraAnswers = new Map<string, Promise<InputProfile | null>>();
 
 /**
  * What a clip's camera says it recorded, from metadata it wrote into the file: a Sony
- * S-Log3 clip names itself there and nowhere else. Null while asking and when silent.
+ * S-Log3 clip names itself there and nowhere else. Undefined while asking, null when the
+ * file says nothing.
  */
-function useCameraProfile(media: MediaAsset | undefined): InputProfile | null {
+function useCameraProfile(media: MediaAsset | undefined): InputProfile | null | undefined {
   const [answer, setAnswer] = useState<{ id: string; profile: InputProfile | null } | null>(null);
   const id = media?.kind === "video" ? media.id : null;
   useEffect(() => {
-    if (!id || isBrowserPreview) return;
+    if (!id) return;
     let asking = cameraAnswers.get(id);
     if (!asking) {
       asking = ipc.mediaCameraProfile(id).catch(() => null);
@@ -68,7 +67,8 @@ function useCameraProfile(media: MediaAsset | undefined): InputProfile | null {
       current = false;
     };
   }, [id]);
-  return answer?.id === id ? answer.profile : null;
+  if (!id) return null;
+  return answer?.id === id ? answer.profile : undefined;
 }
 
 export function ColorWorkspace() {
@@ -140,15 +140,21 @@ export function ColorWorkspace() {
   // What the clip was shot in: what was said of the media, else what its camera wrote
   // into the file, else Rec.709. It converts nothing; it is what a new chain's first
   // colour space transform starts from, and what the start of the graph is labelled.
-  const source = sourceOf(
-    media?.video?.color?.inputOverride ?? camera,
-    media?.kind === "image",
-  );
+  const source = sourceOf(media?.video?.color?.inputOverride ?? camera ?? null);
   const named = (list: { value: string; label: string }[], value: string) =>
     list.find((o) => o.value === value)?.label ?? value;
   const sourceLabel = `${named(colorSpaces, source.space)} · ${named(gammas, source.gamma)}`;
-  // The space the sequence is graded in.
-  const timeline = sequence?.timelineColor ?? defaultTimeline;
+  // What the numbers are where a new node would go: what the last colour space
+  // transform before it produced, or what the clip was shot in.
+  const arriving = nodes
+    .slice(0, node ? index + 1 : 0)
+    .reduce(
+      (space, n) =>
+        n.enabled && n.operation.type === "conversion"
+          ? { space: n.operation.outputSpace, gamma: n.operation.outputGamma }
+          : space,
+      source,
+    );
   const { select, setPlayhead, setPlaying, edit, fail } = useEditor.getState();
   const end =
     sequence?.tracks.reduce(
@@ -257,50 +263,38 @@ export function ColorWorkspace() {
     next.splice(target, 0, moved);
     void write(next, moved.id);
   }
-  // A clip's nodes as they are set up in an unmanaged DaVinci Resolve project: a
-  // colour space transform from what was shot into the timeline's space, a corrector,
-  // and a transform out to Rec.709 as a Mac shows it, with the highlights rolled off.
-  async function setupChain() {
-    if (!sequence || !clip || locked || nodes.length) return;
-    if (
-      !sequence.timelineColor &&
-      !(await edit({
-        type: "SetSequenceColor",
-        sequenceId: sequence.id,
-        configuration: defaultTimeline,
-      }))
-    )
-      return;
-    const make = (name: string, operation: ColorOperation) => ({
-      id: crypto.randomUUID(),
-      name,
-      enabled: true,
-      operation,
-    });
-    const corrector = make("Primary", newSerial());
-    await write(
-      [
-        make("CST In", {
-          type: "conversion",
-          inputSpace: source.space,
-          inputGamma: source.gamma,
-          outputSpace: timeline.space,
-          outputGamma: timeline.gamma,
-          toneMapping: "none",
-        }),
-        corrector,
-        make("CST Out", {
-          type: "conversion",
-          inputSpace: timeline.space,
-          inputGamma: timeline.gamma,
-          outputSpace: "rec709",
-          outputGamma: "rec709A",
-          toneMapping: "simple",
-        }),
-      ],
-      corrector.id,
-    );
-  }
+  // A clip arrives on the colour page with its CST IN and CST OUT already in place,
+  // set from what its camera says, as a grade is begun in DaVinci Resolve. Once for
+  // each clip in a session: a chain that is then emptied on purpose stays empty.
+  const begun = useRef(new Set<string>());
+  const sequenceId = sequence?.id;
+  const ungraded = !sequence?.timelineColor;
+  const clipId = clip?.id;
+  const empty = nodes.length === 0;
+  const detected = camera !== undefined;
+  useEffect(() => {
+    if (!sequenceId || !clipId || !empty || locked || !detected || isBrowserPreview) return;
+    if (begun.current.has(clipId)) return;
+    begun.current.add(clipId);
+    void (async () => {
+      if (
+        ungraded &&
+        !(await edit({
+          type: "SetSequenceColor",
+          sequenceId,
+          configuration: defaultTimeline,
+        }))
+      )
+        return;
+      await edit({
+        type: "SetClipColorNodes",
+        clipId,
+        nodes: startingChain(source),
+        expected: null,
+      });
+    })();
+    // `source` follows `detected` and the clip; listing it would only rerun this.
+  }, [sequenceId, clipId, empty, locked, detected, ungraded]);
   const cannotAdd = locked || nodes.length >= 64;
   const add = (
     <Menu
@@ -319,22 +313,19 @@ export function ColorWorkspace() {
               // A LUT node goes in at once; its file is chosen in the inspector.
               { label: "LUT", onSelect: () => insert({ type: "look", file: null, intensity: 1000 }) },
               {
-                // Starts as the way out of the timeline's space, the one a chain most
-                // often still needs; both ends are set in the inspector.
+                // Starts from what the numbers are where it goes, and changes
+                // nothing until its output is chosen in the inspector.
                 label: "Color Space Transform",
                 onSelect: () =>
                   insert({
                     type: "conversion",
-                    inputSpace: timeline.space,
-                    inputGamma: timeline.gamma,
-                    outputSpace: "rec709",
-                    outputGamma: "rec709A",
-                    toneMapping: "simple",
+                    inputSpace: arriving.space,
+                    inputGamma: arriving.gamma,
+                    outputSpace: arriving.space,
+                    outputGamma: arriving.gamma,
+                    toneMapping: "none",
                   }),
               },
-              ...(nodes.length
-                ? []
-                : [{ label: "CST In → Corrector → CST Out", onSelect: setupChain }]),
             ]
           : [
               {
@@ -431,16 +422,18 @@ export function ColorWorkspace() {
           ) : (
             <EmptyState
               action={
-                clip && !locked ? (
-                  <Button icon="plus" onClick={() => void setupChain()}>
-                    Set up managed grade
+                clip && !locked && !nodes.length ? (
+                  <Button icon="plus" onClick={() => void write(startingChain(source))}>
+                    Add CST IN and CST OUT
                   </Button>
                 ) : undefined
               }
             >
-              {clip
-                ? "Add a node to start grading this shot."
-                : "Select a shot to inspect its grade."}
+              {!clip
+                ? "Select a shot to inspect its grade."
+                : nodes.length
+                  ? "Select a node to change it."
+                  : "Add a node to start grading this shot."}
             </EmptyState>
           )}
         </section>
@@ -456,58 +449,6 @@ export function ColorWorkspace() {
         <section className="color-graph" aria-label="Serial nodes">
           <header className="color-heading">
             <h2>Nodes</h2>
-            {/* The timeline colour space, as a project has one in Resolve: nodes work
-                on what reaches them, and exposure and white balance read what those
-                numbers are from here. A sequence without one still renders its older
-                colour effects, and is offered the switch. */}
-            {sequence &&
-              (sequence.timelineColor ? (
-                <div className="grade-mode">
-                  <Select
-                    ariaLabel="Timeline color space"
-                    disabled={playing || isBrowserPreview}
-                    options={colorSpaces}
-                    value={timeline.space}
-                    onChange={(space) =>
-                      void edit({
-                        type: "SetSequenceColor",
-                        sequenceId: sequence.id,
-                        configuration: { ...timeline, space: space as ColorSpace },
-                      })
-                    }
-                  />
-                  <Select
-                    ariaLabel="Timeline gamma"
-                    disabled={playing || isBrowserPreview}
-                    options={gammas}
-                    value={timeline.gamma}
-                    onChange={(gamma) =>
-                      void edit({
-                        type: "SetSequenceColor",
-                        sequenceId: sequence.id,
-                        configuration: { ...timeline, gamma: gamma as Gamma },
-                      })
-                    }
-                  />
-                </div>
-              ) : (
-                <div className="grade-mode">
-                  <Button
-                    size="small"
-                    disabled={playing || isBrowserPreview}
-                    onClick={() =>
-                      void edit({
-                        type: "SetSequenceColor",
-                        sequenceId: sequence.id,
-                        configuration: defaultTimeline,
-                      })
-                    }
-                  >
-                    Use color nodes
-                  </Button>
-                </div>
-              ))}
-            <span className="truncate">{clip?.name}</span>
             <div className="color-tools">
               {add}
               <Menu

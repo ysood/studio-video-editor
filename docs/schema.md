@@ -126,10 +126,11 @@ through the clip's `colorNodes` in order, and what leaves the last node is what 
 the file. Nothing is converted that a node does not convert. A sequence without one
 renders its older color effects as it always did.
 
-`timelineColor` is `{ space, gamma }`, the space the sequence is graded in, usually
-`daVinciWideGamut` and `daVinciIntermediate`. It converts nothing. A corrector's exposure
-and white balance are defined on light, so those two read what the numbers are from it;
-every other tool works on the numbers as they arrive.
+`timelineColor` is `{ space, gamma }`, usually `daVinciWideGamut` and
+`daVinciIntermediate`. It converts nothing. A corrector's exposure and white balance are
+defined on light, so those two go by what the numbers are: the output of the last
+`conversion` before the corrector, or `timelineColor` where there is none. Every other
+tool works on the numbers as they arrive.
 
 A color space (`sGamut3Cine`, `sGamut3`, `daVinciWideGamut`, `rec709`) is a set of
 primaries. A gamma (`sLog3`, `daVinciIntermediate`, `cineonFilmLog`, `rec709A`,
@@ -153,8 +154,8 @@ Node operations:
 
 Media `video.color` holds the file's color tags and an optional `inputOverride`. Neither
 converts anything. What a clip was shot in (the override, else what its camera wrote into
-the file, as Sony's XAVC cameras do in NonRealTimeMeta, else Rec.709) is what a new
-chain's first color space transform is filled in with. See
+the file, as Sony's XAVC cameras do in NonRealTimeMeta, else Rec.709 / Rec.709-A) is what
+the CST IN a clip starts with is filled in with. See
 [the node semantics](adr/0008-serial-color-nodes.md).
 
 Versions 14 to 22 built this up under a color-managed ACES pipeline (`managedColor`),

@@ -1,3 +1,4 @@
+import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
 import type { ColorSpace } from "../bindings/ColorSpace";
 import type { Gamma } from "../bindings/Gamma";
@@ -89,15 +90,56 @@ export const defaultTimeline: TimelineColor = {
   gamma: "daVinciIntermediate",
 };
 
-/** What a source was shot in, as the colour space and gamma a transform starts from. */
-export function sourceOf(
-  profile: InputProfile | null,
-  image: boolean,
-): { space: ColorSpace; gamma: Gamma } {
+/**
+ * What a source was shot in, as the colour space and gamma its CST IN starts from. A
+ * Sony log clip says so in its file. Anything that says nothing (a phone clip, a
+ * graphic) is taken as it will be delivered, Rec.709 as a Mac shows it, so its
+ * transforms in and out change nothing and it is graded where it already is.
+ */
+export function sourceOf(profile: InputProfile | null): { space: ColorSpace; gamma: Gamma } {
   if (profile === "sonySLog3SGamut3Cine") return { space: "sGamut3Cine", gamma: "sLog3" };
   if (profile === "sonySLog3SGamut3") return { space: "sGamut3", gamma: "sLog3" };
-  if (profile === "srgbGraphic" || (!profile && image)) return { space: "rec709", gamma: "srgb" };
-  return { space: "rec709", gamma: "gamma24" };
+  if (profile === "finishedRec709") return { space: "rec709", gamma: "gamma24" };
+  if (profile === "srgbGraphic") return { space: "rec709", gamma: "srgb" };
+  return delivery;
+}
+
+/** What everything is delivered as: Rec.709 as a Mac shows it. */
+export const delivery: { space: ColorSpace; gamma: Gamma } = { space: "rec709", gamma: "rec709A" };
+
+/**
+ * The nodes a clip starts with, as a grade is laid out in DaVinci Resolve: CST IN from
+ * what was shot to where it is graded, and CST OUT from there to the delivery. Log
+ * footage is graded in DaVinci Wide Gamut / Intermediate and its highlights rolled off
+ * on the way out; anything else is graded as it is, and both transforms change nothing.
+ */
+export function startingChain(source: { space: ColorSpace; gamma: Gamma }): ColorNode[] {
+  const log = source.gamma === "sLog3";
+  const graded = log ? defaultTimeline : delivery;
+  const node = (name: string, operation: ColorOperation): ColorNode => ({
+    id: crypto.randomUUID(),
+    name,
+    enabled: true,
+    operation,
+  });
+  return [
+    node("CST IN", {
+      type: "conversion",
+      inputSpace: source.space,
+      inputGamma: source.gamma,
+      outputSpace: graded.space,
+      outputGamma: graded.gamma,
+      toneMapping: "none",
+    }),
+    node("CST OUT", {
+      type: "conversion",
+      inputSpace: graded.space,
+      inputGamma: graded.gamma,
+      outputSpace: delivery.space,
+      outputGamma: delivery.gamma,
+      toneMapping: log ? "simple" : "none",
+    }),
+  ];
 }
 
 export type Serial = Extract<ColorOperation, { type: "serial" }>;
