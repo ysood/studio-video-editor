@@ -414,7 +414,9 @@ export function Checkbox({ checked, onChange, disabled, ariaLabel }: {
     <CheckboxPrimitive.Root
       className={cn(
         controlBase,
-        "size-icon justify-self-start rounded-control border border-edge-strong bg-field",
+        // The small corner, not the control's: at a field's radius a box this size is a
+        // circle, and a round box with a tick in it reads as a radio.
+        "size-icon justify-self-start rounded-clip border border-edge-strong bg-field",
         "data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=checked]:text-fg-on-accent",
         "[&_svg]:size-6",
       )}
@@ -694,9 +696,10 @@ export function Param({ label, unit, value, min, max, step, precision = 0, reset
         onCommit={onCommit}
       />
       <NumberInput
-        // A number, not a box: the outline comes back under the pointer and while it
-        // is being typed in, which is when it matters that it is a field.
-        className="border-transparent px-1 text-start hover:border-edge-strong focus:border-edge-strong"
+        // A number, not a box: no fill, so a column of them reads as values beside
+        // their sliders. The field comes back under the pointer and while it is being
+        // typed in, which is when it matters that it is one.
+        className="bg-transparent px-1 text-start hover:bg-field focus:bg-field"
         value={value}
         min={min}
         max={max}

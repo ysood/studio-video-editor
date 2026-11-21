@@ -51,10 +51,15 @@ export const neutral = {
 export const ohm = {
   paper: "#000000",
   panel: "#0b0b0b",
+  // Studio's own, between ohm's panel and its menu: a card has to lift off a black
+  // window, and at ohm's menu grey a window of cards read as grey rather than black.
+  card: "#0e0e0e",
   menu: "#111111",
   wash: "#171717",
   raised: "#191919",
   line: "#262626",
+  // Studio's own, a step under ohm's line: what is pressed, on a card.
+  lift: "#202020",
   ink: "#ededed",
   muted: "#a1a1a1",
   inkBright: "#ffffff",
