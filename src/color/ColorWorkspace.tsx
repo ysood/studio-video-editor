@@ -1,4 +1,5 @@
 import { VideoScopes } from "../ui/VideoScopes";
+import type { NodeThumbs } from "../bindings/NodeThumbs";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import { ipc } from "../ipc";
 import { Slider } from "../ui/Field";
@@ -15,11 +16,11 @@ import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
 import { PictureViewer } from "../panels/ViewerPanel";
 import { isBrowserPreview } from "../preview/mode";
+import { useShortcut } from "../keyboard";
 import { useActiveSequence, useEditor } from "../store";
 import {
   Button,
   EmptyState,
-  Icon,
   IconButton,
   Menu,
   PlainButton,
@@ -70,6 +71,28 @@ function useCameraProfile(media: MediaAsset | undefined): InputProfile | null | 
   if (!id) return null;
   return answer?.id === id ? answer.profile : undefined;
 }
+
+/**
+ * A node's picture: the clip after that node, as the bytes the shell sends, drawn on a
+ * canvas. Empty while there is none, which is the same box without a picture.
+ */
+function NodeThumb({ picture, width, height }: { picture?: string; width: number; height: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const context = canvas.current?.getContext("2d");
+    if (!context) return;
+    if (!picture) {
+      context.clearRect(0, 0, width, height);
+      return;
+    }
+    const bytes = Uint8ClampedArray.from(atob(picture), (c) => c.charCodeAt(0));
+    if (bytes.length === width * height * 4) context.putImageData(new ImageData(bytes, width, height), 0, 0);
+  }, [picture, width, height]);
+  return <canvas ref={canvas} className="color-node-picture" width={width} height={height} aria-hidden />;
+}
+
+/** How long the playhead and the grade rest before the nodes' pictures are redrawn. */
+const THUMB_REST_MS = 200;
 
 export function ColorWorkspace() {
   const sequence = useActiveSequence();
@@ -133,6 +156,25 @@ export function ColorWorkspace() {
       window.clearTimeout(timer);
     };
   }, [live, sequence, playhead, playing, snapshot?.project]);
+  // A picture of the clip after each node, at the frame at rest. Made from the frame
+  // the scopes already read, so they follow the playhead and the grade once it settles.
+  const [thumbs, setThumbs] = useState<{ clip: string; data: NodeThumbs } | null>(null);
+  const thumbClip = clip?.id;
+  useEffect(() => {
+    if (isBrowserPreview || !managed || !sequence || !thumbClip || playing) return;
+    const sequenceId = sequence.id;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void ipc
+        .viewerNodeThumbs(sequenceId, thumbClip, playhead)
+        .then((data) => current && setThumbs(data ? { clip: thumbClip, data } : null))
+        .catch(() => {});
+    }, THUMB_REST_MS);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [managed, sequence, thumbClip, playhead, playing, snapshot?.project]);
   const media = snapshot?.project.media.find(
     (asset) => asset.id === clip?.source.mediaId,
   );
@@ -295,6 +337,32 @@ export function ColorWorkspace() {
     })();
     // `source` follows `detected` and the clip; listing it would only rerun this.
   }, [sequenceId, clipId, empty, locked, detected, ungraded]);
+  // DaVinci Resolve's keys for nodes: Option-S adds a serial node after the selected
+  // one and Shift-S before it, Command-D switches the selected node on or off, and
+  // Delete removes it. By the key's position where a modifier changes its character.
+  const keys = useRef<(event: KeyboardEvent) => boolean>(() => false);
+  keys.current = (event) => {
+    if (locked || !clip || !managed) return false;
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.code === "KeyS" && !mod && (event.altKey || event.shiftKey)) {
+      if (nodes.length >= 64) return true;
+      const next = { id: crypto.randomUUID(), name: operationNames.serial, enabled: true, operation: newSerial() };
+      const at = !node ? nodes.length : event.altKey ? index + 1 : index;
+      void write([...nodes.slice(0, at), next, ...nodes.slice(at)], next.id);
+      return true;
+    }
+    if (!node) return false;
+    if (event.code === "KeyD" && mod && !event.shiftKey && !event.altKey) {
+      update({ ...node, enabled: !node.enabled });
+      return true;
+    }
+    if ((event.key === "Delete" || event.key === "Backspace") && !mod) {
+      void write(nodes.filter((n) => n.id !== node.id));
+      return true;
+    }
+    return false;
+  };
+  useShortcut(useCallback((event: KeyboardEvent) => keys.current(event), []));
   const cannotAdd = locked || nodes.length >= 64;
   const add = (
     <Menu
@@ -543,18 +611,18 @@ export function ColorWorkspace() {
                       }}
                       onClick={() => setSelected({ clip: clip.id, id: n.id })}
                     >
+                      {/* Named above its picture and numbered below it, as a node is in
+                          DaVinci Resolve. A node switched off is dimmed and says no more. */}
+                      <strong className="truncate">{n.name}</strong>
+                      <NodeThumb
+                        picture={thumbs?.clip === clip.id ? thumbs.data.pictures[i] : undefined}
+                        width={thumbs?.data.width ?? 128}
+                        height={thumbs?.data.height ?? 64}
+                      />
                       <span className="color-node-meta">
                         {ordinal(i)}
-                        <Icon name={n.enabled ? "eye" : "eyeOff"} />
+                        <small>{operationNames[n.operation.type]}</small>
                       </span>
-                      <strong className="truncate">{n.name}</strong>
-                      <small>
-                        {!n.enabled
-                          ? "Bypassed"
-                          : n.name !== operationNames[n.operation.type]
-                            ? operationNames[n.operation.type]
-                            : operationNames[n.operation.type]}
-                      </small>
                     </PlainButton>
                     <i />
                   </Fragment>

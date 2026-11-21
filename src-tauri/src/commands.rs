@@ -1092,6 +1092,120 @@ pub fn viewer_scopes(
     ))
 }
 
+/// A small picture of a clip after each of its nodes, for the node graph.
+#[derive(serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NodeThumbs {
+    pub width: usize,
+    pub height: usize,
+    /// One picture a node, in order: RGBA bytes as base64, ready for a canvas. Empty
+    /// for a node whose picture could not be made.
+    pub pictures: Vec<String>,
+}
+
+/// How much smaller than the scopes' sample a node's picture is, each way.
+const THUMB_STEP: usize = 4;
+
+/// The picture at a frame after each of a clip's nodes: the frame the scopes already
+/// read back small, through a table made for the nodes up to each one. The frame is
+/// read once and shared with the scopes, and a table is a few milliseconds from the
+/// worker kept running for drafts, so a chain's pictures cost about what its scopes do.
+/// None where the clip is not the whole picture at that frame.
+#[tauri::command(async)]
+pub fn viewer_node_thumbs(
+    sequence_id: SequenceId,
+    clip_id: studio_core::ClipId,
+    frame: i64,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<NodeThumbs>> {
+    let project = {
+        let slot = state.session();
+        slot.as_ref()
+            .ok_or_else(no_project)?
+            .editor
+            .project()
+            .clone()
+    };
+    let Some(sequence) = project.sequence(sequence_id) else {
+        return Ok(None);
+    };
+    let Some(source) = studio_core::export::managed::source_at(&project, sequence, frame)? else {
+        return Ok(None);
+    };
+    let (Some(ffmpeg), true) = (state.ffmpeg(), source.clip == clip_id) else {
+        return Ok(None);
+    };
+    let nodes = sequence
+        .clips()
+        .find(|(_, clip)| clip.id == clip_id)
+        .map(|(_, clip)| clip.color_nodes.clone())
+        .unwrap_or_default();
+    let Some(pixels) = scope_source(&ffmpeg, &source) else {
+        return Ok(None);
+    };
+    let (wide, tall) = SCOPE_SAMPLE;
+    let (width, height) = (wide / THUMB_STEP, tall / THUMB_STEP);
+    let mut small = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let at = (y * THUMB_STEP * wide + x * THUMB_STEP) * 3;
+            small.extend_from_slice(&pixels[at..at + 3]);
+        }
+    }
+    // A canvas is sRGB, where the numbers that leave a chain are shown by a Mac with a
+    // gamma of 1.961: re-encoded, as a still is, so a node's picture looks as the
+    // viewer's does.
+    let display: Vec<u8> = (0..=4095)
+        .map(|code| {
+            let light = (f32::from(code as u16) / 4095.0).powf(1.961);
+            let srgb = if light <= 0.003_130_8 {
+                light * 12.92
+            } else {
+                1.055 * light.powf(1.0 / 2.4) - 0.055
+            };
+            (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+        })
+        .collect();
+    let mut pictures: Vec<String> = Vec::with_capacity(nodes.len());
+    for (index, node) in nodes.iter().enumerate() {
+        // A node that is switched off changes nothing: its picture is the one before.
+        if let (false, Some(before)) = (node.enabled, pictures.last()) {
+            pictures.push(before.clone());
+            continue;
+        }
+        let chain = nodes[..=index].to_vec();
+        // A node that cannot be drawn (a LUT whose file has gone) has no picture, and
+        // neither has anything after it.
+        let Ok(table) =
+            studio_core::export::managed::draft_cube(&project, sequence, clip_id, chain)
+        else {
+            break;
+        };
+        let signal = match &table {
+            Some((size, values)) => {
+                studio_core::scopes::through_table(&small, *size as usize, values)
+            }
+            None => small.iter().map(|&v| f32::from(v) / 65535.0).collect(),
+        };
+        let mut rgba = Vec::with_capacity(width * height * 4);
+        for pixel in signal.chunks_exact(3) {
+            for value in pixel {
+                rgba.push(display[(value.clamp(0.0, 1.0) * 4095.0).round() as usize]);
+            }
+            rgba.push(255);
+        }
+        use base64::Engine;
+        pictures.push(base64::engine::general_purpose::STANDARD.encode(rgba));
+    }
+    pictures.resize(nodes.len(), String::new());
+    Ok(Some(NodeThumbs {
+        width,
+        height,
+        pictures,
+    }))
+}
+
 /// Lay the colour table of the clip under a frame over the player's picture, so a
 /// managed sequence is seen graded while it plays. `live` is false when the player is
 /// showing something already graded, or more than the one clip, and the table comes off.

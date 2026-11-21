@@ -393,3 +393,22 @@ look as the video does there.
 
 Compositing, titles and keys now work on the numbers that leave the nodes rather than
 in scene-linear light, as FFmpeg's graph already did for every eight bit delivery.
+
+## Nodes with pictures, and Resolve's keys
+
+A node is drawn as DaVinci Resolve draws one: its name, a picture of the clip after that
+node, and its number and kind underneath. The picture is the node; it has no box of its
+own. The selected node's picture is outlined and a node switched off is dimmed and says
+nothing more.
+
+A node's picture costs little because nothing new is decoded for it. The scopes already
+read the frame at rest back small (512 by 256), and the worker kept running for drafts
+makes a table for any chain in a few milliseconds, so the picture after node N is every
+fourth sample of that frame through a table for the nodes up to N. They are redrawn when
+the playhead or the grade has rested for a fifth of a second, not while playing or while
+a control is being dragged, and only where the clip is the whole picture at that frame.
+A canvas is sRGB, so the numbers are re-encoded as a still's are.
+
+The colour page takes Resolve's own keys for nodes: Option-S adds a serial node after
+the selected one, Shift-S adds one before it, Command-D switches the selected node on or
+off, and Delete removes it.

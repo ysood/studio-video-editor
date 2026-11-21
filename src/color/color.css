@@ -156,34 +156,42 @@
 .color-chain > span {
   font: var(--type-caption);
 }
+/* A node as DaVinci Resolve draws one: its name, a picture of the clip after it, and
+   its number and kind underneath. No box of its own; the picture is the node. */
 .color-node {
   display: grid;
   flex: none;
   width: var(--size-thumbnail);
-  padding: var(--space-4) var(--space-5);
-  gap: var(--space-2);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  border: var(--border-width) solid var(--color-border-strong);
-}
-.color-node[aria-pressed="true"] {
-  border-color: var(--color-selection);
+  gap: var(--space-3);
+  text-align: left;
 }
 .color-node strong {
-  font: var(--type-heading);
+  font: var(--type-label);
   color: var(--color-text-primary);
 }
 .color-node small {
   font: var(--type-caption);
+  font-family: var(--font-ui);
+  margin-left: auto;
+}
+.color-node-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-clip);
+  outline: var(--border-width) solid var(--color-border-strong);
+  outline-offset: calc(var(--border-width) * -1);
+}
+.color-node[aria-pressed="true"] .color-node-picture {
+  outline: var(--border-focus-width) solid var(--color-selection);
+  outline-offset: calc(var(--border-focus-width) * -1);
 }
 .color-node-meta {
-  color: var(--color-grade-cyan);
+  color: var(--color-text-secondary);
 }
-.color-node[data-kind="curves"] .color-node-meta {
-  color: var(--color-grade-magenta);
-}
-.color-node[data-kind="lut"] .color-node-meta {
-  color: var(--color-grade-yellow);
+.color-node[aria-pressed="true"] .color-node-meta {
+  color: var(--color-text-primary);
 }
 .color-node[data-bypass="true"] {
   opacity: var(--opacity-disabled);

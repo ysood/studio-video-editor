@@ -13,6 +13,7 @@ import type { ChatToolRun } from "../bindings/ChatToolRun";
 import type { ChatStatus } from "../bindings/ChatStatus";
 import type { TurnEnd } from "../bindings/TurnEnd";
 import type { ColorNode } from "../bindings/ColorNode";
+import type { NodeThumbs } from "../bindings/NodeThumbs";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
 import type { CommandError } from "../bindings/CommandError";
 import type { DocumentChanged } from "../bindings/DocumentChanged";
@@ -127,6 +128,9 @@ export const ipc = {
   /** The scopes of the picture at a frame as the document grades it, worked out live. */
   viewerScopes: (sequenceId: string, frame: number) =>
     invoke<ScopeTrace | null>("viewer_scopes", { sequenceId, frame }),
+  /** A small picture of a clip after each of its nodes, at a frame, for the node graph. */
+  viewerNodeThumbs: (sequenceId: string, clipId: string, frame: number) =>
+    invoke<NodeThumbs | null>("viewer_node_thumbs", { sequenceId, clipId, frame }),
   /** The font families installed on this machine, for a title to choose from. */
   fontFamilies: () => invoke<string[]>("font_families"),
   /**
