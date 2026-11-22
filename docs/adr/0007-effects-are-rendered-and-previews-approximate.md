@@ -34,10 +34,14 @@ exact.
   at the same level everywhere. The one stated gap is a boost: AVFoundation documents
   volume only up to one, and a browser element cannot exceed its file, so a clip turned
   up past its recorded level is certain only in the render.
-- **A dissolve is in the render and the browser preview**, which both hold the earlier
-  clip on underneath. The native preview shows it as a fade in: a composition track
-  cannot hold two clips at once, and giving every dissolve a lane of its own is a
-  change to how the preview is built rather than an addition to it.
+- **A transition is in the render and the browser preview.** A cross dissolve is the
+  same in both, which hold the earlier clip on underneath. The other kinds are FFmpeg's
+  `xfade` in the render, and in the browser preview the nearest thing CSS has: the
+  wipes and pushes are the same geometry, the dips go through whatever is under the
+  track rather than through a colour, and the iris has a hard edge. The native preview
+  shows every kind as a fade in: a composition track cannot hold two clips at once,
+  and giving every transition a lane of its own is a change to how the preview is
+  built rather than an addition to it. A frame rested on inside one is the render's.
 - **A speed ramp is in the render and the browser preview.** The native preview plays
   the clip at its average speed: it shows the right stretch of media for the right
   length of time, and is ahead or behind in between. Giving the composition a piece
