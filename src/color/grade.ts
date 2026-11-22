@@ -1,8 +1,6 @@
-import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
 import type { ColorSpace } from "../bindings/ColorSpace";
 import type { Gamma } from "../bindings/Gamma";
-import type { InputProfile } from "../bindings/InputProfile";
 import type { TimelineColor } from "../bindings/TimelineColor";
 import type { ToneMapping } from "../bindings/ToneMapping";
 import type { Tone } from "../bindings/Tone";
@@ -89,60 +87,6 @@ export const defaultTimeline: TimelineColor = {
   space: "daVinciWideGamut",
   gamma: "daVinciIntermediate",
 };
-
-/**
- * What a source was shot in, as the colour space and gamma its CST IN starts from. A
- * Sony log clip says so in its file. Anything that says nothing (a phone clip, a
- * graphic) is taken as it will be delivered, Rec.709 as a Mac shows it, so its
- * transforms in and out change nothing and it is graded where it already is.
- */
-export function sourceOf(profile: InputProfile | null): { space: ColorSpace; gamma: Gamma } {
-  if (profile === "sonySLog3SGamut3Cine") return { space: "sGamut3Cine", gamma: "sLog3" };
-  if (profile === "sonySLog3SGamut3") return { space: "sGamut3", gamma: "sLog3" };
-  if (profile === "finishedRec709") return { space: "rec709", gamma: "gamma24" };
-  if (profile === "srgbGraphic") return { space: "rec709", gamma: "srgb" };
-  return delivery;
-}
-
-/** What everything is delivered as: Rec.709 as a Mac shows it. */
-export const delivery: { space: ColorSpace; gamma: Gamma } = { space: "rec709", gamma: "rec709A" };
-
-/**
- * The nodes a clip starts with, as a grade is laid out in DaVinci Resolve: CST IN from
- * what was shot to where it is graded, and CST OUT from there to the delivery. Log
- * footage is graded in DaVinci Wide Gamut / Intermediate and its highlights rolled off
- * on the way out; anything else is graded as it is, and both transforms change nothing.
- * Tone mapping is on for every transform, as it is on a new one in Resolve: it only
- * acts where the output cannot hold the input's light, which is the way out to Rec.709.
- */
-export function startingChain(source: { space: ColorSpace; gamma: Gamma }): ColorNode[] {
-  const log = source.gamma === "sLog3";
-  const graded = log ? defaultTimeline : delivery;
-  const node = (name: string, operation: ColorOperation): ColorNode => ({
-    id: crypto.randomUUID(),
-    name,
-    enabled: true,
-    operation,
-  });
-  return [
-    node("CST IN", {
-      type: "conversion",
-      inputSpace: source.space,
-      inputGamma: source.gamma,
-      outputSpace: graded.space,
-      outputGamma: graded.gamma,
-      toneMapping: "daVinci",
-    }),
-    node("CST OUT", {
-      type: "conversion",
-      inputSpace: graded.space,
-      inputGamma: graded.gamma,
-      outputSpace: delivery.space,
-      outputGamma: delivery.gamma,
-      toneMapping: "daVinci",
-    }),
-  ];
-}
 
 export type Serial = Extract<ColorOperation, { type: "serial" }>;
 export const identityCurve = () => [

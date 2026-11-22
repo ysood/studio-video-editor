@@ -4,7 +4,7 @@
 // here, so there is one place a grade is edited from.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
@@ -27,7 +27,7 @@ import {
   without,
 } from "./chain";
 import { DraftQueue } from "./drafts";
-import { defaultTimeline, newSerial, startingChain } from "./grade";
+import { newSerial } from "./grade";
 
 export type Chain = ReturnType<typeof useChain>;
 
@@ -36,7 +36,6 @@ export function useChain({
   clip,
   locked,
   source,
-  detected,
   onScopes,
 }: {
   sequence: Sequence | null;
@@ -45,8 +44,6 @@ export function useChain({
   locked: boolean;
   /** What the clip was shot in, which a chain's CST IN starts from. */
   source: Encoding;
-  /** Whether `source` is known yet, or its camera is still being asked. */
-  detected: boolean;
   /** Hears the scopes of a grade while it is being dragged. */
   onScopes: (scopes: ScopeTrace) => void;
 }) {
@@ -160,37 +157,6 @@ export function useChain({
 
   const [clipboard, setClipboard] = useState<ColorNode[] | null>(null);
 
-  // A clip arrives on the colour page with its CST IN and CST OUT already in place,
-  // set from what its camera says, as a grade is begun in DaVinci Resolve. Once for
-  // each clip in a session: a chain that is then emptied on purpose stays empty.
-  const begun = useRef(new Set<string>());
-  const sequenceId = sequence?.id;
-  const clipId = clip?.id;
-  const empty = nodes.length === 0;
-  useEffect(() => {
-    if (!sequenceId || !clipId || !empty || locked || !detected || isBrowserPreview) return;
-    if (begun.current.has(clipId)) return;
-    begun.current.add(clipId);
-    void (async () => {
-      if (
-        !managed &&
-        !(await edit({
-          type: "SetSequenceColor",
-          sequenceId,
-          configuration: defaultTimeline,
-        }))
-      )
-        return;
-      await edit({
-        type: "SetClipColorNodes",
-        clipId,
-        nodes: startingChain(source),
-        expected: null,
-      });
-    })();
-    // `source` follows `detected` and the clip; listing it would only rerun this.
-  }, [sequenceId, clipId, empty, locked, detected, managed]);
-
   return {
     nodes,
     /** The selected node and where it is, where there is one. */
@@ -214,7 +180,11 @@ export function useChain({
     copy: () => setClipboard(nodes),
     paste: () => clipboard && void write(copied(clipboard)),
     canPaste: !!clipboard,
-    /** Put the nodes a clip starts with back, in a chain that was emptied. */
-    restore: () => void write(startingChain(source)),
+    /** Lay the transforms the clip came in with back on it, dropping its grade. */
+    restore: () =>
+      clip &&
+      void edit({ type: "ResetClipColor", clipId: clip.id }).then(
+        (done) => done && clearExactFrame(),
+      ),
   };
 }

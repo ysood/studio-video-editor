@@ -1,5 +1,5 @@
 // What the colour page reads back from the shell about the picture, one hook to a
-// thing: what a clip's camera says it shot, the scopes of what is on screen, a picture
+// thing: what a clip was shot in, the scopes of what is on screen, a picture
 // of the clip after each node, and a shot as its nodes grade it.
 //
 // The last three are the same thing in the shell (pictures.rs): a small picture of the
@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GradedThumb } from "../bindings/GradedThumb";
-import type { InputProfile } from "../bindings/InputProfile";
+import type { Encoding } from "../bindings/Encoding";
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { NodeThumbs } from "../bindings/NodeThumbs";
 import type { ScopeTrace } from "../bindings/ScopeTrace";
@@ -18,32 +18,36 @@ import { ipc } from "../ipc";
 import { tableLaid } from "../playback/nativeViewer";
 import { isBrowserPreview } from "../preview/mode";
 
-/** What each file's camera said it shot in, asked once per media and window. */
-const cameraAnswers = new Map<string, Promise<InputProfile | null>>();
+/** What everything is delivered as, which is what a file that says nothing is read as. */
+const DELIVERY: Encoding = { space: "rec709", gamma: "rec709A" };
+
+/** What each file was shot in, asked once per media and window. */
+const sourceAnswers = new Map<string, Promise<Encoding>>();
 
 /**
- * What a clip's camera says it recorded, from metadata it wrote into the file: a Sony
- * S-Log3 clip names itself there and nowhere else. Undefined while asking, null when the
- * file says nothing.
+ * The colour space and gamma a clip was shot in, which its first transform starts
+ * from: what the document was told, else what the camera wrote into the file, which a
+ * Sony S-Log3 clip names there and nowhere else. The shell works it out, so the one
+ * table of what a profile means stays in the core. Undefined while asking.
  */
-export function useCameraProfile(media: MediaAsset | undefined): InputProfile | null | undefined {
-  const [answer, setAnswer] = useState<{ id: string; profile: InputProfile | null } | null>(null);
+export function useSourceEncoding(media: MediaAsset | undefined): Encoding | undefined {
+  const [answer, setAnswer] = useState<{ id: string; encoding: Encoding } | null>(null);
   const id = media?.kind === "video" ? media.id : null;
   useEffect(() => {
     if (!id) return;
-    let asking = cameraAnswers.get(id);
+    let asking = sourceAnswers.get(id);
     if (!asking) {
-      asking = ipc.mediaCameraProfile(id).catch(() => null);
-      cameraAnswers.set(id, asking);
+      asking = ipc.mediaSourceEncoding(id).catch(() => DELIVERY);
+      sourceAnswers.set(id, asking);
     }
     let current = true;
-    void asking.then((profile) => current && setAnswer({ id, profile }));
+    void asking.then((encoding) => current && setAnswer({ id, encoding }));
     return () => {
       current = false;
     };
   }, [id]);
-  if (!id) return null;
-  return answer?.id === id ? answer.profile : undefined;
+  if (!id) return DELIVERY;
+  return answer?.id === id ? answer.encoding : undefined;
 }
 
 /** The pace of the scopes while the picture moves: about twelve a second. */

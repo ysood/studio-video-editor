@@ -62,7 +62,7 @@ pub fn run() {
             commands::render_start,
             commands::render_cancel,
             commands::media_make_proxy,
-            commands::media_camera_profile,
+            commands::media_source_encoding,
             commands::viewer_exact_frame,
             commands::lut_digest,
             luts::lut_library,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ColorNode } from "../bindings/ColorNode";
+import type { Encoding } from "../bindings/Encoding";
 import { arrivingAt, copied, emptyLut, inserted, moved, newNode, passThrough, replaced, without } from "./chain";
-import { sourceOf, startingChain } from "./grade";
 
 const lut = (name: string) => newNode(emptyLut(), name);
 const names = (nodes: ColorNode[]) => nodes.map((n) => n.name);
@@ -45,8 +45,23 @@ describe("changes to a chain of nodes", () => {
 });
 
 describe("what the numbers are along a chain", () => {
-  const sony = sourceOf("sonySLog3SGamut3Cine");
-  const chain = startingChain(sony);
+  // A Sony log clip as the core lays it in: into DaVinci Wide Gamut, out to Rec.709-A.
+  const sony = { space: "sGamut3Cine", gamma: "sLog3" } as const;
+  const transform = (name: string, from: Encoding, to: Encoding) =>
+    newNode(
+      {
+        type: "conversion",
+        inputSpace: from.space,
+        inputGamma: from.gamma,
+        outputSpace: to.space,
+        outputGamma: to.gamma,
+        toneMapping: "daVinci",
+      },
+      name,
+    );
+  const graded = { space: "daVinciWideGamut", gamma: "daVinciIntermediate" } as const;
+  const delivery = { space: "rec709", gamma: "rec709A" } as const;
+  const chain = [transform("CST IN", sony, graded), transform("CST OUT", graded, delivery)];
 
   it("is what the clip was shot in before any transform, and its output after one", () => {
     expect(arrivingAt(chain, 0, sony)).toEqual({ space: "sGamut3Cine", gamma: "sLog3" });

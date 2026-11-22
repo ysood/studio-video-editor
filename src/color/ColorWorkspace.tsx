@@ -10,8 +10,8 @@ import { useDocument, useViewport, useActiveSequence } from "../store";
 import { Button, EmptyState, Stack } from "../ui";
 import { Slider } from "../ui/Field";
 import { VideoScopes } from "../controls";
-import { colorSpaces, gammas, sourceOf } from "./grade";
-import { useCameraProfile, useLiveScopes, useNodeThumbs } from "./live";
+import { colorSpaces, gammas } from "./grade";
+import { useLiveScopes, useNodeThumbs, useSourceEncoding } from "./live";
 import { NodeGraph, useNodeKeys } from "./NodeGraph";
 import { NodeInspector } from "./NodeInspector";
 import { ShotStrip } from "./ShotStrip";
@@ -55,11 +55,10 @@ export function ColorWorkspace() {
   const managed = !!sequence?.timelineColor;
   const live = !isBrowserPreview && managed && playsGraded(sequence);
 
-  // What the clip was shot in: what was said of the media, else what its camera wrote
-  // into the file, else Rec.709. It converts nothing; it is what a new chain's first
-  // colour space transform starts from, and what the start of the graph is labelled.
-  const camera = useCameraProfile(media);
-  const source = sourceOf(media?.video?.color?.inputOverride ?? camera ?? null);
+  // What the clip was shot in, as the shell works it out from the document and the
+  // file. It converts nothing; it is what a new colour space transform starts from,
+  // and what the start of the graph is labelled. Rec.709 while it is still being asked.
+  const source = useSourceEncoding(media) ?? { space: "rec709", gamma: "rec709A" };
   const named = (list: { value: string; label: string }[], value: string) =>
     list.find((o) => o.value === value)?.label ?? value;
   const sourceLabel =
@@ -74,7 +73,6 @@ export function ColorWorkspace() {
     clip,
     locked,
     source,
-    detected: camera !== undefined,
     onScopes: setScope,
   });
   const { nodes, node } = chain;

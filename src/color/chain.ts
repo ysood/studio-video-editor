@@ -5,12 +5,10 @@
 
 import type { ColorNode } from "../bindings/ColorNode";
 import type { ColorOperation } from "../bindings/ColorOperation";
-import type { ColorSpace } from "../bindings/ColorSpace";
-import type { Gamma } from "../bindings/Gamma";
+import type { Encoding } from "../bindings/Encoding";
 import { operationNames } from "./grade";
 
-/** What a picture's numbers are: a colour space and the gamma they are on. */
-export type Encoding = { space: ColorSpace; gamma: Gamma };
+export type { Encoding };
 
 /** The most nodes a clip may have, as the document allows. */
 export const MOST_NODES = 64;

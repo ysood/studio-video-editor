@@ -27,7 +27,7 @@ import type { Lut } from "../bindings/Lut";
 import type { MenuAction } from "../bindings/MenuAction";
 import type { Filmstrip } from "../bindings/Filmstrip";
 import type { GradedThumb } from "../bindings/GradedThumb";
-import type { InputProfile } from "../bindings/InputProfile";
+import type { Encoding } from "../bindings/Encoding";
 import type { Peaks } from "../bindings/Peaks";
 import type { Recent } from "../bindings/Recent";
 import type { RenderSettings } from "../bindings/RenderSettings";
@@ -95,9 +95,9 @@ export const ipc = {
    * that. Null when the media has no audio, which is an answer and not a failure.
    */
   mediaPeaks: (mediaId: string) => invoke<Peaks | null>("media_peaks", { mediaId }),
-  /** What the camera says a video was shot in, from its own metadata; null when silent. */
-  mediaCameraProfile: (mediaId: string) =>
-    invoke<InputProfile | null>("media_camera_profile", { mediaId }),
+  /** The colour space and gamma a video was shot in, which a clip's CST IN starts from. */
+  mediaSourceEncoding: (mediaId: string) =>
+    invoke<Encoding>("media_source_encoding", { mediaId }),
   /**
    * A strip of frames across one video, for its bin tile, drawn by FFmpeg on the first
    * ask and cached on disk after that. Null for anything that is not a video.

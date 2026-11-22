@@ -1200,15 +1200,16 @@ pub fn font_families(app: AppHandle) -> Vec<String> {
     preview::engine().font_families(&app)
 }
 
-/// What the camera says a video in the bin was shot in, from metadata it wrote into
-/// the file (Sony's NonRealTimeMeta). None when it says nothing the editor reads.
-/// Takes a media id, so the path comes from the document and not from the window.
+/// What a video in the bin is taken to have been shot in: the colour space and gamma
+/// a clip of it starts its first transform from. The document knows this, since a file
+/// is read for its camera's own metadata (Sony's NonRealTimeMeta) when it is probed;
+/// a file brought in before the document carried that is read here instead.
 #[tauri::command(async)]
-pub fn media_camera_profile(
+pub fn media_source_encoding(
     media_id: studio_core::MediaId,
     document: State<'_, Document>,
-) -> CommandResult<Option<studio_core::color_management::InputProfile>> {
-    let path = {
+) -> CommandResult<studio_core::color_management::Encoding> {
+    let (path, color) = {
         let slot = document.session();
         let session = slot
             .as_ref()
@@ -1216,10 +1217,16 @@ pub fn media_camera_profile(
         let media = session.editor.project().media(media_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that media is not in the bin")
         })?;
-        media.path.clone()
+        (
+            media.path.clone(),
+            media.video.as_ref().and_then(|video| video.color),
+        )
     };
-    Ok(studio_core::color_management::camera_profile(
-        std::path::Path::new(&path),
+    if let Some(profile) = color.and_then(|color| color.profile()) {
+        return Ok(studio_core::color_management::source_of(Some(profile)));
+    }
+    Ok(studio_core::color_management::source_of(
+        studio_core::color_management::camera_profile(std::path::Path::new(&path)),
     ))
 }
 
