@@ -955,67 +955,6 @@
         "readOnly": false
       },
       "default": true,
-      "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "description": "Dissolves into clips from the clip before each one on its track: over the given\nnumber of frames the earlier clip keeps playing underneath, from media past its\nown end, while the later one comes up over it, so picture and sound are mixed\nacross the cut instead of cutting. Each clip has to begin exactly where another\nends. Zero frames puts the cut back. Reaches the whole link group. The dissolve\nis as long as asked only if the earlier clip has that much media left after its\nend; with less, the earlier clip runs out part way through and the rest of the\ndissolve is over whatever is under it.",
-        "properties": {
-          "clipIds": {
-            "description": "The clips to dissolve into: the later clip of each pair. Clips, each named as a selector.",
-            "items": {
-              "description": "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
-              "type": [
-                "string"
-              ]
-            },
-            "type": "array"
-          },
-          "detail": {
-            "description": "Answer detail. `full` adds ids.",
-            "enum": [
-              "concise",
-              "full"
-            ],
-            "type": "string"
-          },
-          "expectedRevision": {
-            "description": "The revision you last read. The edit is refused if the project has moved since.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "frames": {
-            "description": "How many frames the dissolve lasts. Zero removes it.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "sequence": {
-            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
-            "type": [
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "clipIds",
-          "frames"
-        ],
-        "type": "object"
-      },
-      "name": "clip.set_dissolve",
-      "surfaces": [
-        "inApp",
-        "external"
-      ],
-      "title": "Dissolve into a clip from the one before"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "openWorld": false,
-        "readOnly": false
-      },
-      "default": true,
       "description": "Puts an effect on clips, or changes the one of that kind they already have: a\nclip has at most one of each. Picture effects go on clips on video tracks and\nsound effects on clips on audio tracks. Numbers out of range are clamped.\nEffects are applied in a fixed order whatever order they are set in.",
       "inputSchema": {
         "$defs": {
@@ -2285,6 +2224,118 @@
         "external"
       ],
       "title": "Move, scale, turn or fade a clip"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": true,
+      "description": "Puts a transition on the cut into each clip from the clip ending where it\nbegins, changes the one there, or with zero frames takes it off and puts the\ncut back. Sound is cross faded whatever the kind. Reaches the link group. The\nedit point is rolled back to where the transition begins, so both clips change\nlength and nothing else moves. Short of spare media it leans to the side that\nhas some, and past the end of the earlier clip's media its last frame is held.",
+      "inputSchema": {
+        "$defs": {
+          "TransitionAlign": {
+            "description": "Where a transition sits against the cut it was put on: half each side of it,\nwhich is what every editor does unless told, or all of it after, or all before.",
+            "enum": [
+              "center",
+              "start",
+              "end"
+            ],
+            "type": "string"
+          },
+          "TransitionKind": {
+            "description": "One way of getting from a clip to the one after it.\n\nA wipe is an edge crossing the frame the way its name says with the second picture\nbehind it, a push is the second picture coming in that way and pushing the first\nout, a dip goes through the colour, and the iris opens the second picture out of\nthe middle in a circle.",
+            "enum": [
+              "crossDissolve",
+              "dipToBlack",
+              "dipToWhite",
+              "wipeLeft",
+              "wipeRight",
+              "wipeUp",
+              "wipeDown",
+              "pushLeft",
+              "pushRight",
+              "pushUp",
+              "pushDown",
+              "iris"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Puts a transition on the cut into each clip from the clip ending where it\nbegins, changes the one there, or with zero frames takes it off and puts the\ncut back. Sound is cross faded whatever the kind. Reaches the link group. The\nedit point is rolled back to where the transition begins, so both clips change\nlength and nothing else moves. Short of spare media it leans to the side that\nhas some, and past the end of the earlier clip's media its last frame is held.",
+        "properties": {
+          "align": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TransitionAlign"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out: as it is, or centred."
+          },
+          "clipIds": {
+            "description": "The clips to transition into: the later clip of each pair. Clips, each named as a selector.",
+            "items": {
+              "description": "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
+              "type": [
+                "string"
+              ]
+            },
+            "type": "array"
+          },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames": {
+            "description": "How long it lasts. Zero removes it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TransitionKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out: the one there, or a cross dissolve."
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "clipIds",
+          "frames"
+        ],
+        "type": "object"
+      },
+      "name": "clip.set_transition",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Put a transition on the cut into a clip"
     },
     {
       "annotations": {
@@ -5164,5 +5215,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "4.0.0"
+  "version": "5.0.0"
 }

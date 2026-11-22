@@ -52,7 +52,7 @@ export function needsRender(sequence: Sequence, frame: number): boolean {
           clip.blend !== "normal" ||
           clip.ramp !== 0 ||
           (clip.keyframes[0]?.color ?? null) !== null ||
-          (clip.dissolveIn && frame < clip.start + clip.fadeIn)
+          (clip.transitionIn !== null && frame < clip.start + clip.fadeIn)
         );
       }),
   );
@@ -73,7 +73,7 @@ function beyondColor(sequence: Sequence, frame: number): boolean {
             clip.blend !== "normal" ||
             clip.ramp !== 0 ||
             (clip.keyframes[0]?.color ?? null) !== null ||
-            (clip.dissolveIn && frame < clip.start + clip.fadeIn)),
+            (clip.transitionIn !== null && frame < clip.start + clip.fadeIn)),
       ),
   );
 }

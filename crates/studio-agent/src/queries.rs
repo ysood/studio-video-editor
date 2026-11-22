@@ -100,7 +100,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
         ("ramp", json!(0)),
         ("fadeIn", json!(0)),
         ("fadeOut", json!(0)),
-        ("dissolveIn", json!(false)),
+        ("transitionIn", serde_json::Value::Null),
         ("blend", json!("normal")),
         ("keyframes", json!([])),
         ("gain", json!(0)),

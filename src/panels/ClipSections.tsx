@@ -5,10 +5,27 @@
 import type { Clip } from "../bindings/Clip";
 import type { Rational } from "../bindings/Rational";
 import { RAMP_LIMIT, SPEED_RANGE } from "../clip";
-import { setDissolve, setFade, setRamp, setSpeed } from "../edits";
+import type { TransitionAlign } from "../bindings/TransitionAlign";
+import type { TransitionKind } from "../bindings/TransitionKind";
+import { setFade, setRamp, setSpeed, setTransition } from "../edits";
+import { alignOf, TRANSITIONS } from "../transitions";
 import { useDocument } from "../store";
 import { MILLI, milli, units } from "../transform";
-import { Field, IconButton, Note, Param, Section, Switch } from "../ui";
+import { Field, IconButton, Note, Param, Section, Select, type SelectOption } from "../ui";
+
+/** The choice that is no transition at all: a plain fade up, or a cut. */
+const NO_TRANSITION = "none";
+
+const TRANSITION_OPTIONS: SelectOption[] = [
+  { value: NO_TRANSITION, label: "None" },
+  ...TRANSITIONS.map((t) => ({ value: t.kind, label: t.title })),
+];
+
+const ALIGNMENTS: SelectOption[] = [
+  { value: "center", label: "Centred on it" },
+  { value: "start", label: "Starts on it" },
+  { value: "end", label: "Ends on it" },
+];
 
 /** What every section here is told: which clips, and whether they may be changed. */
 export interface Selected {
@@ -117,15 +134,31 @@ export function FadeSection({ clip, ids, locked, rate, follows }: Selected & {
         onCommit={(fadeIn) => void edit(setFade(ids, { fadeIn }))}
       />
       {/* Offered only where it can be had: on a clip that begins where another ends. */}
-      {(clip.dissolveIn || follows) && (
-        <Field label="Dissolve">
-          <Switch
-            checked={clip.dissolveIn}
+      {(clip.transitionIn || follows) && (
+        <Field label="Transition">
+          <Select
+            value={clip.transitionIn?.kind ?? NO_TRANSITION}
+            options={TRANSITION_OPTIONS}
             disabled={locked}
-            ariaLabel="Dissolve in from the clip before"
-            onChange={(on) =>
-              void edit(on ? setDissolve(ids, clip.fadeIn > 0 ? clip.fadeIn : second) : setFade(ids, { fadeIn: 0 }))
+            ariaLabel="Transition from the clip before"
+            onChange={(kind) =>
+              void edit(
+                kind === NO_TRANSITION
+                  ? setTransition(ids, 0)
+                  : setTransition(ids, clip.fadeIn > 0 ? clip.fadeIn : second, { kind: kind as TransitionKind }),
+              )
             }
+          />
+        </Field>
+      )}
+      {clip.transitionIn && (
+        <Field label="Against the cut">
+          <Select
+            value={alignOf(clip) ?? "center"}
+            options={ALIGNMENTS}
+            disabled={locked}
+            ariaLabel="Where the transition sits against the cut"
+            onChange={(align) => void edit(setTransition(ids, clip.fadeIn, { align: align as TransitionAlign }))}
           />
         </Field>
       )}

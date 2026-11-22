@@ -2178,15 +2178,15 @@ fn a_clip_too_short_to_play_that_fast_is_refused_rather_than_made_to_read_past_i
     assert!(error.message.contains("too short"), "{}", error.message);
 }
 
-// --------------------------------------------------------------------------- dissolve
+// --------------------------------------------------------------------------- transition
 
 #[test]
-fn a_dissolve_needs_a_clip_ending_where_this_one_begins() {
-    // The sample has a gap before its second clip, so there is nothing to dissolve from.
+fn a_transition_needs_a_clip_ending_where_this_one_begins() {
+    // The sample has a gap before its second clip, so there is nothing to come from.
     let mut session = session();
     let error = refused(
         &mut session,
-        "clip.set_dissolve",
+        "clip.set_transition",
         json!({ "clipIds": ["V1#2"], "frames": 12 }),
     );
     assert_eq!(error.code, ToolErrorCode::InvalidArgument);
@@ -2204,24 +2204,27 @@ fn a_dissolve_needs_a_clip_ending_where_this_one_begins() {
     );
     let out = ok(
         &mut session,
-        "clip.set_dissolve",
-        json!({ "clipIds": ["V1#2"], "frames": 12 }),
+        "clip.set_transition",
+        json!({ "clipIds": ["V1#2"], "frames": 12, "kind": "wipeLeft", "align": "start" }),
     );
     assert_eq!(changes_of(&out, "V1#2"), ["faded"]);
     assert_eq!(changes_of(&out, "A1#2"), ["faded"]);
     let read = clip_in(&timeline(&mut session, "concise"), "V1#2");
-    assert_eq!(read["dissolveIn"], true);
+    assert_eq!(
+        read["transitionIn"],
+        json!({ "kind": "wipeLeft", "cut": 0 })
+    );
     assert_eq!(read["fadeIn"], 12);
 
     // Zero puts the cut back.
     ok(
         &mut session,
-        "clip.set_dissolve",
+        "clip.set_transition",
         json!({ "clipIds": ["V1#2"], "frames": 0 }),
     );
     let read = clip_in(&timeline(&mut session, "concise"), "V1#2");
     assert!(
-        read.get("dissolveIn").is_none() && read.get("fadeIn").is_none(),
+        read.get("transitionIn").is_none() && read.get("fadeIn").is_none(),
         "{read}"
     );
 }

@@ -75,10 +75,13 @@ pub(crate) const SPECS: &[Spec] = &[
         names: &[("clipIds", Names::Clips)],
     },
     Spec {
-        variant: "SetClipsDissolve",
-        name: "clip.set_dissolve",
+        variant: "SetClipsTransition",
+        name: "clip.set_transition",
         area: Area::Clip,
-        title: "Dissolve into a clip from the one before",
+        title: "Put a transition on the cut into a clip",
+        // It rolls the edit point, so both clips change length, but nothing either
+        // showed is lost, zero frames puts the cut back, and asking twice lands in
+        // the same place.
         annotations: Annotations::SETS,
         default: true,
         names: &[("clipIds", Names::Clips)],

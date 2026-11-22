@@ -59,7 +59,7 @@ fn every_command_is_a_branch_of_its_own() {
         "SetClipsSpeed",
         "SetClipsRamp",
         "SetClipsFade",
-        "SetClipsDissolve",
+        "SetClipsTransition",
         "SetClipsBlend",
         "SetClipKeyframe",
         "RemoveClipKeyframes",

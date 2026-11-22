@@ -19,7 +19,7 @@ use crate::effect::Effect;
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
 use crate::model::{
     BlendMode, Clip, Keyframe, MediaKind, Milli, Project, Sequence, SequenceFormat, Track,
-    TrackKind,
+    TrackKind, Transition,
 };
 use crate::select;
 use crate::time::{timecode, Frame, Micros, Rational};
@@ -105,8 +105,8 @@ pub struct ClipSummary {
     pub fade_in: Frame,
     #[ts(type = "number")]
     pub fade_out: Frame,
-    /// Whether the fade in is a dissolve from the clip before it.
-    pub dissolve_in: bool,
+    /// The transition the fade in is from the clip before it, if it is one.
+    pub transition_in: Option<Transition>,
     /// How the picture is combined with the layers under it.
     pub blend: BlendMode,
     /// The transform at chosen frames of the clip, when it changes over the clip.
@@ -218,7 +218,7 @@ pub fn clip_summary(
         ramp: clip.ramp,
         fade_in: clip.fade_in,
         fade_out: clip.fade_out,
-        dissolve_in: clip.dissolve_in,
+        transition_in: clip.transition_in,
         blend: clip.blend,
         keyframes: clip.keyframes.clone(),
         gain: clip.gain,

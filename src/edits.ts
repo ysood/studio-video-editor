@@ -1,6 +1,8 @@
 // Small helpers that turn UI intents into EditCommands. The rules (overwrite, clamping,
 // linking) live in Rust; these only pick sensible targets.
 
+import type { TransitionAlign } from "./bindings/TransitionAlign";
+import type { TransitionKind } from "./bindings/TransitionKind";
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
 import { frameInClip } from "./clip";
@@ -164,9 +166,16 @@ export function setFade(clipIds: string[], patch: { fadeIn?: number; fadeOut?: n
   return { type: "SetClipsFade", clipIds, fadeIn: patch.fadeIn ?? null, fadeOut: patch.fadeOut ?? null };
 }
 
-/** A dissolve into these clips from the clip before each. Zero frames puts the cut back. */
-export function setDissolve(clipIds: string[], frames: number): EditCommand {
-  return { type: "SetClipsDissolve", clipIds, frames };
+/**
+ * A transition into these clips from the clip before each. Zero frames puts the cut
+ * back. What is left out stays as it is, or for a new one is a centred cross dissolve.
+ */
+export function setTransition(
+  clipIds: string[],
+  frames: number,
+  { kind, align }: { kind?: TransitionKind; align?: TransitionAlign } = {},
+): EditCommand {
+  return { type: "SetClipsTransition", clipIds, frames, kind, align };
 }
 
 /** Set part of the transform at one frame of a clip, making a keyframe there. */

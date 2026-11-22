@@ -31,6 +31,7 @@ mod project;
 mod sequence;
 mod timeline;
 mod track;
+mod transition;
 
 use normalize::{normalize_fades, normalize_links};
 
@@ -38,6 +39,7 @@ use crate::effect::{Effect, EffectKind};
 use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
 use crate::model::{
     BlendMode, Ease, MediaAsset, Milli, Offset, Project, Scale, SequenceFormat, TrackKind,
+    TransitionAlign, TransitionKind,
 };
 use crate::time::Frame;
 use crate::validate::ValidationError;
@@ -323,20 +325,24 @@ pub enum EditCommand {
         #[ts(type = "number | null")]
         fade_out: Option<Frame>,
     },
-    /// Dissolves into clips from the clip before each one on its track: over the given
-    /// number of frames the earlier clip keeps playing underneath, from media past its
-    /// own end, while the later one comes up over it, so picture and sound are mixed
-    /// across the cut instead of cutting. Each clip has to begin exactly where another
-    /// ends. Zero frames puts the cut back. Reaches the whole link group. The dissolve
-    /// is as long as asked only if the earlier clip has that much media left after its
-    /// end; with less, the earlier clip runs out part way through and the rest of the
-    /// dissolve is over whatever is under it.
-    SetClipsDissolve {
-        /// The clips to dissolve into: the later clip of each pair.
+    /// Puts a transition on the cut into each clip from the clip ending where it
+    /// begins, changes the one there, or with zero frames takes it off and puts the
+    /// cut back. Sound is cross faded whatever the kind. Reaches the link group. The
+    /// edit point is rolled back to where the transition begins, so both clips change
+    /// length and nothing else moves. Short of spare media it leans to the side that
+    /// has some, and past the end of the earlier clip's media its last frame is held.
+    SetClipsTransition {
+        /// The clips to transition into: the later clip of each pair.
         clip_ids: Vec<ClipId>,
-        /// How many frames the dissolve lasts. Zero removes it.
+        /// How long it lasts. Zero removes it.
         #[ts(type = "number")]
         frames: Frame,
+        /// Left out: the one there, or a cross dissolve.
+        #[ts(optional)]
+        kind: Option<TransitionKind>,
+        /// Left out: as it is, or centred.
+        #[ts(optional)]
+        align: Option<TransitionAlign>,
     },
     /// Sets what a clip's picture is doing at one frame, so that it moves, grows,
     /// turns or fades over time: between two such frames the picture goes from one
@@ -475,7 +481,7 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "SetClipsSpeed",
             EditCommand::SetClipsRamp { .. } => "SetClipsRamp",
             EditCommand::SetClipsFade { .. } => "SetClipsFade",
-            EditCommand::SetClipsDissolve { .. } => "SetClipsDissolve",
+            EditCommand::SetClipsTransition { .. } => "SetClipsTransition",
             EditCommand::SetClipKeyframe { .. } => "SetClipKeyframe",
             EditCommand::RemoveClipKeyframes { .. } => "RemoveClipKeyframes",
             EditCommand::SetClipsBlend { .. } => "SetClipsBlend",
@@ -514,7 +520,7 @@ impl EditCommand {
             EditCommand::SetClipsSpeed { .. } => "Change speed",
             EditCommand::SetClipsRamp { .. } => "Change speed ramp",
             EditCommand::SetClipsFade { .. } => "Change fade",
-            EditCommand::SetClipsDissolve { .. } => "Change dissolve",
+            EditCommand::SetClipsTransition { .. } => "Change transition",
             EditCommand::SetClipKeyframe { .. } => "Set keyframe",
             EditCommand::RemoveClipKeyframes { .. } => "Remove keyframes",
             EditCommand::SetClipsBlend { .. } => "Change blend mode",
@@ -694,9 +700,12 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             fade_in,
             fade_out,
         } => clip::set_fade(p, clip_ids, *fade_in, *fade_out)?,
-        EditCommand::SetClipsDissolve { clip_ids, frames } => {
-            clip::set_dissolve(p, clip_ids, *frames)?
-        }
+        EditCommand::SetClipsTransition {
+            clip_ids,
+            frames,
+            kind,
+            align,
+        } => transition::set_transition(p, clip_ids, *frames, *kind, *align)?,
         EditCommand::SetClipsBlend { clip_ids, mode } => clip::set_blend(p, clip_ids, *mode)?,
         EditCommand::SetClipsGain { clip_ids, gain } => clip::set_gain(p, clip_ids, *gain)?,
         EditCommand::SetClipColorNodes {

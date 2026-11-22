@@ -130,6 +130,16 @@ pub(crate) fn retime(
         // gap or the clip after it.
         chain.push(format!("trim=end_frame={}", piece.length));
     }
+    if piece.held > 0 && !still {
+        // Held on past its end for the clip after it to come in over. Where the media
+        // runs out first, its last frame stands for the rest, which is what every
+        // editor does with a transition that has too little to work with.
+        chain.push(format!(
+            "tpad=stop_mode=clone:stop_duration={}",
+            super::graph::seconds(rate, piece.held)
+        ));
+        chain.push(format!("trim=end_frame={}", piece.length));
+    }
 }
 
 /// Everything done to one stretch of picture, up to but not including the overlay.

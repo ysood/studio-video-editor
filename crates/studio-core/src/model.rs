@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -419,6 +419,136 @@ impl Transform {
     }
 }
 
+/// One way of getting from a clip to the one after it.
+///
+/// A wipe is an edge crossing the frame the way its name says with the second picture
+/// behind it, a push is the second picture coming in that way and pushing the first
+/// out, a dip goes through the colour, and the iris opens the second picture out of
+/// the middle in a circle.
+// Each is one of the `xfade` transitions FFmpeg ships, which is the library they are
+// drawn from: adding another is a variant here and its name there. The variants are
+// described above rather than one by one because each description is paid for again
+// in every tool list an agent is sent (AGENTS.md, invariant 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TransitionKind {
+    #[default]
+    CrossDissolve,
+    DipToBlack,
+    DipToWhite,
+    WipeLeft,
+    WipeRight,
+    WipeUp,
+    WipeDown,
+    PushLeft,
+    PushRight,
+    PushUp,
+    PushDown,
+    Iris,
+}
+
+impl TransitionKind {
+    /// Every kind, in the order a list of them reads best.
+    pub const ALL: [TransitionKind; 12] = [
+        Self::CrossDissolve,
+        Self::DipToBlack,
+        Self::DipToWhite,
+        Self::WipeLeft,
+        Self::WipeRight,
+        Self::WipeUp,
+        Self::WipeDown,
+        Self::PushLeft,
+        Self::PushRight,
+        Self::PushUp,
+        Self::PushDown,
+        Self::Iris,
+    ];
+
+    /// FFmpeg's name for it as an `xfade` transition, or none for the cross dissolve,
+    /// which needs no filter: the later clip fades in on its alpha over the earlier.
+    pub fn xfade(self) -> Option<&'static str> {
+        match self {
+            Self::CrossDissolve => None,
+            Self::DipToBlack => Some("fadeblack"),
+            Self::DipToWhite => Some("fadewhite"),
+            Self::WipeLeft => Some("wipeleft"),
+            Self::WipeRight => Some("wiperight"),
+            Self::WipeUp => Some("wipeup"),
+            Self::WipeDown => Some("wipedown"),
+            Self::PushLeft => Some("slideleft"),
+            Self::PushRight => Some("slideright"),
+            Self::PushUp => Some("slideup"),
+            Self::PushDown => Some("slidedown"),
+            Self::Iris => Some("circleopen"),
+        }
+    }
+
+    /// What a person calls it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::CrossDissolve => "Cross Dissolve",
+            Self::DipToBlack => "Dip to Black",
+            Self::DipToWhite => "Dip to White",
+            Self::WipeLeft => "Wipe Left",
+            Self::WipeRight => "Wipe Right",
+            Self::WipeUp => "Wipe Up",
+            Self::WipeDown => "Wipe Down",
+            Self::PushLeft => "Push Left",
+            Self::PushRight => "Push Right",
+            Self::PushUp => "Push Up",
+            Self::PushDown => "Push Down",
+            Self::Iris => "Iris",
+        }
+    }
+}
+
+/// Where a transition sits against the cut it was put on: half each side of it,
+/// which is what every editor does unless told, or all of it after, or all before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TransitionAlign {
+    #[default]
+    Center,
+    Start,
+    End,
+}
+
+/// A transition into a clip from the one before it, as long as the clip's fade in.
+// The document holds one form of it: the later clip begins where the transition
+// begins, and the earlier one is held on past its own end for the length of it. A
+// transition centred on a cut is that same thing with the edit rolled back by half
+// its length, which is how it is made, and `cut` remembers how far, so that taking
+// the transition off puts the cut back where it was and an interchange file can say
+// which side of the cut each part of it falls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Transition {
+    pub kind: TransitionKind,
+    /// Frames from the clip's first frame to the cut it was put on: zero when it
+    /// starts on the cut.
+    #[ts(type = "number")]
+    pub cut: Frame,
+}
+
+impl Transition {
+    /// How it sits against its cut, read back from where the cut is in it.
+    pub fn align(self, frames: Frame) -> TransitionAlign {
+        if self.cut <= 0 {
+            TransitionAlign::Start
+        } else if self.cut >= frames {
+            TransitionAlign::End
+        } else {
+            TransitionAlign::Center
+        }
+    }
+}
+
 /// How a clip's picture is combined with what is under it.
 ///
 /// Each mode but `normal` works on the colours of the two pictures, channel by
@@ -498,12 +628,12 @@ pub struct Clip {
     /// transparent, the sound from silence. Zero is a cut.
     #[ts(type = "number")]
     pub fade_in: Frame,
-    /// Whether the fade in is a dissolve from the clip before it on the same track,
-    /// rather than a fade up from nothing. The clip before keeps playing underneath
-    /// for as long as the fade in lasts, from media past its own end, so the two are
-    /// mixed across the cut. Only ever true on a clip that begins exactly where another
-    /// ends and has a fade in.
-    pub dissolve_in: bool,
+    /// The transition the fade in is, when it is one from the clip before it on the
+    /// same track rather than a fade up from nothing. The clip before keeps playing
+    /// for as long as the fade in lasts, from media past its own end, and the two are
+    /// mixed across those frames the way the transition's kind says. Only ever there
+    /// on a clip that begins exactly where another ends and has a fade in.
+    pub transition_in: Option<Transition>,
     /// Frames over which it goes down to nothing at its tail.
     #[ts(type = "number")]
     pub fade_out: Frame,
@@ -668,7 +798,7 @@ impl Clip {
             speed: MILLI,
             ramp: 0,
             fade_in: 0,
-            dissolve_in: false,
+            transition_in: None,
             fade_out: 0,
             gain: 0,
             effects: Vec::new(),

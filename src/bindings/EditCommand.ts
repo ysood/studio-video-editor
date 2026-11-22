@@ -18,6 +18,8 @@ import type { TimelineColor } from "./TimelineColor";
 import type { TrackChoice } from "./TrackChoice";
 import type { TrackId } from "./TrackId";
 import type { TrackKind } from "./TrackKind";
+import type { TransitionAlign } from "./TransitionAlign";
+import type { TransitionKind } from "./TransitionKind";
 
 export type EditCommand = { "type": "SetSequenceColor", 
 /**
@@ -246,15 +248,23 @@ fadeIn: number | null,
 /**
  * Frames the fade out lasts. Zero is a cut.
  */
-fadeOut: number | null, } | { "type": "SetClipsDissolve", 
+fadeOut: number | null, } | { "type": "SetClipsTransition", 
 /**
- * The clips to dissolve into: the later clip of each pair.
+ * The clips to transition into: the later clip of each pair.
  */
 clipIds: Array<ClipId>, 
 /**
- * How many frames the dissolve lasts. Zero removes it.
+ * How long it lasts. Zero removes it.
  */
-frames: number, } | { "type": "SetClipKeyframe", 
+frames: number, 
+/**
+ * Left out: the one there, or a cross dissolve.
+ */
+kind?: TransitionKind, 
+/**
+ * Left out: as it is, or centred.
+ */
+align?: TransitionAlign, } | { "type": "SetClipKeyframe", 
 /**
  * The clip. It has to be on a video track.
  */

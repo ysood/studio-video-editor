@@ -251,8 +251,8 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         if old.speed != clip.speed || old.ramp != clip.ramp {
             changes.push(Change::Retimed);
         }
-        if (old.fade_in, old.fade_out, old.dissolve_in)
-            != (clip.fade_in, clip.fade_out, clip.dissolve_in)
+        if (old.fade_in, old.fade_out, old.transition_in)
+            != (clip.fade_in, clip.fade_out, clip.transition_in)
         {
             changes.push(Change::Faded);
         }

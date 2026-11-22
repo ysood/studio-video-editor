@@ -7,6 +7,7 @@ import type { Effect } from "./Effect";
 import type { Keyframe } from "./Keyframe";
 import type { LinkId } from "./LinkId";
 import type { Transform } from "./Transform";
+import type { Transition } from "./Transition";
 
 export type Clip = { id: ClipId, name: string, 
 /**
@@ -62,13 +63,13 @@ ramp: number,
  */
 fadeIn: number, 
 /**
- * Whether the fade in is a dissolve from the clip before it on the same track,
- * rather than a fade up from nothing. The clip before keeps playing underneath
- * for as long as the fade in lasts, from media past its own end, so the two are
- * mixed across the cut. Only ever true on a clip that begins exactly where another
- * ends and has a fade in.
+ * The transition the fade in is, when it is one from the clip before it on the
+ * same track rather than a fade up from nothing. The clip before keeps playing
+ * for as long as the fade in lasts, from media past its own end, and the two are
+ * mixed across those frames the way the transition's kind says. Only ever there
+ * on a clip that begins exactly where another ends and has a fade in.
  */
-dissolveIn: boolean, 
+transitionIn: Transition | null, 
 /**
  * Frames over which it goes down to nothing at its tail.
  */

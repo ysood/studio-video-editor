@@ -12,6 +12,7 @@ import type { Transform } from "../bindings/Transform";
 import { fadeLevel, gainFactor, rateAt, sourceFrameAt, transformAt } from "../clip";
 import { framesToSeconds } from "../format";
 import type { Rational } from "../bindings/Rational";
+import { transitionLook, type Look } from "../transitions";
 
 export interface ActiveClip {
   clip: Clip;
@@ -29,6 +30,8 @@ export interface ActiveClip {
   transform: Transform;
   /** How many frames into the clip this is, for anything else that changes over it. */
   into: number;
+  /** How a transition has this side of it drawn here, or null outside one. */
+  look: Look | null;
 }
 
 /**
@@ -42,7 +45,7 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
   const playing = track.clips.filter((c) => c.enabled);
   const clip = playing.find((c) => frame >= c.start && frame < c.start + c.duration);
   if (!clip) return [];
-  const of = (c: Clip, level: number): ActiveClip | null => {
+  const of = (c: Clip, level: number, look: Look | null = null): ActiveClip | null => {
     const media = project.media.find((m) => m.id === c.source.mediaId);
     if (!media) return null;
     return {
@@ -55,11 +58,22 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
       volume: gainFactor(c.gain),
       transform: transformAt(c, frame - c.start),
       into: frame - c.start,
+      look,
     };
   };
   const out: (ActiveClip | null)[] = [];
-  if (clip.dissolveIn && frame < clip.start + clip.fadeIn) {
+  if (clip.transitionIn && frame < clip.start + clip.fadeIn) {
     const before = playing.find((c) => c.start + c.duration === clip.start);
+    const kind = clip.transitionIn.kind;
+    if (before && track.kind === "video" && kind !== "crossDissolve") {
+      // Anything but a dissolve says how each side is drawn. The later clip's own
+      // fade out still counts, and its fade in is the transition.
+      const look = transitionLook(kind, (frame - clip.start) / clip.fadeIn);
+      const tail = fadeLevel({ ...clip, fadeIn: 0 }, frame);
+      out.push(of(before, look.from.opacity, look.from));
+      out.push(of(clip, look.to.opacity * tail, look.to));
+      return out.filter((a): a is ActiveClip => a !== null);
+    }
     // The picture underneath is whole, since the one above covers it as it comes up.
     // The sound goes down as the other comes up, or the two would simply be added.
     if (before) out.push(of(before, track.kind === "audio" ? 1 - fadeLevel(clip, frame) : 1));

@@ -92,7 +92,7 @@ pub(super) fn clear_range(
                     clip.start = end;
                     clip.duration -= cut;
                     clip.fade_in = 0;
-                    clip.dissolve_in = false;
+                    clip.transition_in = None;
                     kept.push(clip);
                 }
                 (true, true) => {
@@ -106,7 +106,7 @@ pub(super) fn clear_range(
                     right.keyframes = clip.keyframes_within(cut, right.duration);
                     (right.speed, right.ramp) = clip.retimed_within(cut, right.duration);
                     right.fade_in = 0;
-                    right.dissolve_in = false;
+                    right.transition_in = None;
                     clip.keyframes = clip.keyframes_within(0, start - clip.start);
                     (clip.speed, clip.ramp) = clip.retimed_within(0, start - clip.start);
                     clip.duration = start - clip.start;
@@ -324,42 +324,48 @@ pub(super) fn trim_clip(
     let target = frame.clamp(lower, upper);
     let ids: Vec<_> = group.clone();
     for_each_clip_mut(p, &ids, |clip| match edge {
-        ClipEdge::Start => {
-            let delta = target - clip.start;
-            // Read before the clip moves: where in the media the new first frame is.
-            let source = clip.source_frame_at(delta).max(0);
-            // A keyframe stays at the frame of the timeline it was set at. Trimmed
-            // in, the clip opens on whatever it was doing there; trimmed out, it
-            // holds its first keyframe for longer before it.
-            // And a ramp is cut down to the piece of it that is left.
-            let retimed = if delta > 0 {
-                clip.retimed_within(delta, clip.duration - delta)
-            } else {
-                (clip.speed, clip.ramp)
-            };
-            if delta > 0 {
-                clip.keyframes = clip.keyframes_within(delta, clip.duration - delta);
-            } else {
-                for key in &mut clip.keyframes {
-                    key.at -= delta;
-                }
-            }
-            clip.start = target;
-            clip.duration -= delta;
-            clip.source = clip.source.with_source_start(source);
-            (clip.speed, clip.ramp) = retimed;
-        }
-        ClipEdge::End => {
-            let length = target - clip.start;
-            if length < clip.duration {
-                clip.keyframes = clip.keyframes_within(0, length);
-                (clip.speed, clip.ramp) = clip.retimed_within(0, length);
-            }
-            clip.duration = length;
-        }
+        ClipEdge::Start => trim_head(clip, target),
+        ClipEdge::End => trim_tail(clip, target - clip.start),
     });
     // Trimming never reorders clips, so tracks stay sorted.
     Ok(())
+}
+
+/// Move a clip's first frame to `target`, reading earlier or later in its media so
+/// that every frame it keeps stays where it was on the timeline.
+pub(super) fn trim_head(clip: &mut Clip, target: Frame) {
+    let delta = target - clip.start;
+    // Read before the clip moves: where in the media the new first frame is.
+    let source = clip.source_frame_at(delta).max(0);
+    // A keyframe stays at the frame of the timeline it was set at. Trimmed
+    // in, the clip opens on whatever it was doing there; trimmed out, it
+    // holds its first keyframe for longer before it.
+    // And a ramp is cut down to the piece of it that is left.
+    let retimed = if delta > 0 {
+        clip.retimed_within(delta, clip.duration - delta)
+    } else {
+        (clip.speed, clip.ramp)
+    };
+    if delta > 0 {
+        clip.keyframes = clip.keyframes_within(delta, clip.duration - delta);
+    } else {
+        for key in &mut clip.keyframes {
+            key.at -= delta;
+        }
+    }
+    clip.start = target;
+    clip.duration -= delta;
+    clip.source = clip.source.with_source_start(source);
+    (clip.speed, clip.ramp) = retimed;
+}
+
+/// Make a clip `length` frames long by moving its last frame.
+pub(super) fn trim_tail(clip: &mut Clip, length: Frame) {
+    if length < clip.duration {
+        clip.keyframes = clip.keyframes_within(0, length);
+        (clip.speed, clip.ramp) = clip.retimed_within(0, length);
+    }
+    clip.duration = length;
 }
 
 pub(super) fn split_clips(
@@ -398,7 +404,7 @@ pub(super) fn split_clips(
         (left.speed, left.ramp) = left.retimed_within(0, cut);
         // Each half keeps the fade on the edge it kept; the cut itself is a cut.
         right.fade_in = 0;
-        right.dissolve_in = false;
+        right.transition_in = None;
         left.fade_out = 0;
         left.duration = cut;
         created.push(right.id);

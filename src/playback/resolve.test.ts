@@ -1,3 +1,4 @@
+import type { TransitionKind } from "../bindings/TransitionKind";
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../bindings/Clip";
 import type { Project } from "../bindings/Project";
@@ -118,8 +119,13 @@ describe("sequenceEnd", () => {
 });
 
 describe("a dissolve", () => {
-  const cut = (dissolveIn: boolean): Project =>
-    project([track("v1", "video", [clip("a", 0, 48), { ...clip("b", 48, 48), fadeIn: 24, dissolveIn }])]);
+  const cut = (dissolveIn: boolean, kind: TransitionKind = "crossDissolve"): Project =>
+    project([
+      track("v1", "video", [
+        clip("a", 0, 48),
+        { ...clip("b", 48, 48), fadeIn: 24, transitionIn: dissolveIn ? { kind, cut: 0 } : null },
+      ]),
+    ]);
 
   it("holds the clip before on underneath while the next comes up", () => {
     const p = cut(true);
@@ -135,6 +141,21 @@ describe("a dissolve", () => {
   it("is over once the fade is", () => {
     const p = cut(true);
     expect(videoStackAt(p, p.sequences[0]!, 72).map((a) => a.clip.id)).toEqual(["b"]);
+  });
+
+  it("draws a wipe as an edge across the later clip, with both whole", () => {
+    const p = cut(true, "wipeLeft");
+    const stack = videoStackAt(p, p.sequences[0]!, 60);
+    expect(stack.map((a) => a.level)).toEqual([1, 1]);
+    // Half way: the later clip shows on the right half of the frame.
+    expect(stack[1]!.look?.inset).toEqual([0, 0, 0, 0.5]);
+  });
+
+  it("moves both pictures for a push", () => {
+    const p = cut(true, "pushLeft");
+    const stack = videoStackAt(p, p.sequences[0]!, 54);
+    expect(stack[0]!.look?.shift).toEqual([-0.25, 0]);
+    expect(stack[1]!.look?.shift).toEqual([0.75, 0]);
   });
 
   it("is a plain fade when the clip is not marked as dissolving", () => {

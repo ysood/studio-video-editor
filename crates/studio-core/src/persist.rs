@@ -191,6 +191,22 @@ pub fn to_json(project: &Project) -> Result<String, PersistError> {
 fn migrate(value: &mut Value, from: u32) {
     let mut version = from;
     while version < SCHEMA_VERSION {
+        if version == 24 {
+            for_each_clip(value, |clip| {
+                // v25 lets the fade in be any transition from the clip before, not
+                // only a dissolve. Every one made before that was a cross dissolve
+                // that began on its cut.
+                let dissolved = clip.remove("dissolveIn") == Some(Value::Bool(true));
+                clip.insert(
+                    "transitionIn".into(),
+                    if dissolved {
+                        serde_json::json!({ "kind": "crossDissolve", "cut": 0 })
+                    } else {
+                        Value::Null
+                    },
+                );
+            });
+        }
         if version == 1 {
             migrate_v1_to_v2(value);
         }
@@ -975,6 +991,37 @@ mod tests {
         value["schemaVersion"] = Value::from(3);
         let project = from_json(&value.to_string()).unwrap();
         assert_eq!(project.first_sequence().tracks[0].clips[0].speed, 500);
+    }
+
+    #[test]
+    fn migrates_a_v24_dissolve_to_a_cross_dissolve_that_starts_on_its_cut() {
+        let mut value: Value = serde_json::from_str(&to_json(&edited_project()).unwrap()).unwrap();
+        for track in value["sequences"][0]["tracks"].as_array_mut().unwrap() {
+            for (index, clip) in track["clips"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                let clip = clip.as_object_mut().unwrap();
+                clip.remove("transitionIn");
+                clip.insert("dissolveIn".into(), Value::Bool(index == 0));
+                if index == 0 {
+                    clip.insert("fadeIn".into(), Value::from(1));
+                }
+            }
+        }
+        value["schemaVersion"] = Value::from(24);
+        let project = from_json(&value.to_string()).expect("a v24 document should migrate");
+        let clips = &project.first_sequence().tracks[0].clips;
+        assert_eq!(
+            clips[0].transition_in,
+            Some(crate::model::Transition {
+                kind: crate::model::TransitionKind::CrossDissolve,
+                cut: 0
+            })
+        );
+        assert!(clips.iter().skip(1).all(|c| c.transition_in.is_none()));
     }
 
     #[test]

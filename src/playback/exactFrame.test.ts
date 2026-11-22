@@ -43,7 +43,7 @@ describe("needsRender", () => {
   });
 
   it("is true only while a dissolve is still coming up", () => {
-    const dissolving = clip({ fadeIn: 6, dissolveIn: true });
+    const dissolving = clip({ fadeIn: 6, transitionIn: { kind: "crossDissolve", cut: 0 } });
     expect(needsRender(sequence([dissolving]), 12)).toBe(true);
     expect(needsRender(sequence([dissolving]), 20)).toBe(false);
   });

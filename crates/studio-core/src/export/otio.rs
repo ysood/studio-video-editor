@@ -74,10 +74,21 @@ fn track_json(project: &Project, sequence: &Sequence, track: &Track, rate: f64) 
             })],
             Item::Clip(clip) => {
                 let mut items = Vec::new();
-                if clip.dissolve_in {
-                    items.push(dissolve_json(clip.fade_in, rate));
+                if let Some(transition) = clip.transition_in {
+                    items.push(transition_json(transition, clip.fade_in, rate));
                 }
-                items.push(clip_json(project, sequence, clip, rate));
+                // The cut is where the transition was put, not where the document
+                // holds the edit, so each clip is written as it would be with a plain
+                // cut there: the earlier one longer by what was rolled off its tail,
+                // the later one shorter by what was rolled onto its head.
+                let lead = clip.transition_in.map_or(0, |t| t.cut);
+                let trail = track
+                    .clips
+                    .iter()
+                    .find(|next| next.start == clip.end())
+                    .and_then(|next| next.transition_in)
+                    .map_or(0, |t| t.cut);
+                items.push(clip_json(project, sequence, clip, rate, (lead, trail)));
                 items
             }
         })
@@ -98,7 +109,14 @@ fn track_json(project: &Project, sequence: &Sequence, track: &Track, rate: f64) 
     })
 }
 
-fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> Value {
+fn clip_json(
+    project: &Project,
+    sequence: &Sequence,
+    clip: &Clip,
+    rate: f64,
+    (lead, trail): (Frame, Frame),
+) -> Value {
+    let (source_start, source_length) = clip.source_span(lead, clip.duration - lead + trail);
     let media = project
         .media(clip.source.media_id())
         .expect("validated project references existing media");
@@ -115,7 +133,7 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
         // The stretch of media the clip reads, which at another speed is not the
         // length it has on the timeline. OTIO works the timeline length out from this
         // and the time warp below, the way it does for any retimed clip.
-        "source_range": range(clip.source.source_start(), clip.source_duration(), rate),
+        "source_range": range(source_start, source_length, rate),
         "media_references": {
             "DEFAULT_MEDIA": {
                 "OTIO_SCHEMA": "ExternalReference.1",
@@ -134,19 +152,21 @@ fn clip_json(project: &Project, sequence: &Sequence, clip: &Clip, rate: f64) -> 
     })
 }
 
-/// A dissolve into the clip that follows it in the track, as OTIO's own transition.
+/// A transition into the clip that follows it in the track, as OTIO's own.
 ///
 /// It sits between the two clips. `in_offset` is how much of it falls before the cut
-/// and `out_offset` how much after; Studio's begins at the cut, with the outgoing clip
-/// held on past its end, so all of it is after.
-fn dissolve_json(frames: Frame, rate: f64) -> Value {
+/// and `out_offset` how much after. OTIO names one kind, the dissolve; every other is
+/// `Custom`, with Studio's name for it in the metadata and as the name a person reads.
+fn transition_json(transition: crate::model::Transition, frames: Frame, rate: f64) -> Value {
+    let time = |frames: Frame| json!({ "OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": frames as f64 });
+    let dissolve = transition.kind == crate::model::TransitionKind::CrossDissolve;
     json!({
         "OTIO_SCHEMA": "Transition.1",
-        "name": "Dissolve",
-        "transition_type": "SMPTE_Dissolve",
-        "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": 0.0 },
-        "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": frames as f64 },
-        "metadata": {},
+        "name": if dissolve { "Dissolve" } else { transition.kind.title() },
+        "transition_type": if dissolve { "SMPTE_Dissolve" } else { "Custom" },
+        "in_offset": time(transition.cut),
+        "out_offset": time(frames - transition.cut),
+        "metadata": { "studio": { "kind": transition.kind } },
     })
 }
 
@@ -173,7 +193,7 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if clip.fade_in != 0 || clip.fade_out != 0 {
         studio["fadeIn"] = json!(clip.fade_in);
         studio["fadeOut"] = json!(clip.fade_out);
-        studio["dissolveIn"] = json!(clip.dissolve_in);
+        studio["transitionIn"] = json!(clip.transition_in);
     }
     if !clip.keyframes.is_empty() {
         studio["keyframes"] = serde_json::to_value(&clip.keyframes).expect("keyframes serialize");

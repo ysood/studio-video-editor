@@ -44,13 +44,40 @@ pub(crate) struct Piece<'a> {
     /// held on underneath the next one while that one dissolves in. Counted in
     /// `length`.
     pub(crate) held: Frame,
+    /// Whether the clip's fade in is drawn by a transition filter over this stretch,
+    /// and so is not also to be faded in on its alpha.
+    pub(crate) wiped: bool,
+}
+
+/// What becomes of one stretch of picture once it is drawn.
+enum Lay {
+    /// Laid over everything under it, as most are.
+    Stack,
+    /// The earlier side of a transition: kept until the later side arrives.
+    Out,
+    /// The later side: the two are run through the transition and the result laid
+    /// over what is under them.
+    In {
+        name: &'static str,
+        /// The frames of the transition that fall inside the window.
+        from: Frame,
+        to: Frame,
+        /// Frames from the start of the output at which the first of them lands.
+        at: Frame,
+    },
 }
 
 impl<'a> Piece<'a> {
     /// `hold` is how far past its own end the clip keeps playing, for the clip after
     /// it to dissolve in over.
     pub(crate) fn of(clip: &'a Clip, window: Window, hold: Frame) -> Option<Self> {
-        let begin = clip.start.max(window.start);
+        Self::past(clip, window, hold, 0)
+    }
+
+    /// The same, leaving out the first `skip` frames of the clip: the ones a
+    /// transition into it draws.
+    pub(crate) fn past(clip: &'a Clip, window: Window, hold: Frame, skip: Frame) -> Option<Self> {
+        let begin = (clip.start + skip).max(window.start);
         let end = (clip.end() + hold).min(window.end);
         (end > begin).then(|| Self {
             clip,
@@ -58,6 +85,7 @@ impl<'a> Piece<'a> {
             length: end - begin,
             at: begin - window.start,
             held: (end - clip.end().max(begin)).max(0),
+            wiped: false,
         })
     }
 
@@ -84,7 +112,7 @@ impl<'a> Piece<'a> {
             // place of the clip's own fade out, which was a fade to nothing at a point
             // where there is now something to go to.
             return Fades {
-                fade_in: if self.into < clip.fade_in {
+                fade_in: if self.into < clip.fade_in && !self.wiped {
                     clip.fade_in
                 } else {
                     0
@@ -95,7 +123,7 @@ impl<'a> Piece<'a> {
         }
         let fade_out_from = clip.duration - clip.fade_out;
         Fades {
-            fade_in: if self.into < clip.fade_in {
+            fade_in: if self.into < clip.fade_in && !self.wiped {
                 clip.fade_in
             } else {
                 0
@@ -156,30 +184,25 @@ pub(crate) fn window_of(
     })
 }
 
-/// How far past its own end a clip keeps playing, for the clip after it to dissolve in
-/// over: the length of that clip's dissolve, or as much media as this one has left.
+/// How far past its own end a clip keeps playing, for the clip after it to come in
+/// over: the length of that clip's transition.
 ///
 /// Drawn in track order, the earlier clip is under the later one, and the later one
 /// fades in on its alpha. So holding the earlier clip on for those frames is all a
 /// cross dissolve of the picture takes: no filter of its own, and nothing in the
-/// document overlaps.
-pub(crate) fn held_for(
-    project: &Project,
-    rate: Rational,
-    clip: &Clip,
-    next: Option<&Clip>,
-) -> Frame {
-    let Some(next) = next.filter(|n| n.dissolve_in && n.start == clip.end()) else {
-        return 0;
-    };
-    let left = project
-        .media(clip.source.media_id())
-        .and_then(|media| media.frames_at(rate))
-        // A still has no end to run out at.
-        .map_or(Frame::MAX, |total| {
-            crate::model::timeline_frames((total - clip.source_end()).max(0), clip.speed)
-        });
-    next.fade_in.min(left).max(0)
+/// document overlaps. Where the earlier clip's media runs out first, its last frame
+/// is what is held.
+pub(crate) fn held_for(clip: &Clip, next: Option<&Clip>) -> Frame {
+    next.filter(|n| n.transition_in.is_some() && n.start == clip.end())
+        .map_or(0, |n| n.fade_in.max(0))
+}
+
+/// The `xfade` transition a clip comes in by, and the clip it comes from. None for a
+/// cut, a plain fade and a cross dissolve, which are all drawn on the clip's alpha.
+fn wipe_of<'a>(clip: &Clip, before: Option<&'a Clip>) -> Option<(&'a Clip, &'static str)> {
+    let name = clip.transition_in?.kind.xfade()?;
+    let before = before.filter(|b| b.end() == clip.start)?;
+    (clip.fade_in > 0).then_some((before, name))
 }
 
 /// The inputs and the filter graph for the window, without an encoder.
@@ -255,185 +278,278 @@ pub(crate) fn build(
 
     let mut filters = String::new();
     let mut video = "0:v".to_string();
+    // The earlier side of a transition, waiting for the later.
+    let mut wiping: Option<String> = None;
 
     for track in sequence.tracks.iter().filter(|t| t.enabled) {
         if track.kind == TrackKind::Audio && !with_audio {
             continue;
         }
         let playing: Vec<&Clip> = track.clips.iter().filter(|c| c.enabled).collect();
+        // A transition that is not a dissolve is a filter over two whole frames, so
+        // each side of it is drawn on a frame of its own. The frame server draws
+        // every transition as a dissolve, and sound is cross faded whatever the kind.
+        let wipes = track.kind == TrackKind::Video && !piped;
         for (index, clip) in playing.iter().copied().enumerate() {
-            let hold = held_for(project, rate, clip, playing.get(index + 1).copied());
-            let Some(piece) = Piece::of(clip, window, hold) else {
-                continue;
-            };
-            let media = project
-                .media(clip.source.media_id())
-                .expect("validated project references existing media");
-            if !media.path.starts_with('/') {
-                return Err(RenderError::RelativePath(media.path.clone()));
-            }
-            let (source_start, source_length) = piece.source();
-            let still = media.kind == MediaKind::Image;
-            let input_start = inputs.len();
-            if still {
-                inputs.extend(strings(&["-loop", "1", "-framerate", &fps]));
-                inputs.extend(strings(&["-t", &seconds(rate, piece.length), "-i"]));
+            let next = playing.get(index + 1).copied();
+            let before = index.checked_sub(1).map(|i| playing[i]);
+            let wipe = wipe_of(clip, before).filter(|_| wipes);
+            let wiped_out = wipes && next.is_some_and(|n| wipe_of(n, Some(clip)).is_some());
+            let hold = if wiped_out { 0 } else { held_for(clip, next) };
+            let mut jobs = Vec::new();
+            if let Some((from, name)) = wipe {
+                let length = clip.fade_in;
+                let first = (window.start - clip.start).clamp(0, length);
+                let last = (window.end - clip.start).clamp(0, length);
+                if last > first {
+                    // Both sides from the first frame of the transition, even when
+                    // the window opens part way through it: the filter counts from
+                    // the first frame it is given, and the frames before the window
+                    // are cut off what it makes.
+                    jobs.push((
+                        Piece {
+                            clip: from,
+                            into: from.duration,
+                            length,
+                            at: 0,
+                            held: length,
+                            wiped: false,
+                        },
+                        Lay::Out,
+                    ));
+                    jobs.push((
+                        Piece {
+                            clip,
+                            into: 0,
+                            length,
+                            at: 0,
+                            held: 0,
+                            wiped: true,
+                        },
+                        Lay::In {
+                            name,
+                            from: first,
+                            to: last,
+                            at: clip.start + first - window.start,
+                        },
+                    ));
+                }
+                jobs.extend(Piece::past(clip, window, hold, length).map(|p| (p, Lay::Stack)));
             } else {
-                inputs.extend(strings(&["-ss", &seconds(rate, source_start)]));
-                inputs.extend(strings(&["-t", &seconds(rate, source_length), "-i"]));
+                jobs.extend(Piece::of(clip, window, hold).map(|p| (p, Lay::Stack)));
             }
-            inputs.push(format!("file:{}", media.path));
-
-            if let Some(frames) = managed
-                .as_mut()
-                .filter(|_| piped && track.kind == TrackKind::Video)
-            {
-                let mut decode = common_args();
-                decode.push("-noautorotate".into());
-                decode.extend(inputs.drain(input_start..));
-                let decoding = managed::decoding(media)?;
-                let mut filters = Vec::new();
-                if clip.effect(EffectKind::ColorSpace).is_some()
-                    || clip.effect(EffectKind::Lut).is_some()
-                {
-                    return Err(invalid(format!("{}: replace the legacy input conversion or LUT effect with a color space transform or LUT node", clip.name)));
+            for (piece, lay) in jobs {
+                let clip = piece.clip;
+                let media = project
+                    .media(clip.source.media_id())
+                    .expect("validated project references existing media");
+                if !media.path.starts_with('/') {
+                    return Err(RenderError::RelativePath(media.path.clone()));
                 }
-                if clip.effect(EffectKind::Deinterlace).is_some() {
-                    filters.push("yadif".into());
-                }
-                retime(&mut filters, &piece, still, &fps, rate);
-                for effect in &clip.effects {
-                    match effect {
-                        Effect::Denoise { strength } => {
-                            let spatial = units(*strength) * 8.0;
-                            filters.push(format!(
-                                "hqdn3d={spatial:.3}:{:.3}:{:.3}:{:.3}",
-                                spatial * 0.75,
-                                spatial * 1.5,
-                                spatial * 1.125
-                            ));
-                        }
-                        Effect::Stabilize => filters.push("deshake".into()),
-                        _ => {}
+                let (mut source_start, mut source_length) = piece.source();
+                let still = media.kind == MediaKind::Image;
+                // A stretch held on wholly past the end of its media has nothing to read,
+                // so it reads the last frame there is, and that is what is held.
+                if let Some(total) = media.frames_at(rate).filter(|_| !still) {
+                    if source_start >= total {
+                        (source_start, source_length) = ((total - 1).max(0), 1);
                     }
                 }
-                let info = media.video.as_ref().expect("video track has video media");
-                let rotation = info.rotation.unwrap_or(0);
-                let swapped = rotation.rem_euclid(180) == 90;
-                let (fw, fh) = if swapped { (h, w) } else { (w, h) };
-                // Decode at the fitted size for review. The float compositor fits originals in linear light for masters.
-                let ratio = if review {
-                    (f64::from(fw) / f64::from(info.width))
-                        .min(f64::from(fh) / f64::from(info.height))
-                        .min(1.0)
+                let input_start = inputs.len();
+                if still {
+                    inputs.extend(strings(&["-loop", "1", "-framerate", &fps]));
+                    inputs.extend(strings(&["-t", &seconds(rate, piece.length), "-i"]));
                 } else {
-                    1.0
-                };
-                let dw = (f64::from(info.width) * ratio).round().max(1.0) as u32;
-                let dh = (f64::from(info.height) * ratio).round().max(1.0) as u32;
-                filters.push(format!("scale={dw}:{dh}:{decoding},format=gbrapf32le"));
-                decode.extend(strings(&[
-                    "-map",
-                    "0:V:0",
-                    "-an",
-                    "-vf",
-                    &filters.join(","),
-                    "-frames:v",
-                    &piece.length.to_string(),
-                    "-pix_fmt",
-                    "gbrapf32le",
-                    "-f",
-                    "rawvideo",
-                    "pipe:1",
-                ]));
-                frames.layers.push(managed::Layer {
-                    decode,
-                    width: dw,
-                    height: dh,
-                    rotation,
-                    at: piece.at,
-                    into: piece.into,
-                    length: piece.length,
-                    held: piece.held,
-                    clip: clip.clone(),
-                });
-                continue;
-            }
+                    inputs.extend(strings(&["-ss", &seconds(rate, source_start)]));
+                    inputs.extend(strings(&["-t", &seconds(rate, source_length), "-i"]));
+                }
+                inputs.push(format!("file:{}", media.path));
 
-            match track.kind {
-                TrackKind::Video => {
-                    let fitted = format!("v{input}");
-                    let stacked = format!("s{input}");
-                    let _ = write!(filters, "[{input}:v]");
-                    // In a managed sequence the clip's colour is one table, made from
-                    // its nodes, and the graph only has to look it up.
-                    let table = match managed.as_mut() {
-                        Some(frames) => {
-                            managed::bake_for(media, clip, frames.timeline, frames.encoding)?.map(
-                                |(bake, decoding)| {
-                                    let path = bake.path.clone();
-                                    if !frames.bakes.iter().any(|known| known.path == path) {
-                                        frames.bakes.push(bake);
-                                    }
-                                    (path, decoding)
-                                },
-                            )
-                        }
-                        None => None,
-                    };
-                    video_chain(
-                        &mut filters,
-                        &piece,
-                        still,
-                        &fps,
-                        (w, h),
-                        rate,
-                        table.as_ref(),
-                    );
-                    let (x, y) = if clip.keyframes.is_empty() {
-                        let (dx, dy) =
-                            Placement::of(clip.transform, Size::of(w, h)).centre_offset();
-                        (placed("W", "w", dx), placed("H", "h", dy))
-                    } else {
-                        // Already where it goes, on a frame of its own that is a
-                        // margin larger than this one all round.
-                        (format!("-{MOTION_MARGIN}"), format!("-{MOTION_MARGIN}"))
-                    };
-                    let _ = write!(filters, "[{fitted}];");
-                    match blend_name(clip.blend) {
-                        // No pad: the picture is overlaid at its own size, so everywhere
-                        // it does not cover, the layer underneath shows through.
-                        None => {
-                            let _ = write!(
-                                filters,
-                                "[{video}][{fitted}]overlay=x={x}:y={y}:eval=init:\
-                                 eof_action=pass:format=auto[{stacked}];"
-                            );
-                        }
-                        Some(mode) => blended(
-                            &mut filters,
-                            Layer {
-                                under: &video,
-                                over: &fitted,
-                                out: &stacked,
-                                n: input,
-                            },
-                            mode,
-                            (&x, &y),
-                            &format!("s={w}x{h}:r={fps}:d={length_s}"),
-                        ),
+                if let Some(frames) = managed
+                    .as_mut()
+                    .filter(|_| piped && track.kind == TrackKind::Video)
+                {
+                    let mut decode = common_args();
+                    decode.push("-noautorotate".into());
+                    decode.extend(inputs.drain(input_start..));
+                    let decoding = managed::decoding(media)?;
+                    let mut filters = Vec::new();
+                    if clip.effect(EffectKind::ColorSpace).is_some()
+                        || clip.effect(EffectKind::Lut).is_some()
+                    {
+                        return Err(invalid(format!("{}: replace the legacy input conversion or LUT effect with a color space transform or LUT node", clip.name)));
                     }
-                    video = stacked;
+                    if clip.effect(EffectKind::Deinterlace).is_some() {
+                        filters.push("yadif".into());
+                    }
+                    retime(&mut filters, &piece, still, &fps, rate);
+                    for effect in &clip.effects {
+                        match effect {
+                            Effect::Denoise { strength } => {
+                                let spatial = units(*strength) * 8.0;
+                                filters.push(format!(
+                                    "hqdn3d={spatial:.3}:{:.3}:{:.3}:{:.3}",
+                                    spatial * 0.75,
+                                    spatial * 1.5,
+                                    spatial * 1.125
+                                ));
+                            }
+                            Effect::Stabilize => filters.push("deshake".into()),
+                            _ => {}
+                        }
+                    }
+                    let info = media.video.as_ref().expect("video track has video media");
+                    let rotation = info.rotation.unwrap_or(0);
+                    let swapped = rotation.rem_euclid(180) == 90;
+                    let (fw, fh) = if swapped { (h, w) } else { (w, h) };
+                    // Decode at the fitted size for review. The float compositor fits originals in linear light for masters.
+                    let ratio = if review {
+                        (f64::from(fw) / f64::from(info.width))
+                            .min(f64::from(fh) / f64::from(info.height))
+                            .min(1.0)
+                    } else {
+                        1.0
+                    };
+                    let dw = (f64::from(info.width) * ratio).round().max(1.0) as u32;
+                    let dh = (f64::from(info.height) * ratio).round().max(1.0) as u32;
+                    filters.push(format!("scale={dw}:{dh}:{decoding},format=gbrapf32le"));
+                    decode.extend(strings(&[
+                        "-map",
+                        "0:V:0",
+                        "-an",
+                        "-vf",
+                        &filters.join(","),
+                        "-frames:v",
+                        &piece.length.to_string(),
+                        "-pix_fmt",
+                        "gbrapf32le",
+                        "-f",
+                        "rawvideo",
+                        "pipe:1",
+                    ]));
+                    frames.layers.push(managed::Layer {
+                        decode,
+                        width: dw,
+                        height: dh,
+                        rotation,
+                        at: piece.at,
+                        into: piece.into,
+                        length: piece.length,
+                        held: piece.held,
+                        clip: clip.clone(),
+                    });
+                    continue;
                 }
-                TrackKind::Audio => {
-                    let label = format!("a{input}");
-                    let _ = write!(filters, "[{input}:a]");
-                    audio_chain(&mut filters, &piece, rate, sr, input);
-                    let _ = write!(filters, "[{label}];");
-                    audio.push(label);
+
+                match track.kind {
+                    TrackKind::Video => {
+                        let fitted = format!("v{input}");
+                        let stacked = format!("s{input}");
+                        let _ = write!(filters, "[{input}:v]");
+                        // In a managed sequence the clip's colour is one table, made from
+                        // its nodes, and the graph only has to look it up.
+                        let table = match managed.as_mut() {
+                            Some(frames) => {
+                                managed::bake_for(media, clip, frames.timeline, frames.encoding)?
+                                    .map(|(bake, decoding)| {
+                                        let path = bake.path.clone();
+                                        if !frames.bakes.iter().any(|known| known.path == path) {
+                                            frames.bakes.push(bake);
+                                        }
+                                        (path, decoding)
+                                    })
+                            }
+                            None => None,
+                        };
+                        video_chain(
+                            &mut filters,
+                            &piece,
+                            still,
+                            &fps,
+                            (w, h),
+                            rate,
+                            table.as_ref(),
+                        );
+                        let (x, y) = if clip.keyframes.is_empty() {
+                            let (dx, dy) =
+                                Placement::of(clip.transform, Size::of(w, h)).centre_offset();
+                            (placed("W", "w", dx), placed("H", "h", dy))
+                        } else {
+                            // Already where it goes, on a frame of its own that is a
+                            // margin larger than this one all round.
+                            (format!("-{MOTION_MARGIN}"), format!("-{MOTION_MARGIN}"))
+                        };
+                        let _ = write!(filters, "[{fitted}];");
+                        let on_frame = |filters: &mut String, out: &str| {
+                            let _ = write!(
+                            filters,
+                            "color=c=black@0:s={w}x{h}:r={fps}:d={},format=yuva444p[wc{input}];\
+                             [wc{input}][{fitted}]overlay=x={x}:y={y}:eval=init:\
+                             eof_action=repeat:format=auto,format=yuva444p[{out}];",
+                            seconds(rate, piece.length)
+                        );
+                        };
+                        match lay {
+                            Lay::Out => {
+                                let label = format!("wo{input}");
+                                on_frame(&mut filters, &label);
+                                wiping = Some(label);
+                                input += 1;
+                                continue;
+                            }
+                            Lay::In { name, from, to, at } => {
+                                on_frame(&mut filters, &format!("wi{input}"));
+                                let out = wiping.take().expect("the earlier side is drawn first");
+                                let _ = write!(
+                                filters,
+                                "[{out}][wi{input}]xfade=transition={name}:duration={}:offset=0,\
+                                 trim=start_frame={from}:end_frame={to},\
+                                 setpts=PTS-STARTPTS+round({}/TB)[wx{input}];\
+                                 [{video}][wx{input}]overlay=eof_action=pass:format=auto[{stacked}];",
+                                seconds(rate, piece.length),
+                                seconds(rate, at),
+                            );
+                                video = stacked;
+                                input += 1;
+                                continue;
+                            }
+                            Lay::Stack => {}
+                        }
+                        match blend_name(clip.blend) {
+                            // No pad: the picture is overlaid at its own size, so everywhere
+                            // it does not cover, the layer underneath shows through.
+                            None => {
+                                let _ = write!(
+                                    filters,
+                                    "[{video}][{fitted}]overlay=x={x}:y={y}:eval=init:\
+                                 eof_action=pass:format=auto[{stacked}];"
+                                );
+                            }
+                            Some(mode) => blended(
+                                &mut filters,
+                                Layer {
+                                    under: &video,
+                                    over: &fitted,
+                                    out: &stacked,
+                                    n: input,
+                                },
+                                mode,
+                                (&x, &y),
+                                &format!("s={w}x{h}:r={fps}:d={length_s}"),
+                            ),
+                        }
+                        video = stacked;
+                    }
+                    TrackKind::Audio => {
+                        let label = format!("a{input}");
+                        let _ = write!(filters, "[{input}:a]");
+                        audio_chain(&mut filters, &piece, rate, sr, input);
+                        let _ = write!(filters, "[{label}];");
+                        audio.push(label);
+                    }
                 }
+                input += 1;
             }
-            input += 1;
         }
     }
 

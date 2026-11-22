@@ -6,6 +6,7 @@ import type { Effect } from "./Effect";
 import type { Keyframe } from "./Keyframe";
 import type { MediaId } from "./MediaId";
 import type { TrackId } from "./TrackId";
+import type { Transition } from "./Transition";
 
 /**
  * One clip, flattened: the things asked about a clip, without walking to its track and
@@ -54,9 +55,9 @@ ramp: number,
  */
 fadeIn: number, fadeOut: number, 
 /**
- * Whether the fade in is a dissolve from the clip before it.
+ * The transition the fade in is from the clip before it, if it is one.
  */
-dissolveIn: boolean, 
+transitionIn: Transition | null, 
 /**
  * How the picture is combined with the layers under it.
  */

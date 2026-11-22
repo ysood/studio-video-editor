@@ -122,17 +122,38 @@ pub fn notes(before: &Project, after: &Project, command: &EditCommand) -> Vec<St
                 }
             }
         }
-        EditCommand::SetClipsDissolve { clip_ids, frames } => {
+        EditCommand::SetClipsTransition {
+            clip_ids,
+            frames,
+            align,
+            ..
+        } => {
             for id in clip_ids {
                 let Some(now) = clip(after, *id) else {
                     continue;
                 };
                 if *frames > 0 && now.fade_in < *frames {
                     out.push(format!(
-                        "{}: the dissolve was shortened to {} frames to fit the clip",
+                        "{}: the transition was shortened to {} frames to fit the clip",
                         name(after, *id),
                         now.fade_in
                     ));
+                }
+                // Asked for one place against the cut and given another is worth a
+                // line: the cut is where the caller thinks it is only if they are told.
+                let got = now.transition_in.map(|t| t.align(now.fade_in));
+                if let (Some(asked), Some(got)) = (align, got) {
+                    if *asked != got {
+                        out.push(format!(
+                            "{}: the transition sits at the {} of the cut, where there is media for it",
+                            name(after, *id),
+                            match got {
+                                studio_core::TransitionAlign::Start => "start",
+                                studio_core::TransitionAlign::Center => "centre",
+                                studio_core::TransitionAlign::End => "end",
+                            }
+                        ));
+                    }
                 }
             }
         }

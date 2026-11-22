@@ -230,36 +230,6 @@ pub(super) fn set_fade(
     Ok(())
 }
 
-/// A dissolve is a fade in that reveals the clip before it rather than black, so it
-/// needs a clip ending where this one begins.
-pub(super) fn set_dissolve(
-    p: &mut Project,
-    clip_ids: &[ClipId],
-    frames: Frame,
-) -> Result<(), EditError> {
-    let ids = expand_groups(p, clip_ids)?;
-    ensure_clips_unlocked(p, &ids)?;
-    if frames < 0 {
-        return Err(invalid("a dissolve cannot be shorter than nothing"));
-    }
-    if frames > 0 {
-        for id in &ids {
-            let (track, clip) = p.find_clip(*id).expect("expanded ids exist");
-            if !track.clips.iter().any(|c| c.end() == clip.start) {
-                return Err(invalid(
-                    "there is no clip ending where this one begins to dissolve from; \
-                     move the two together first",
-                ));
-            }
-        }
-    }
-    for_each_clip_mut(p, &ids, |c| {
-        c.fade_in = frames;
-        c.dissolve_in = frames > 0;
-    });
-    Ok(())
-}
-
 pub(super) fn set_blend(
     p: &mut Project,
     clip_ids: &[ClipId],

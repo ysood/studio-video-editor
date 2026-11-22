@@ -72,7 +72,12 @@ pub(super) fn normalize_fades(p: &mut Project) {
             // A dissolve is a fade in from the clip before. With no fade in, or with
             // the clip before moved or deleted, it is a plain fade again, quietly:
             // refusing the move that parted them would be the wrong thing to refuse.
-            clip.dissolve_in &= clip.fade_in > 0 && ends.contains(&clip.start);
+            if clip.fade_in == 0 || !ends.contains(&clip.start) {
+                clip.transition_in = None;
+            }
+            if let Some(transition) = &mut clip.transition_in {
+                transition.cut = transition.cut.clamp(0, clip.fade_in);
+            }
             normalize_keyframes(clip);
         }
     }

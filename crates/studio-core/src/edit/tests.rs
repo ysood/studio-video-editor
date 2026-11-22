@@ -2308,3 +2308,132 @@ mod keyed_colour_tests {
         assert_eq!(clips[1].keyframes[0].color, bright(300));
     }
 }
+
+// ---- transitions ----
+
+fn transition(ids: Vec<ClipId>, frames: Frame, align: Option<TransitionAlign>) -> EditCommand {
+    EditCommand::SetClipsTransition {
+        clip_ids: ids,
+        frames,
+        kind: None,
+        align,
+    }
+}
+
+/// Two shots cut together at frame 48, each with a second of media either side of
+/// what it uses.
+fn cut_with_handles() -> (Fixture, ClipId) {
+    let mut f = fixture(10);
+    insert(&mut f, 0, 24, 48);
+    let second = insert(&mut f, 48, 24, 48);
+    (f, second[0])
+}
+
+#[test]
+fn a_new_transition_is_centred_on_the_cut_by_rolling_the_edit_back_half_its_length() {
+    let (mut f, second) = cut_with_handles();
+    run(&mut f.project, transition(vec![second], 12, None));
+    // The cut was at 48. The edit is now six frames earlier, and nothing has moved:
+    // the second shot still shows at frame 48 what it showed there before.
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 42, 24), (42, 54, 18)]);
+    assert_eq!(spans(&f.project, f.a1), spans(&f.project, f.v1));
+    for track in [f.v1, f.a1] {
+        let clip = &f.project.track(track).unwrap().clips[1];
+        assert_eq!(clip.fade_in, 12);
+        assert_eq!(
+            clip.transition_in,
+            Some(Transition {
+                kind: TransitionKind::CrossDissolve,
+                cut: 6
+            })
+        );
+    }
+}
+
+#[test]
+fn taking_a_transition_off_puts_the_cut_back_where_it_was() {
+    let (mut f, second) = cut_with_handles();
+    let before = spans(&f.project, f.v1);
+    run(&mut f.project, transition(vec![second], 12, None));
+    run(&mut f.project, transition(vec![second], 0, None));
+    assert_eq!(spans(&f.project, f.v1), before);
+    let clip = &f.project.track(f.v1).unwrap().clips[1];
+    assert_eq!((clip.fade_in, clip.transition_in), (0, None));
+}
+
+#[test]
+fn asking_for_the_same_transition_twice_changes_nothing_the_second_time() {
+    let (mut f, second) = cut_with_handles();
+    run(&mut f.project, transition(vec![second], 12, None));
+    let once = f.project.clone();
+    run(&mut f.project, transition(vec![second], 12, None));
+    assert_eq!(f.project, once);
+}
+
+#[test]
+fn changing_the_length_or_the_kind_keeps_the_transition_on_its_cut() {
+    let (mut f, second) = cut_with_handles();
+    run(&mut f.project, transition(vec![second], 12, None));
+    run(
+        &mut f.project,
+        EditCommand::SetClipsTransition {
+            clip_ids: vec![second],
+            frames: 20,
+            kind: Some(TransitionKind::WipeLeft),
+            align: None,
+        },
+    );
+    // Still centred on 48: ten frames either side.
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 38, 24), (38, 58, 14)]);
+    let clip = &f.project.track(f.v1).unwrap().clips[1];
+    assert_eq!(
+        clip.transition_in,
+        Some(Transition {
+            kind: TransitionKind::WipeLeft,
+            cut: 10
+        })
+    );
+}
+
+#[test]
+fn a_transition_can_start_or_end_on_the_cut() {
+    let (mut f, second) = cut_with_handles();
+    run(
+        &mut f.project,
+        transition(vec![second], 12, Some(TransitionAlign::Start)),
+    );
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 48, 24), (48, 48, 24)]);
+    run(
+        &mut f.project,
+        transition(vec![second], 12, Some(TransitionAlign::End)),
+    );
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 36, 24), (36, 60, 12)]);
+    let clip = &f.project.track(f.v1).unwrap().clips[1];
+    assert_eq!(clip.transition_in.map(|t| t.cut), Some(12));
+}
+
+#[test]
+fn a_transition_leans_to_the_side_that_has_the_media() {
+    // The second shot is used from its first frame, so it cannot begin any earlier
+    // and the whole transition falls after the cut.
+    let mut f = fixture(10);
+    insert(&mut f, 0, 24, 48);
+    let second = insert(&mut f, 48, 0, 48)[0];
+    run(&mut f.project, transition(vec![second], 12, None));
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 48, 24), (48, 48, 0)]);
+
+    // The first shot is used to its last frame, so the transition moves back to
+    // where there is still some of it to play.
+    let mut f = fixture(4);
+    insert(&mut f, 0, 48, 48);
+    let second = insert(&mut f, 48, 24, 48)[0];
+    run(&mut f.project, transition(vec![second], 12, None));
+    assert_eq!(spans(&f.project, f.v1), vec![(0, 36, 48), (36, 60, 12)]);
+}
+
+#[test]
+fn a_transition_needs_a_clip_to_come_from() {
+    let mut f = fixture(10);
+    let lone = insert(&mut f, 24, 24, 48)[0];
+    assert!(apply(&f.project, &transition(vec![lone], 12, None)).is_err());
+}

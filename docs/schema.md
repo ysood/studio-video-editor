@@ -27,7 +27,7 @@ Project
                   id, name, start, duration, enabled, link?,
                   transform { position: Offset, scale: Scale, rotation,
                               anchor: Offset, opacity }
-                  speed, fadeIn, dissolveIn, fadeOut, gain,
+                  speed, fadeIn, transitionIn, fadeOut, gain,
                   colorNodes: ColorNode[]
                   effects: Effect[]   (tagged by type; see "Effects")
                   source: ClipSource
@@ -86,15 +86,23 @@ opaque it is. It is the document's half of compositing; the other half is track 
   and keeps them inside the clip, the fade in winning when both no longer fit. A fade
   belongs to its edge: a split or an overwrite that cuts an edge away takes that edge's
   fade with it.
-- `dissolveIn` says the fade in is a dissolve from the clip before it on the same track
-  rather than a fade up from nothing. Nothing in the document overlaps to make one: the
-  renderer holds the earlier clip on past its own end, from its unused media, for as
-  long as the later clip's fade in lasts, underneath it. Because the later clip fades in
-  on its alpha and is drawn over the earlier one, that is a cross dissolve of the
-  picture with no filter of its own; the earlier clip's sound is taken down over the
-  same stretch. It is only ever true on a clip that has a fade in and begins exactly
-  where another ends, and `normalize_fades` turns it back into a plain fade when an
-  edit parts the two, rather than refusing the edit.
+- `transitionIn` says the fade in is a transition from the clip before it on the same
+  track rather than a fade up from nothing: `{ kind, cut }`, or null. Nothing in the
+  document overlaps to make one. The renderer holds the earlier clip on past its own
+  end, from its unused media, for as long as the later clip's fade in lasts, and where
+  that media runs out its last frame is held. A `crossDissolve` then needs no filter:
+  the later clip fades in on its alpha over the earlier. Every other `kind` is one of
+  FFmpeg's `xfade` transitions (`TransitionKind::xfade` names which), run over the two
+  clips each drawn on a frame of its own. The sound is cross faded whatever the kind.
+- The document holds a transition one way: the later clip begins where the transition
+  begins. A transition centred on a cut is made by rolling the edit point back by half
+  its length, and `cut` is how many frames into the fade in the cut it was put on is:
+  zero when it starts on the cut, `fadeIn` when it ends on it. Taking the transition off
+  rolls the edit forward by `cut`, and an interchange file writes the cut there. It is
+  only ever there on a clip that has a fade in and begins exactly where another ends,
+  and `normalize_fades` turns it back into a plain fade when an edit parts the two,
+  rather than refusing the edit. Version 25 replaced the boolean `dissolveIn` with it:
+  a dissolve from before is a `crossDissolve` with `cut` zero.
 - `gain` is thousandths of a decibel from the level as recorded. It is zero on a clip on
   a video track for the same reason an audio clip's transform is the identity.
 
@@ -304,7 +312,7 @@ yet arrange.
 | Names are at most 256 characters | Bounded input from the UI and from project files |
 | A clip's `scale` is positive and at most 100x, `opacity` is 0 to 1x, `rotation` is within one turn, and `position` and `anchor` stay within four frame widths of centre | Values every backend can actually draw, and two documents showing the same picture hold the same numbers |
 | A clip on an audio track has the identity transform | A transform moves a picture; nothing would ever apply one there |
-| `dissolveIn` implies `fadeIn > 0` | A dissolve is a kind of fade in |
+| `transitionIn` implies `fadeIn > 0`, and its `cut` is from 0 to `fadeIn` | A transition is a kind of fade in, and the cut it was put on is somewhere in it |
 | An audio clip's `blend` is `normal` | It has no picture to combine |
 | `ramp` is within ±900, and equal across a link group | A clip never stops or runs backwards, and a picture and its sound stay in step |
 | `keyframes` are in order, one to a frame, inside the clip, each in range, and `transform` equals the first | One rule for what the clip does at any frame, and a sensible reading for a tool that ignores them |

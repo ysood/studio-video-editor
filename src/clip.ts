@@ -23,12 +23,12 @@ export const PLAIN = {
   speed: MILLI,
   ramp: 0,
   fadeIn: 0,
-  dissolveIn: false,
+  transitionIn: null,
   fadeOut: 0,
   gain: 0,
   effects: [] as Effect[],
   colorNodes: [] as Clip["colorNodes"],
-} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "ramp" | "fadeIn" | "dissolveIn" | "fadeOut" | "gain" | "effects" | "colorNodes">;
+} satisfies Pick<Clip, "blend" | "keyframes" | "speed" | "ramp" | "fadeIn" | "transitionIn" | "fadeOut" | "gain" | "effects" | "colorNodes">;
 
 /** Limits, as `MIN_SPEED` and friends in the core. */
 export const SPEED_RANGE = { min: 100, max: 16000 } as const;

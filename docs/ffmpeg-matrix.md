@@ -46,7 +46,8 @@ through the clip's position and speed, so an answer can be acted on as it stands
 | Blur (`gblur`), sharpen (`unsharp`) | Yes | `clip.set_effect` (`blur`, `sharpen`) |
 | Denoise (`hqdn3d`), deinterlace (`yadif`), stabilise (`deshake`) | Yes | `clip.set_effect` |
 | Chroma key (`chromakey`) | Yes | `clip.set_effect` (`chromaKey`) |
-| Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade` | `clip.set_dissolve` |
+| Cross dissolve between adjacent clips, picture and sound | Yes: the outgoing clip is held on under the incoming one's alpha fade, which needs no `xfade`. Centred on the cut, or starting or ending on it | `clip.set_transition` |
+| Transitions between adjacent clips (`xfade`): dip to black, dip to white, wipe and push in four directions, iris | Yes: each side is drawn on a frame of its own and the two run through `xfade`; the sound is cross faded (`afade`). Twelve of the fifty or so `xfade` has: adding one is a variant of `TransitionKind`. The previews approximate them while playing and the paused frame is the render's (ADR-0007). A blend mode on the later clip is not applied during the transition. The frame server that draws a ProRes master of a managed sequence draws every kind as a dissolve | `clip.set_transition` |
 | Titles, captions and lower thirds on a clip (`drawtext`) | Yes: words, size, position, colour, a plate behind, and any installed font by family (`font`), found by FFmpeg's own font matching. One weight a family: no bold or italic yet | `clip.set_effect` (`text`) |
 | Subtitle files (.srt, .vtt, .ass) burned into the picture (`subtitles`) or carried as a track (`mov_text`), following a range | Yes. Subtitles are not edited in Studio: the file is made elsewhere | `export.render` (`subtitles`) |
 | Speed ramp: a clip that starts slower and ends faster than its speed, or the reverse, over the same media and the same length (`setpts` with the ramp inverted; the sound retimed a quarter second at a time with `atempo`) | Yes, one steady lean across the clip. Drawn speed curves with several points: No. The native viewer plays a ramped clip at its average speed | `clip.set_ramp` |
@@ -84,5 +85,5 @@ titles and all, by rendering that one frame; `export.still` does the same for a 
 
 Keyframes, blend modes, masks and text do not travel to another editor: FCP7 XML
 carries a keyframed clip where its first keyframe has it, and OTIO carries all four only
-as `metadata.studio`, which another program will not act on. A dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`). Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
+as `metadata.studio`, which another program will not act on. A cross dissolve travels in OTIO as a `Transition` (`SMPTE_Dissolve`) with the cut where it was put, and any other transition as a `Custom` one that another program will show as a dissolve or drop; FCP7 XML carries no transition at all yet. Speed travels in OTIO as a `LinearTimeWarp` and in FCP7 XML as Time Remap; level travels
 in FCP7 XML as Audio Levels. Fades and effects travel only as `metadata.studio`.

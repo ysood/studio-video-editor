@@ -203,6 +203,21 @@ export function PictureViewer({ grading = false, bypassClip = null, onFrameState
         // The fade multiplies whatever opacity the transform already set, as it does
         // in the render, where both land on the same alpha channel.
         element.style.opacity = String(Number(style.opacity) * layer.level);
+        // A transition's own geometry, in shares of the frame, which is what the
+        // element fills. Moved before the clip's transform, so a push carries the
+        // picture across the frame whatever the clip has been scaled or turned to.
+        const look = layer.look;
+        const share = (n: number) => `${(n * 100).toFixed(3)}%`;
+        if (look && (look.shift[0] !== 0 || look.shift[1] !== 0)) {
+          element.style.transform = `translate(${share(look.shift[0])}, ${share(look.shift[1])}) ${style.transform as string}`;
+        }
+        element.style.clipPath = !look
+          ? ""
+          : look.circle !== null
+            ? `circle(${share(look.circle * 2)})`
+            : look.inset.some((n) => n !== 0)
+              ? `inset(${look.inset.map(share).join(" ")})`
+              : "";
         element.style.filter = previewFilter(layer.clip, layer.into, layer.clip.id === bypassClip);
         element.style.mixBlendMode = previewBlend(layer.clip.blend);
       }

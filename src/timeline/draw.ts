@@ -256,8 +256,8 @@ function drawFades(
     ctx.lineTo(x0, bottom);
     ctx.closePath();
     ctx.fill();
-    if (clip.dissolveIn) {
-      // A dissolve is a fade in from the clip before, so it is the same corner with
+    if (clip.transitionIn) {
+      // A transition is a fade in from the clip before, so it is the same corner with
       // its other diagonal drawn too: the two shots crossing, which is the mark every
       // editor uses for it.
       ctx.globalAlpha = baseAlpha;
@@ -266,6 +266,13 @@ function drawFades(
       ctx.beginPath();
       ctx.moveTo(x0, top);
       ctx.lineTo(x0 + reach, bottom);
+      // And an upright where the cut it was put on is, when that is not the edge of
+      // the clip: a centred transition has the clip begin half its length early.
+      const cut = Math.min(reach, clip.transitionIn.cut * scene.view.zoom);
+      if (cut > 0) {
+        ctx.moveTo(x0 + cut, top);
+        ctx.lineTo(x0 + cut, bottom);
+      }
       ctx.stroke();
       ctx.globalAlpha = baseAlpha * m.alpha.fade;
     }

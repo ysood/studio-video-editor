@@ -1405,6 +1405,18 @@ fn a_slowed_clip_does_not_run_on_past_its_own_end() {
 
 /// Two shots from one file of red then blue, cut together and dissolved across the cut.
 fn dissolved(dir: &Path, frames: Frame) -> (Editor, PathBuf) {
+    joined(dir, frames, TransitionKind::CrossDissolve, 48, None)
+}
+
+/// Red then blue with a transition into the blue. `red_length` is how much of the
+/// red's four seconds is used: all 96 frames leaves it nothing to be held on from.
+fn joined(
+    dir: &Path,
+    frames: Frame,
+    kind: TransitionKind,
+    red_length: Frame,
+    range: Option<FrameRange>,
+) -> (Editor, PathBuf) {
     let red = colour(dir, "red.mp4", "red", 4);
     let blue = colour(dir, "blue.mp4", "blue", 4);
     let format = SequenceFormat {
@@ -1424,14 +1436,14 @@ fn dissolved(dir: &Path, frames: Frame) -> (Editor, PathBuf) {
     let v1 = editor.project().first_sequence().tracks[0].id;
     // Each shot uses the first two seconds of four, so the red one has media left
     // after its end to be held on.
-    for (media_id, start) in [(red_id, 0), (blue_id, 48)] {
+    for (media_id, start, duration) in [(red_id, 0, red_length), (blue_id, red_length, 48)] {
         editor
             .apply(&EditCommand::InsertMedia {
                 sequence_id,
                 media_id,
                 start,
                 source_start: 0,
-                duration: Some(48),
+                duration: Some(duration),
                 video_track: TrackChoice::Track(v1),
                 audio_track: TrackChoice::Skip,
             })
@@ -1439,16 +1451,21 @@ fn dissolved(dir: &Path, frames: Frame) -> (Editor, PathBuf) {
     }
     let incoming = editor.project().first_sequence().tracks[0].clips[1].id;
     editor
-        .apply(&EditCommand::SetClipsDissolve {
+        .apply(&EditCommand::SetClipsTransition {
             clip_ids: vec![incoming],
             frames,
+            kind: Some(kind),
+            align: None,
         })
         .unwrap();
     let output = dir.join("out.mp4");
     let render = plan(
         editor.project(),
         editor.project().first_sequence(),
-        &RenderSettings::new(VideoCodec::H264),
+        &RenderSettings {
+            range,
+            ..RenderSettings::new(VideoCodec::H264)
+        },
         &output,
     )
     .unwrap();
@@ -1499,8 +1516,75 @@ fn moving_the_clips_apart_turns_a_dissolve_back_into_a_fade() {
         })
         .unwrap();
     let clip = &editor.project().first_sequence().tracks[0].clips[1];
-    assert!(!clip.dissolve_in, "nothing ends where it begins any more");
+    assert!(
+        clip.transition_in.is_none(),
+        "nothing ends where it begins any more"
+    );
     assert_eq!(clip.fade_in, 24, "the fade itself is kept");
+}
+
+#[test]
+fn a_wipe_shows_one_shot_on_each_side_of_an_edge_that_crosses_the_frame() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (_, output) = joined(dir.path(), 24, TransitionKind::WipeLeft, 48, None);
+    let at = |frame: f64, x: u32| rgb_at(&output, frame / 24.0, x, 90);
+
+    let [r, _, b] = at(40.5, 280);
+    assert!(r > 180 && b < 60, "all red before the cut: {r} {b}");
+    // Half way, the edge is in the middle: the blue has come in from the right.
+    let [r, _, b] = at(60.5, 40);
+    assert!(r > 180 && b < 60, "still red on the left mid wipe: {r} {b}");
+    let [r, _, b] = at(60.5, 280);
+    assert!(r < 60 && b > 180, "blue on the right mid wipe: {r} {b}");
+    // A quarter of the way, the edge has only reached three quarters across.
+    let [r, _, b] = at(54.5, 200);
+    assert!(
+        r > 180 && b < 60,
+        "the edge has not reached here yet: {r} {b}"
+    );
+    let [r, _, b] = at(80.5, 40);
+    assert!(r < 60 && b > 180, "all blue once it is done: {r} {b}");
+}
+
+#[test]
+fn a_range_that_opens_part_way_through_a_wipe_opens_with_the_edge_where_it_had_got_to() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let range = Some(FrameRange { start: 60, end: 72 });
+    let (_, output) = joined(dir.path(), 24, TransitionKind::WipeLeft, 48, range);
+    let [r, _, b] = rgb_at(&output, 0.5 / 24.0, 40, 90);
+    assert!(
+        r > 180 && b < 60,
+        "red on the left of the first frame: {r} {b}"
+    );
+    let [r, _, b] = rgb_at(&output, 0.5 / 24.0, 280, 90);
+    assert!(r < 60 && b > 180, "blue on the right of it: {r} {b}");
+}
+
+#[test]
+fn a_dip_to_black_goes_dark_between_the_two_shots() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let (_, output) = joined(dir.path(), 24, TransitionKind::DipToBlack, 48, None);
+    let [r, _, b] = rgb_at(&output, 60.5 / 24.0, 160, 90);
+    assert!(r < 90 && b < 90, "dark in the middle of the dip: {r} {b}");
+    let [r, _, b] = rgb_at(&output, 80.5 / 24.0, 160, 90);
+    assert!(r < 60 && b > 180, "blue once it is done: {r} {b}");
+}
+
+#[test]
+fn a_transition_with_no_media_left_to_come_from_holds_the_last_frame() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // The red is used to its last frame, so there is nothing after it to play.
+    for kind in [TransitionKind::CrossDissolve, TransitionKind::WipeLeft] {
+        let (editor, output) = joined(dir.path(), 24, kind, 96, None);
+        let clip = &editor.project().first_sequence().tracks[0].clips[1];
+        assert_eq!((clip.start, clip.fade_in), (96, 24));
+        let [r, _, _] = rgb_at(&output, 102.5 / 24.0, 40, 90);
+        assert!(r > 90, "{kind:?}: the red is still there to come from: {r}");
+    }
 }
 
 // ---- placement in time ----
