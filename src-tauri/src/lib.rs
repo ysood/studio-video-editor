@@ -2,6 +2,7 @@
 //! spawn FFmpeg where needed, and return snapshots. No editing logic lives here.
 
 mod agent;
+mod attach;
 mod chat;
 mod commands;
 mod error;
@@ -34,6 +35,9 @@ pub fn run() {
             if menu::wanted() {
                 menu::install(app.handle())?;
             }
+            // A client in another process can drive whatever project this window has
+            // open, rather than waiting for it to be closed.
+            attach::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

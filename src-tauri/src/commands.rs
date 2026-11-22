@@ -225,7 +225,14 @@ pub fn project_open(
     let mut slot = document.session();
     // The open project's claim goes first, so opening the same file again is not
     // refused by this app's own claim on it.
-    let lock = persist::ProjectLock::acquire(&path, "Studio")?;
+    //
+    // The claim says where the catalogue is served, so a client refused this project
+    // is told where to reach the window that has it rather than being left to wait.
+    let lock = persist::ProjectLock::acquire_serving(
+        &path,
+        "Studio",
+        crate::attach::socket_path(&app).as_deref(),
+    )?;
     allow_media(&app, &project);
     crate::recents::record(&app, &path, &project.name);
     *slot = Some(Session {
@@ -243,6 +250,21 @@ pub fn project_save(
     app: AppHandle,
     document: State<'_, Document>,
 ) -> CommandResult<Snapshot> {
+    save_as(path, &app, &document, Source::App)
+}
+
+/// Save, for a caller that is not the person at the window.
+///
+/// `source` is what the window is told, and the only reason this is not the command
+/// above: a client attached to the open project saves after every call that changed
+/// something, and the window should hear that as the agent's doing, not as though
+/// somebody had pressed the keys.
+pub(crate) fn save_as(
+    path: Option<String>,
+    app: &AppHandle,
+    document: &Document,
+    source: Source,
+) -> CommandResult<Snapshot> {
     let mut slot = document.session();
     let session = slot.as_mut().ok_or_else(no_project)?;
     let target = match path {
@@ -254,15 +276,19 @@ pub fn project_save(
     };
     // Saving somewhere new claims it first, and lets the old file go.
     if session.path.as_ref() != Some(&target) || session.lock.is_none() {
-        session.lock = Some(persist::ProjectLock::acquire(&target, "Studio")?);
+        session.lock = Some(persist::ProjectLock::acquire_serving(
+            &target,
+            "Studio",
+            crate::attach::socket_path(app).as_deref(),
+        )?);
     }
     persist::save(session.editor.project(), &target)?;
     session.editor.mark_saved();
     // Saving is also how a project first gets a home, and how it moves, so the list is
     // kept up to date here as well as on open.
-    crate::recents::record(&app, &target, &session.editor.project().name);
+    crate::recents::record(app, &target, &session.editor.project().name);
     session.path = Some(target);
-    reply(&app, slot)
+    reply_as(app, slot, source)
 }
 
 /// Put the project away and go back to having none open.
