@@ -103,7 +103,10 @@ pub fn start(app: &AppHandle) {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Hello {
-    project: String,
+    /// Left out by a client that has no file of its own in mind and means whatever
+    /// this window has open, now and for as long as it stays connected.
+    #[serde(default)]
+    project: Option<String>,
     #[serde(default)]
     structured_only: bool,
 }
@@ -167,11 +170,18 @@ fn converse<W: Window>(window: &W, stream: UnixStream) -> std::io::Result<()> {
             )
         }
     };
-    let wanted = PathBuf::from(&hello.project);
+    let follows = hello.project.is_none();
+    let wanted = match hello.project.as_deref().map(PathBuf::from) {
+        Some(named) => named,
+        None => match window.open_project() {
+            Some(open) => open,
+            None => return emit(&out, &json!({ "error": "this window has no project open" })),
+        },
+    };
     if let Err(why) = serving(&wanted, window.open_project().as_deref()) {
         return emit(&out, &json!({ "error": why }));
     }
-    emit(&out, &json!({ "serving": hello.project }))?;
+    emit(&out, &json!({ "serving": wanted.display().to_string() }))?;
 
     let envelope = if hello.structured_only {
         Envelope::StructuredOnly
@@ -187,7 +197,8 @@ fn converse<W: Window>(window: &W, stream: UnixStream) -> std::io::Result<()> {
 
     let mut calls = Calls {
         window,
-        serving: &wanted,
+        serving: wanted,
+        follows,
         changed: false,
     };
 
@@ -233,7 +244,11 @@ struct Calls<'a, W> {
     window: &'a W,
     /// The project this client greeted us about. Checked again on every call, because
     /// the person can close it or open another while a client is connected.
-    serving: &'a Path,
+    serving: PathBuf,
+    /// Whether this client came for whatever the window has open rather than for one
+    /// file. It is then taken along when the person opens another project, and told
+    /// so once, by a refusal, before anything is done to the new one.
+    follows: bool,
     /// Whether the last call changed the document, and so has to be saved.
     changed: bool,
 }
@@ -246,14 +261,31 @@ impl<W: Window> Runner for Calls<'_, W> {
     fn call(&mut self, name: &str, arguments: Value) -> Result<Reply, ToolError> {
         // Refused rather than answered, and said as a refusal rather than by closing
         // the socket, so a client hears why and can go back to opening the file itself.
-        serving(self.serving, self.window.open_project().as_deref()).map_err(|why| {
-            ToolError::new(
+        let open = self.window.open_project();
+        if let Err(why) = serving(&self.serving, open.as_deref()) {
+            if let (true, Some(open)) = (self.follows, open) {
+                // A different document from the one this client last read. It is told
+                // before it touches it: what it knows of clips and revisions is about
+                // the other project.
+                let was = std::mem::replace(&mut self.serving, open);
+                return Err(ToolError::new(
+                    ToolErrorCode::Host,
+                    format!(
+                        "the window now has {} open, not {}",
+                        self.serving.display(),
+                        was.display()
+                    ),
+                    0,
+                )
+                .with_remedy("read the project again with query.overview before changing it"));
+            }
+            return Err(ToolError::new(
                 ToolErrorCode::Host,
                 format!("{why}, so {} is yours to open now", self.serving.display()),
                 0,
             )
-            .with_remedy("reconnect, or open the project file directly")
-        })?;
+            .with_remedy("reconnect, or open the project file directly"));
+        }
         let reply = self.window.call(name, arguments)?;
         self.changed = reply.changed;
         Ok(reply)
@@ -526,6 +558,52 @@ mod tests {
             vec!["clip.set_speed", "save"],
             "the refused call never reached the window"
         );
+    }
+
+    #[test]
+    fn a_client_that_names_no_project_is_served_whatever_is_open() {
+        let window = Arc::new(Fake::with(Some("/work/Cut.studio")));
+        let (mut client, serving) = Client::to(&window);
+        client.say(&json!({}));
+        assert_eq!(client.heard(), json!({ "serving": "/work/Cut.studio" }));
+        assert_eq!(
+            client.call("clip.set_speed")["result"]["isError"],
+            json!(false)
+        );
+
+        // The person opens another project. The client is taken along, and is told
+        // once, by a refusal, before anything is done to the new one.
+        *window.open.lock().unwrap() = Some(PathBuf::from("/work/Other.studio"));
+        let answer = client.call("clip.set_speed");
+        assert_eq!(answer["result"]["isError"], json!(true), "{answer}");
+        let said = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("now has /work/Other.studio"), "{said}");
+        assert_eq!(
+            client.call("clip.set_speed")["result"]["isError"],
+            json!(false),
+            "the call after it is made on the new project"
+        );
+
+        client.leave();
+        serving.join().unwrap();
+        assert_eq!(
+            *window.log.lock().unwrap(),
+            vec!["clip.set_speed", "save", "clip.set_speed", "save"],
+            "the refused call never reached the window"
+        );
+    }
+
+    #[test]
+    fn a_client_that_names_no_project_is_turned_away_when_nothing_is_open() {
+        let window = Arc::new(Fake::with(None));
+        let (mut client, serving) = Client::to(&window);
+        client.say(&json!({}));
+        assert_eq!(
+            client.heard(),
+            json!({ "error": "this window has no project open" })
+        );
+        client.leave();
+        serving.join().unwrap();
     }
 
     #[test]

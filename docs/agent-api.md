@@ -353,6 +353,18 @@ area exactly as the app's settings do. FFmpeg and ffprobe are found by `STUDIO_F
 claude mcp add studio -- /abs/path/to/studio-mcp --project /abs/path/cut.studio
 ```
 
+Left without `--project`, the server holds no file at all and is a way through to the
+app: every call goes to whichever project the app has open, live, and follows the person
+when they open another. The client is told of that change once, by a refusal that names
+the new project, before anything is done to it. With no app running, or no project open
+in it, the handshake and the tool list are still answered, and a call is refused with
+what to do. This is how the repository's own `.mcp.json` registers it, so a session
+started here drives the app with nothing to set up but a build of `studio-mcp`:
+
+```sh
+claude mcp add studio -- /abs/path/to/studio-mcp --structured-only
+```
+
 Add `--structured-only` for a client that reads `structuredContent`, which is most of
 them: the specification says a server should also send the same JSON as escaped text,
 and on a 24-clip timeline that second copy is more than half the answer.

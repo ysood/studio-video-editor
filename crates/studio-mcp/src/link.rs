@@ -18,17 +18,17 @@ use std::path::{Path, PathBuf};
 /// A connection to the window, opened when first needed and reopened if it drops.
 pub struct Link {
     socket: PathBuf,
-    project: PathBuf,
+    project: Option<PathBuf>,
     structured_only: bool,
     #[cfg(unix)]
     live: Option<unix::Wire>,
 }
 
 impl Link {
-    pub fn to(socket: &Path, project: &Path, structured_only: bool) -> Self {
+    pub fn to(socket: &Path, project: Option<&Path>, structured_only: bool) -> Self {
         Self {
             socket: socket.to_path_buf(),
-            project: project.to_path_buf(),
+            project: project.map(Path::to_path_buf),
             structured_only,
             #[cfg(unix)]
             live: None,
@@ -66,7 +66,9 @@ impl Link {
         Err(format!(
             "{} is open in a window, and reaching it needs a Unix socket, which this \
              platform does not have",
-            self.project.display()
+            self.project
+                .as_deref()
+                .map_or("the project".into(), |p| p.display().to_string())
         ))
     }
 
@@ -75,7 +77,8 @@ impl Link {
         let wire = match &mut self.live {
             Some(wire) => wire,
             None => {
-                let wire = unix::Wire::greet(&self.socket, &self.project, self.structured_only)?;
+                let wire =
+                    unix::Wire::greet(&self.socket, self.project.as_deref(), self.structured_only)?;
                 self.live.insert(wire)
             }
         };
@@ -96,7 +99,11 @@ mod unix {
     }
 
     impl Wire {
-        pub fn greet(socket: &Path, project: &Path, structured_only: bool) -> Result<Self, String> {
+        pub fn greet(
+            socket: &Path,
+            project: Option<&Path>,
+            structured_only: bool,
+        ) -> Result<Self, String> {
             let stream = UnixStream::connect(socket)
                 .map_err(|e| format!("could not reach the window at {}: {e}", socket.display()))?;
             let read = BufReader::new(
@@ -108,10 +115,11 @@ mod unix {
                 write: stream,
                 read,
             };
-            let hello = serde_json::json!({
-                "project": project.display().to_string(),
-                "structuredOnly": structured_only,
-            });
+            // With no project named, the window serves whichever one it has open.
+            let mut hello = serde_json::json!({ "structuredOnly": structured_only });
+            if let Some(project) = project {
+                hello["project"] = project.display().to_string().into();
+            }
             let answer = wire
                 .send(&hello)
                 .and_then(|()| wire.line())?

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "./target/debug/studio-mcp",
+      "args": ["--structured-only"]
+    }
+  }
+}

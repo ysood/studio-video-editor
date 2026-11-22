@@ -46,7 +46,10 @@ use studio_core::persist::{self, PersistError};
 
 /// What was asked for on the command line.
 struct Options {
+    /// The project file to hold. Empty when `attach` is set.
     project: PathBuf,
+    /// No file was named: serve whatever the running app has open.
+    attach: bool,
     /// Make the project if the file is not there, with this name.
     new: Option<String>,
     /// Folders exports may be written in, beside the project's own.
@@ -56,7 +59,7 @@ struct Options {
     envelope: mcp::Envelope,
 }
 
-const USAGE: &str = "usage: studio-mcp --project <file.studio> [--new <name>] \
+const USAGE: &str = "usage: studio-mcp [--project <file.studio> [--new <name>]] \
                      [--export-dir <folder>]... \
                      [--enable <tool-or-area>]... [--disable <tool-or-area>]... \
                      [--structured-only]";
@@ -86,12 +89,19 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
-    let project = project.ok_or("no project given")?;
-    if !project.is_absolute() {
+    // With no project named this is a way through to the app: whatever it has open is
+    // what a client works on, and it follows the person from one project to the next.
+    let attach = project.is_none();
+    if attach && new.is_some() {
+        return Err("--new makes a project file, so it needs --project to say where".into());
+    }
+    let project = project.unwrap_or_default();
+    if !attach && !project.is_absolute() {
         return Err("the project path has to be absolute".into());
     }
     Ok(Options {
         project,
+        attach,
         new,
         export_dirs,
         policy,
@@ -266,7 +276,7 @@ impl Server<'_> {
         let project = self.options.project.clone();
         let structured_only = self.options.envelope == mcp::Envelope::StructuredOnly;
         if !self.window.as_ref().is_some_and(|link| link.serves(socket)) {
-            self.window = Some(Link::to(socket, &project, structured_only));
+            self.window = Some(Link::to(socket, Some(&project), structured_only));
         }
         let link = self.window.as_mut()?;
         match link.ask(message) {
@@ -356,6 +366,98 @@ fn serve(editor: Editor, options: &Options) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Where the app listens: beside its own settings, as `attach::socket_path` has it.
+/// `STUDIO_SOCKET` names another, for a test or an app under another identifier.
+fn app_socket() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("STUDIO_SOCKET") {
+        return Some(PathBuf::from(named));
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let config = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
+    };
+    Some(config.join("com.ysood.studio").join("studio.sock"))
+}
+
+/// Answer messages by passing them to the app, until standard input closes.
+///
+/// There is no document here. The handshake and the list of tools are answered from
+/// the catalogue when the app cannot be reached, so a client can connect before the
+/// app is open; a call then is refused with what to do about it.
+fn serve_attached(options: &Options) -> std::io::Result<()> {
+    let socket = app_socket();
+    let structured_only = options.envelope == mcp::Envelope::StructuredOnly;
+    let inflight = Arc::new(Inflight::default());
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let host = FileHost::new(
+        options.export_dirs.clone(),
+        Arc::clone(&inflight),
+        Arc::clone(&out),
+    );
+    let mut nothing = Editor::opened(Project::new("Studio", SequenceFormat::default()));
+    let mut window: Option<Link> = None;
+    let (sender, receiver) = mpsc::channel();
+    {
+        let (inflight, out) = (Arc::clone(&inflight), Arc::clone(&out));
+        thread::spawn(move || {
+            let stdin = std::io::stdin();
+            read_messages(stdin.lock(), &sender, &inflight, &out);
+        });
+    }
+    for item in receiver {
+        let reply = match item {
+            Item::Message(message) => {
+                let id = message.get("id").filter(|id| !id.is_null()).cloned();
+                if id.as_ref().is_some_and(|id| inflight.cancelled(id)) {
+                    inflight.finish(id.as_ref());
+                    continue;
+                }
+                let method = message.get("method").and_then(Value::as_str);
+                let asked = match (&socket, method) {
+                    (_, Some("initialize")) | (None, _) => Err("no app to reach".to_string()),
+                    (Some(socket), _) => window
+                        .get_or_insert_with(|| Link::to(socket, None, structured_only))
+                        .ask(&message),
+                };
+                let reply = match asked {
+                    Ok(answer) => answer,
+                    Err(why) => {
+                        window = None;
+                        if method == Some("tools/call") {
+                            Some(refusal(
+                                id.as_ref(),
+                                format!(
+                                    "Studio is not serving a project ({why}). Open a project in \
+                                     Studio, or start this server with --project <file>"
+                                ),
+                            ))
+                        } else {
+                            mcp::handle_with(
+                                &mut nothing,
+                                &host,
+                                &options.policy,
+                                options.envelope,
+                                &message,
+                            )
+                        }
+                    }
+                };
+                if inflight.finish(id.as_ref()) {
+                    continue;
+                }
+                reply
+            }
+            Item::Unparseable => Some(mcp::parse_failure()),
+        };
+        if let Some(reply) = reply {
+            emit(&out, &reply)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let options = match options(std::env::args().skip(1)) {
         Ok(options) => options,
@@ -364,6 +466,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if options.attach {
+        return match serve_attached(&options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("studio-mcp: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Taken for a call at a time rather than for the life of the server, so that
     // opening the project in the app is all a person has to do to have their client
     // follow them into the window. Taken once here all the same, before anything is
