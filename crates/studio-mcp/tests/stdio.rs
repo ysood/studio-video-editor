@@ -317,3 +317,151 @@ fn server_with_a_slow_ffmpeg() -> (tempfile::TempDir, Server) {
     let server = Server::start_with_env(&path, &[], &[("STUDIO_FFMPEG", &ffmpeg)]);
     (dir, server)
 }
+
+// ---------------------------------------------------------------------------
+// Who has the project
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_project_is_nobodys_between_calls_so_the_app_can_open_it() {
+    // The claim is what used to make a client and the app mutually exclusive. Held for
+    // a call at a time, opening the project in the app is all a person has to do, and
+    // this is the property that makes that true.
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Cut.studio");
+    let mut server = Server::start(&project, &[]);
+    server.rpc("initialize", json!({}));
+    let answer = server.call("query.overview", json!({}));
+    assert_eq!(answer["isError"], json!(false));
+    let lock = studio_core::persist::ProjectLock::acquire(&project, "Studio")
+        .expect("the server should not be holding the project between calls");
+    drop(lock);
+}
+
+/// Claim a project the way the app does, saying where the catalogue is served. The
+/// returned file is the claim: dropping it lets go.
+#[cfg(unix)]
+fn claimed_by_a_window(project: &Path, socket: &Path) -> std::fs::File {
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(studio_core::persist::ProjectLock::path_for(project))
+        .unwrap();
+    file.try_lock().expect("nobody holds it yet");
+    let record = json!({
+        "pid": 4242, "holder": "Studio", "socket": socket.display().to_string(),
+    });
+    write!(file, "{record}").unwrap();
+    file.flush().unwrap();
+    file
+}
+
+/// A project file to find, so the server has something to open.
+fn a_project_on_disk(path: &Path) {
+    let project = studio_core::model::Project::new("Open in a window", Default::default());
+    studio_core::persist::save(&project, path).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_call_goes_to_the_window_that_has_the_project_open() {
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Cut.studio");
+    let socket = dir.path().join("studio.sock");
+    a_project_on_disk(&project);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let _claim = claimed_by_a_window(&project, &socket);
+
+    // A window, as far as the server can tell: it greets, then answers one message.
+    let window = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let hello: Value = serde_json::from_str(&line).unwrap();
+        writeln!(writer, "{}", json!({ "serving": hello["project"] })).unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let asked: Value = serde_json::from_str(&line).unwrap();
+        let answer = json!({
+            "jsonrpc": "2.0",
+            "id": asked["id"],
+            "result": {
+                "structuredContent": { "revision": 99 },
+                "content": [{ "type": "text", "text": "answered in the window" }],
+                "isError": false,
+            },
+        });
+        writeln!(writer, "{answer}").unwrap();
+        (hello, asked)
+    });
+
+    let mut server = Server::start(&project, &[]);
+    // The handshake says what the server is, which is the same wherever calls go.
+    let hello = server.rpc("initialize", json!({}));
+    assert_eq!(hello["result"]["serverInfo"]["name"], json!("studio"));
+    let answer = server.call("query.overview", json!({}));
+    // 99 is a revision no document here has ever been at: this came from the window.
+    assert_eq!(answer["structuredContent"]["revision"], json!(99));
+
+    let (greeting, asked) = window.join().unwrap();
+    assert_eq!(
+        greeting["project"].as_str().unwrap(),
+        project.display().to_string(),
+        "the window is told which project the client means"
+    );
+    assert_eq!(asked["method"], json!("tools/call"));
+    assert_eq!(asked["params"]["name"], json!("query.overview"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_window_that_closed_the_project_first_hands_the_call_back() {
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Cut.studio");
+    let socket = dir.path().join("studio.sock");
+    a_project_on_disk(&project);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let claim = claimed_by_a_window(&project, &socket);
+
+    // The person closed the project between the claim the client read and the
+    // connection it made. The window says so, and lets the file go.
+    let window = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        // Let go first, so that by the time the client is refused the project is free
+        // and the retry can only go one way.
+        drop(claim);
+        writeln!(
+            writer,
+            "{}",
+            json!({ "error": "this window has no project open" })
+        )
+        .unwrap();
+    });
+
+    let mut server = Server::start(&project, &[]);
+    server.rpc("initialize", json!({}));
+    let answer = server.call("query.overview", json!({}));
+    assert_eq!(
+        answer["isError"],
+        json!(false),
+        "the call should have been served here instead: {answer}"
+    );
+    assert_eq!(
+        answer["structuredContent"]["name"],
+        json!("Open in a window"),
+        "served from the file this server opened"
+    );
+    window.join().unwrap();
+}
