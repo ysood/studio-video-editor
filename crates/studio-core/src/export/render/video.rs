@@ -424,6 +424,9 @@ pub(crate) fn mask(effect: &Effect) -> String {
     if *shape == MaskShape::Polygon {
         return polygon_mask(points, *invert);
     }
+    if *shape == MaskShape::Rectangle && *feather == 0 && !*invert {
+        return hard_rectangle(units(*x), units(*y), units(*width), units(*height));
+    }
     let across = format!("abs(X-W*{:.4})/(W*{:.4})", units(*x), units(*width) / 2.0);
     let down = format!("abs(Y-H*{:.4})/(H*{:.4})", units(*y), units(*height) / 2.0);
     let d = match shape {
@@ -448,6 +451,42 @@ pub(crate) fn mask(effect: &Effect) -> String {
         p = filter_value("p(X,Y)"),
         a = filter_value(&format!("alpha(X,Y)*{shown}"))
     )
+}
+
+/// A rectangle with a hard edge, cut by clearing what is outside it.
+///
+/// `geq` works an expression out for every pixel of every plane of every frame, which
+/// is the slowest thing FFmpeg does to a picture. A plain rectangle needs none of
+/// that: up to four boxes are filled with nothing, one for each side the rectangle
+/// stops short of. The same pixels are kept as the expression keeps, those from the
+/// rectangle's first edge to its last inclusive. A box that runs past the frame is
+/// cut off at it, so the far two are simply drawn to the frame's full size.
+fn hard_rectangle(x: f64, y: f64, width: f64, height: f64) -> String {
+    let (left, right) = (x - width / 2.0, x + width / 2.0);
+    let (top, bottom) = (y - height / 2.0, y + height / 2.0);
+    let clear = "color=black@0:replace=1:t=fill";
+    let mut boxes = Vec::new();
+    if left > 0.0 {
+        boxes.push(format!("drawbox=x=0:y=0:w=ceil(iw*{left:.4}):h=ih:{clear}"));
+    }
+    if right < 1.0 {
+        boxes.push(format!(
+            "drawbox=x=floor(iw*{right:.4})+1:y=0:w=iw:h=ih:{clear}"
+        ));
+    }
+    if top > 0.0 {
+        boxes.push(format!("drawbox=x=0:y=0:w=iw:h=ceil(ih*{top:.4}):{clear}"));
+    }
+    if bottom < 1.0 {
+        boxes.push(format!(
+            "drawbox=x=0:y=floor(ih*{bottom:.4})+1:w=iw:h=ih:{clear}"
+        ));
+    }
+    if boxes.is_empty() {
+        // The rectangle covers the picture: nothing is cut.
+        return "null".into();
+    }
+    boxes.join(",")
 }
 
 /// The `geq` that keeps what is inside a polygon.

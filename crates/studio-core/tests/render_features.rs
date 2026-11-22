@@ -437,6 +437,103 @@ impl Scene {
     }
 }
 
+/// Several cuts of one file are read by one decoder between them, and each still shows
+/// exactly the frames it was cut to.
+#[test]
+fn cuts_of_one_file_share_a_decoder_and_keep_their_own_frames() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = scene();
+    // Red for frames 0 to 23 of the file, then green, blue and white, a second each.
+    let media = s.import(&colours_in_turn(
+        dir.path(),
+        "turn.mp4",
+        &["red", "lime", "blue", "white"],
+    ));
+    let v2 = s.add_video_track();
+    let cut = |s: &mut Scene, track, start, source_start, duration| {
+        s.place(
+            media,
+            TrackChoice::Track(track),
+            TrackChoice::Skip,
+            start,
+            source_start,
+            duration,
+        );
+    };
+    let v1 = s.v1;
+    cut(&mut s, v1, 0, 6, 12); // red
+    cut(&mut s, v1, 12, 30, 12); // green
+    cut(&mut s, v1, 24, 54, 12); // blue
+    cut(&mut s, v2, 30, 78, 6); // white, over the end of the blue
+    cut(&mut s, v2, 9, 80, 3); // white over the last of the red, gone at the cut
+    cut(&mut s, v1, 40, 23, 2); // the last red frame and the first green one
+
+    let out = dir.path().join("shared.mp4");
+    let plan = s.render(&RenderSettings::new(VideoCodec::H264), &out);
+    let files = plan
+        .args
+        .iter()
+        .filter(|a| a.starts_with("file:") && a.ends_with("turn.mp4"));
+    assert_eq!(
+        files.count(),
+        1,
+        "one decoder for six cuts: {:?}",
+        plan.args
+    );
+    assert!(plan.args.iter().any(|a| a.contains("split=6")));
+
+    // The frame read is the first at or after the time asked for, so half a frame
+    // before a frame's own time is that frame.
+    let at = |frame: f64| rgb_at(&out, (frame - 0.5).max(0.0) / 24.0, 160, 90);
+    let is = |[r, g, b]: [u8; 3], want: [bool; 3]| {
+        [r, g, b]
+            .iter()
+            .zip(want)
+            .all(|(v, on)| if on { *v > 180 } else { *v < 80 })
+    };
+    assert!(is(at(5.0), [true, false, false]), "red: {:?}", at(5.0));
+    assert!(
+        is(at(8.0), [true, false, false]),
+        "red before the cut over it: {:?}",
+        at(8.0)
+    );
+    assert!(
+        is(at(11.0), [true, true, true]),
+        "white over the red: {:?}",
+        at(11.0)
+    );
+    // The cut on the track above has ended, and its last frame is not held on.
+    assert!(
+        is(at(12.0), [false, true, false]),
+        "green from its first: {:?}",
+        at(12.0)
+    );
+    assert!(
+        is(at(24.0), [false, false, true]),
+        "blue from its first: {:?}",
+        at(24.0)
+    );
+    assert!(is(at(26.0), [false, false, true]), "blue: {:?}", at(26.0));
+    assert!(
+        is(at(32.0), [true, true, true]),
+        "white over the blue: {:?}",
+        at(32.0)
+    );
+    // A cut made on the frame the colour changes: one frame of each, and neither of
+    // them a frame early or late.
+    assert!(
+        is(at(40.0), [true, false, false]),
+        "the last red frame: {:?}",
+        at(40.0)
+    );
+    assert!(
+        is(at(41.0), [false, true, false]),
+        "the first green frame: {:?}",
+        at(41.0)
+    );
+}
+
 fn blur(radius: Milli) -> Effect {
     Effect::Blur { radius }
 }

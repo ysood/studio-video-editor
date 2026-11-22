@@ -94,11 +94,14 @@ pub(crate) fn bake_for(
     // The worker's own text is part of the name, and so is this build: a change to
     // the sums, or to the colour library a new build carries, is a change to every
     // table.
+    // Named by what the nodes do and not by which nodes they are: every clip is laid
+    // in with nodes of its own, and fifty clips with the same grade are one table.
+    let look: Vec<_> = nodes.iter().map(|node| &node.operation).collect();
     let named = serde_json::to_vec(&(
         WORKER,
         env!("CARGO_PKG_VERSION"),
         timeline,
-        &nodes,
+        &look,
         &effects,
         BAKE_SIZE,
         encoding,

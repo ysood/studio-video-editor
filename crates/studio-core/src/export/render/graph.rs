@@ -280,6 +280,12 @@ pub(crate) fn build(
     let mut video = "0:v".to_string();
     // The earlier side of a transition, waiting for the later.
     let mut wiping: Option<String> = None;
+    // Files several plain picture clips read. Those clips are fed from one decoder
+    // between them where their stretches of the file meet, instead of one each:
+    // fifteen cuts of the same two seconds are otherwise fifteen decoders holding
+    // fifteen sets of frames.
+    let shareable = shared_media(sequence, piped);
+    let mut uses: Vec<Use> = Vec::new();
 
     for track in sequence.tracks.iter().filter(|t| t.enabled) {
         if track.kind == TrackKind::Audio && !with_audio {
@@ -355,15 +361,38 @@ pub(crate) fn build(
                         (source_start, source_length) = ((total - 1).max(0), 1);
                     }
                 }
+                let share = track.kind == TrackKind::Video
+                    && matches!(lay, Lay::Stack)
+                    && !still
+                    && plain(clip)
+                    && shareable.contains(&media.id)
+                    && (source_start, source_length) == piece.source();
+                // What this piece's labels are numbered by: its input, or for a piece
+                // that has none of its own, a number no input will have.
+                let id = if share {
+                    SHARED_FROM + uses.len()
+                } else {
+                    input
+                };
                 let input_start = inputs.len();
-                if still {
+                if share {
+                    uses.push(Use {
+                        path: media.path.clone(),
+                        start: source_start,
+                        length: source_length,
+                        id,
+                        frame_rate: media.video.as_ref().map(|v| v.frame_rate),
+                    });
+                } else if still {
                     inputs.extend(strings(&["-loop", "1", "-framerate", &fps]));
                     inputs.extend(strings(&["-t", &seconds(rate, piece.length), "-i"]));
                 } else {
                     inputs.extend(strings(&["-ss", &seconds(rate, source_start)]));
                     inputs.extend(strings(&["-t", &seconds(rate, source_length), "-i"]));
                 }
-                inputs.push(format!("file:{}", media.path));
+                if !share {
+                    inputs.push(format!("file:{}", media.path));
+                }
 
                 if let Some(frames) = managed
                     .as_mut()
@@ -443,9 +472,14 @@ pub(crate) fn build(
 
                 match track.kind {
                     TrackKind::Video => {
-                        let fitted = format!("v{input}");
-                        let stacked = format!("s{input}");
-                        let _ = write!(filters, "[{input}:v]");
+                        let fitted = format!("v{id}");
+                        let stacked = format!("s{id}");
+                        let chain_from = filters.len();
+                        if share {
+                            let _ = write!(filters, "[sh{id}]");
+                        } else {
+                            let _ = write!(filters, "[{input}:v]");
+                        }
                         // In a managed sequence the clip's colour is one table, made from
                         // its nodes, and the graph only has to look it up.
                         let table = match managed.as_mut() {
@@ -470,6 +504,19 @@ pub(crate) fn build(
                             rate,
                             table.as_ref(),
                         );
+                        if share {
+                            // A stretch cut out of a longer stream ends where `trim`
+                            // says, at a time `fps` reads as room for one frame more,
+                            // and a cut would hold its last frame over the next clip's
+                            // first. So the count is said again after it.
+                            let paced = format!("fps={fps},");
+                            if let Some(found) = filters[chain_from..].find(&paced) {
+                                filters.insert_str(
+                                    chain_from + found + paced.len(),
+                                    &format!("trim=end_frame={},", piece.length),
+                                );
+                            }
+                        }
                         let (x, y) = if clip.keyframes.is_empty() {
                             let (dx, dy) =
                                 Placement::of(clip.transform, Size::of(w, h)).centre_offset();
@@ -531,7 +578,7 @@ pub(crate) fn build(
                                     under: &video,
                                     over: &fitted,
                                     out: &stacked,
-                                    n: input,
+                                    n: id,
                                 },
                                 mode,
                                 (&x, &y),
@@ -548,9 +595,15 @@ pub(crate) fn build(
                         audio.push(label);
                     }
                 }
-                input += 1;
+                if !share {
+                    input += 1;
+                }
             }
         }
+    }
+    filters.insert_str(0, &shared_inputs(&uses, rate, &mut inputs, &mut input));
+    if !piped {
+        cap_decoder_threads(&mut inputs);
     }
 
     Ok(Graph {
@@ -560,6 +613,139 @@ pub(crate) fn build(
         video,
         audio,
     })
+}
+
+/// Labels of pieces fed from a shared decoder are numbered from here, well clear of
+/// any input's own number.
+const SHARED_FROM: usize = 100_000;
+
+/// One piece's stretch of a file it shares a decoder for.
+struct Use {
+    path: String,
+    start: Frame,
+    length: Frame,
+    id: usize,
+    frame_rate: Option<Rational>,
+}
+
+/// Whether a clip plays its file as it was recorded: one frame for each frame, in
+/// order. Only those can be cut out of a decoder shared with another clip.
+fn plain(clip: &Clip) -> bool {
+    clip.speed == crate::model::MILLI && clip.ramp == 0
+}
+
+/// The files enough plain picture clips read for a decoder between them to pay.
+///
+/// Two decoders are cheap, and a graph with an input for each clip is the simple one
+/// it always was, so a file read once or twice is left alone. From the third clip on
+/// (one take cut into pieces, a picture shown in a grid) each further decoder is
+/// buffers and threads spent on frames another decoder already has.
+fn shared_media(sequence: &Sequence, piped: bool) -> std::collections::HashSet<crate::MediaId> {
+    let mut seen = std::collections::HashMap::new();
+    if !piped {
+        for clip in sequence
+            .tracks
+            .iter()
+            .filter(|t| t.enabled && t.kind == TrackKind::Video)
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.enabled && plain(c))
+        {
+            *seen.entry(clip.source.media_id()).or_insert(0usize) += 1;
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, count)| *count > 2)
+        .map(|(media, _)| media)
+        .collect()
+}
+
+/// The inputs shared pieces read from, and the filters that hand each its stretch.
+///
+/// Stretches of one file that overlap, touch, or come within a second of each other
+/// are read by one decoder across all of them, split once for each piece, and each
+/// piece trims its own stretch out. A frame nobody wants is dropped by `trim` as it
+/// arrives, so what a shared decoder costs is the frames between the stretches,
+/// against a whole decoder and its buffers for each piece.
+fn shared_inputs(
+    uses: &[Use],
+    rate: Rational,
+    inputs: &mut Vec<String>,
+    input: &mut usize,
+) -> String {
+    let mut filters = String::new();
+    let mut order: Vec<&Use> = uses.iter().collect();
+    order.sort_by(|a, b| (&a.path, a.start, a.id).cmp(&(&b.path, b.start, b.id)));
+    let gap = rate.frames_in_seconds(1);
+    let mut at = 0;
+    while at < order.len() {
+        let first = order[at];
+        let mut end = first.start + first.length;
+        let mut group = vec![first];
+        while let Some(next) = order.get(at + group.len()).copied() {
+            if next.path != first.path || next.start > end + gap {
+                break;
+            }
+            end = end.max(next.start + next.length);
+            group.push(next);
+        }
+        at += group.len();
+        inputs.extend(strings(&["-ss", &seconds(rate, first.start)]));
+        inputs.extend(strings(&["-t", &seconds(rate, end - first.start), "-i"]));
+        inputs.push(format!("file:{}", first.path));
+        let _ = write!(filters, "[{input}:v]");
+        if group.len() > 1 {
+            let _ = write!(filters, "split={}", group.len());
+            for piece in &group {
+                let _ = write!(filters, "[shs{}]", piece.id);
+            }
+            filters.push(';');
+        }
+        for piece in &group {
+            if group.len() > 1 {
+                let _ = write!(filters, "[shs{}]", piece.id);
+            }
+            // From half a frame of the file before the stretch, so that the frame
+            // the stretch starts on is kept whichever side of the exact time a
+            // decoder's clock puts it.
+            let half = piece
+                .frame_rate
+                .map_or(0.0, |r| 0.5 * f64::from(r.den) / f64::from(r.num).max(1.0));
+            let from = (piece.start - first.start) as f64 * f64::from(rate.den)
+                / f64::from(rate.num)
+                - half;
+            let _ = write!(
+                filters,
+                "trim=start={:.6}:duration={},setpts=PTS-STARTPTS[sh{}];",
+                from.max(0.0),
+                seconds(rate, piece.length),
+                piece.id
+            );
+        }
+        *input += 1;
+    }
+    filters
+}
+
+/// How many decoder threads a graph gives its files between them.
+const DECODER_THREADS: usize = 16;
+
+/// Hold each file's decoder to a share of the threads once there are several.
+///
+/// Left alone, every decoder takes a thread for every core and keeps a frame in hand
+/// for each, which for a 4K file is tens of megabytes a thread. A few files never
+/// notice; a timeline of fifty cuts asked for two and a half thousand threads and
+/// more memory than the machine had.
+fn cap_decoder_threads(inputs: &mut Vec<String>) {
+    let files: Vec<usize> = (0..inputs.len().saturating_sub(1))
+        .filter(|i| inputs[*i] == "-i" && inputs[i + 1].starts_with("file:"))
+        .collect();
+    if files.len() <= 4 {
+        return;
+    }
+    let each = (DECODER_THREADS / files.len()).max(1).to_string();
+    for at in files.into_iter().rev() {
+        inputs.splice(at..at, ["-threads".to_string(), each.clone()]);
+    }
 }
 
 /// The transparent border a moving picture's frame has all round. `perspective` fills
