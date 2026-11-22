@@ -77,6 +77,62 @@ impl Default for TimelineColor {
     }
 }
 
+/// What a picture's numbers are: a colour space and the curve they are on. What a
+/// colour space transform starts from, and what it leaves behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct Encoding {
+    pub space: ColorSpace,
+    pub gamma: Gamma,
+}
+
+impl From<TimelineColor> for Encoding {
+    fn from(timeline: TimelineColor) -> Self {
+        Encoding {
+            space: timeline.space,
+            gamma: timeline.gamma,
+        }
+    }
+}
+
+/// What everything is delivered as: Rec.709 as a Mac shows it, which is DaVinci
+/// Resolve's Rec.709-A.
+pub const DELIVERY: Encoding = Encoding {
+    space: ColorSpace::Rec709,
+    gamma: Gamma::Rec709A,
+};
+
+/// What a source was shot in, as the colour space and gamma a clip's first transform
+/// starts from. A Sony log clip says so in its own file. Anything that says nothing (a
+/// phone clip, a graphic) is taken as it will be delivered, so its transforms in and
+/// out change nothing and it is graded where it already is.
+///
+/// Arri's Log C4 has no colour space here to name, so a clip marked as that is left
+/// where it is rather than read as something it is not.
+pub fn source_of(profile: Option<InputProfile>) -> Encoding {
+    match profile {
+        Some(InputProfile::SonySLog3SGamut3Cine) => Encoding {
+            space: ColorSpace::SGamut3Cine,
+            gamma: Gamma::SLog3,
+        },
+        Some(InputProfile::SonySLog3SGamut3) => Encoding {
+            space: ColorSpace::SGamut3,
+            gamma: Gamma::SLog3,
+        },
+        Some(InputProfile::FinishedRec709) => Encoding {
+            space: ColorSpace::Rec709,
+            gamma: Gamma::Gamma24,
+        },
+        Some(InputProfile::SrgbGraphic) => Encoding {
+            space: ColorSpace::Rec709,
+            gamma: Gamma::Srgb,
+        },
+        Some(InputProfile::ArriLogC4) | None => DELIVERY,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -192,9 +248,20 @@ pub struct SourceColor {
     pub matrix: Option<ColorMatrix>,
     pub range: Option<ColorRange>,
     pub input_override: Option<InputProfile>,
+    /// What the camera wrote into the file, read once when the file was probed. A Sony
+    /// clip names its log and gamut there and nowhere else, so this is read from the
+    /// file's own bytes rather than from the standard tags, which Sony leaves empty.
+    pub camera: Option<InputProfile>,
 }
 
 impl SourceColor {
+    /// What the file is taken to have been shot in: what the editor was told, else what
+    /// the camera wrote. It converts nothing by itself; it is where a clip's first
+    /// colour space transform starts.
+    pub fn profile(&self) -> Option<InputProfile> {
+        self.input_override.or(self.camera)
+    }
+
     /// Standard tags can identify a display encoding. They cannot identify a camera log pair.
     pub fn detected(&self) -> Option<InputProfile> {
         match (self.primaries, self.transfer) {

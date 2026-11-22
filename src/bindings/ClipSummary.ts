@@ -78,4 +78,10 @@ effects: Array<Effect>,
 /**
  * Serial corrections, applied from first to last.
  */
-colorNodes: Array<ColorNode>, };
+colorNodes: Array<ColorNode>, 
+/**
+ * Whether anything has been done to the clip's colour. False while its chain is
+ * still the two transforms it was laid in with, which is where every clip starts
+ * and what most of them stay.
+ */
+graded: boolean, };

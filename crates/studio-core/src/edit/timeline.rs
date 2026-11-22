@@ -162,6 +162,9 @@ pub(super) fn insert_media(
         (media.has_audio(), audio_track, TrackKind::Audio),
     ];
     let name = media.name.clone();
+    // What the file was shot in, read before the bin is borrowed again: where the
+    // transform a picture clip is laid in with starts.
+    let source = media.source_encoding();
 
     let mut destinations = Vec::new();
     let mut created_tracks = Vec::new();
@@ -196,10 +199,29 @@ pub(super) fn insert_media(
 
     let link = (destinations.len() > 1).then(LinkId::new);
     let mut created = Vec::new();
+    // A picture clip is laid in converted, the way a grade is laid out in Resolve: a
+    // transform from what it was shot in to where it is graded, and one out to the
+    // delivery. Colour nodes are read against the sequence's timeline colour space, so
+    // a sequence that has none is given the default one as its first picture arrives.
+    let chain = crate::color::starting_chain(source);
+    let converts = crate::color::needs_timeline_color(&chain);
+    let pictures = destinations.iter().any(|id| {
+        p.track(*id)
+            .is_some_and(|track| track.kind == TrackKind::Video)
+    });
+    if pictures && converts {
+        let sequence = p.sequence_mut(sequence_id).expect("checked");
+        if sequence.timeline_color.is_none() {
+            sequence.timeline_color = Some(crate::color_management::TimelineColor::default());
+        }
+    }
     // One call for every target track, so a linked clip underneath is overwritten whole.
     clear_range(p, &destinations, start, start + duration)?;
     for track_id in destinations {
-        let clip = Clip::placed(
+        let picture = p
+            .track(track_id)
+            .is_some_and(|track| track.kind == TrackKind::Video);
+        let mut clip = Clip::placed(
             name.clone(),
             start,
             duration,
@@ -209,6 +231,11 @@ pub(super) fn insert_media(
                 source_start,
             },
         );
+        if picture {
+            // Each clip gets its own nodes: a chain is edited one clip at a time, so
+            // two clips of the same file never share an id.
+            clip.color_nodes = crate::color::starting_chain(source);
+        }
         created.push(clip.id);
         insert_sorted(p.track_mut(track_id).expect("checked"), clip);
     }

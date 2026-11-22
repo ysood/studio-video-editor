@@ -15,6 +15,16 @@ pub(crate) const SPECS: &[Spec] = &[
         names: &[("clipId", Names::Clip)],
     },
     Spec {
+        variant: "ResetClipColor",
+        name: "clip.reset_color",
+        area: Area::Clip,
+        title: "Lay a clip's color transforms back on it",
+        // The grade on the clip goes, and nothing here puts one back.
+        annotations: Annotations::REMOVES,
+        default: false,
+        names: &[("clipId", Names::Clip)],
+    },
+    Spec {
         variant: "SetClipsEnabled",
         name: "clip.set_enabled",
         area: Area::Clip,

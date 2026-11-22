@@ -1,6 +1,6 @@
 //! Serial corrections are ordered by the editor, and neutral nodes remain editable.
 
-use crate::color_management::{ColorSpace, Gamma, ToneMapping};
+use crate::color_management::{ColorSpace, Encoding, Gamma, TimelineColor, ToneMapping, DELIVERY};
 use crate::effect::{lut_path_ok, Grade, Tone};
 use crate::ids::ColorNodeId;
 use crate::units::Milli;
@@ -228,6 +228,138 @@ impl ColorWheel {
 
 pub const MAX_COLOR_NODES: usize = 64;
 
+impl ColorNode {
+    /// Whether this node leaves the numbers exactly as they arrived, so that nothing
+    /// has to be worked out for it.
+    ///
+    /// A clip laid in a timeline starts with a transform in and a transform out, and on
+    /// footage that is already what it will be delivered as both of them convert
+    /// between a space and itself. That is most footage, and a picture that passes
+    /// through untouched must cost what it costs today: no table baked for it, and a
+    /// cut that is only a trim still copied rather than encoded.
+    ///
+    /// A transform between a space and itself is one of these: the numbers are read on
+    /// the curve they are already on and written back on it, and tone mapping has
+    /// nothing to fit, since it only acts where the output holds less light than the
+    /// input. So is a look with no file chosen yet, or one mixed in at nothing.
+    pub fn is_no_op(&self) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        match &self.operation {
+            ColorOperation::Conversion {
+                input_space,
+                input_gamma,
+                output_space,
+                output_gamma,
+                ..
+            } => input_space == output_space && input_gamma == output_gamma,
+            ColorOperation::Look { file, intensity } => file.is_none() || *intensity == 0,
+            _ => false,
+        }
+    }
+}
+
+impl ColorNode {
+    /// Whether this node is read against the sequence's timeline colour space, so that
+    /// a clip carrying it has to be in a sequence that has one.
+    ///
+    /// A corrector's exposure and white balance are defined on light, and a look is
+    /// fed whatever the chain leaves it, so both are part of a graded sequence. A
+    /// transform that converts nothing is not: footage laid in as what it will be
+    /// delivered as leaves its sequence exactly as ungraded as it was. The older
+    /// colour effects are rendered as they always were and ask for nothing.
+    pub fn needs_timeline_color(&self) -> bool {
+        match &self.operation {
+            ColorOperation::Conversion { .. } => !self.is_no_op(),
+            ColorOperation::Serial { .. } | ColorOperation::Look { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+/// Whether a chain has to be graded against a timeline colour space.
+pub fn needs_timeline_color(nodes: &[ColorNode]) -> bool {
+    nodes.iter().any(ColorNode::needs_timeline_color)
+}
+
+/// The same chain laid out for another source, where it is still only the two
+/// transforms a clip is laid in with: a clip nobody has graded yet follows what the
+/// file turns out to have been shot in. `None` once anything has been changed on it,
+/// so a grade is never rearranged under the person who made it.
+///
+/// Ids and names are kept, so a node that is open in the inspector stays open and one
+/// that was renamed keeps its name.
+pub fn relaid(nodes: &[ColorNode], from: Encoding, to: Encoding) -> Option<Vec<ColorNode>> {
+    let laid_in = starting_chain(from);
+    let unchanged = nodes.len() == laid_in.len()
+        && nodes
+            .iter()
+            .zip(&laid_in)
+            .all(|(node, start)| node.enabled && node.operation == start.operation);
+    if !unchanged {
+        return None;
+    }
+    Some(
+        starting_chain(to)
+            .into_iter()
+            .zip(nodes)
+            .map(|(laid, old)| ColorNode {
+                id: old.id,
+                name: old.name.clone(),
+                ..laid
+            })
+            .collect(),
+    )
+}
+
+/// Whether nothing has been done to a clip's colour: its chain is still the two
+/// transforms it was laid in with, or it has none at all, as a clip from a project
+/// older than those transforms does.
+pub fn is_laid_in(nodes: &[ColorNode], source: Encoding) -> bool {
+    nodes.is_empty() || relaid(nodes, source, source).is_some()
+}
+
+/// The nodes in a chain that do something, which is what has to be rendered.
+pub fn effective(nodes: &[ColorNode]) -> impl Iterator<Item = &ColorNode> {
+    nodes.iter().filter(|node| !node.is_no_op())
+}
+
+/// The nodes a clip is laid in with, as a grade is laid out in DaVinci Resolve: CST IN
+/// from what the clip was shot in to where it is graded, and CST OUT from there to the
+/// delivery.
+///
+/// Log footage is graded in DaVinci Wide Gamut / Intermediate and its highlights rolled
+/// off on the way out. Anything else is graded as it is, which makes both transforms a
+/// conversion between a space and itself: the picture is untouched, and the two nodes
+/// are there to be filled in rather than to convert anything.
+///
+/// Tone mapping is on for both, as it is on a new transform in Resolve. It only acts
+/// where the output cannot hold the input's light, which is the way out to Rec.709.
+pub fn starting_chain(source: Encoding) -> Vec<ColorNode> {
+    let graded = if source.gamma == Gamma::SLog3 {
+        Encoding::from(TimelineColor::default())
+    } else {
+        DELIVERY
+    };
+    let node = |name: &str, from: Encoding, to: Encoding| ColorNode {
+        id: ColorNodeId::new(),
+        name: name.to_string(),
+        enabled: true,
+        operation: ColorOperation::Conversion {
+            input_space: from.space,
+            input_gamma: from.gamma,
+            output_space: to.space,
+            output_gamma: to.gamma,
+            tone_mapping: ToneMapping::DaVinci,
+        },
+    };
+    vec![
+        node("CST IN", source, graded),
+        node("CST OUT", graded, DELIVERY),
+    ]
+}
+
 pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
     if nodes.len() > MAX_COLOR_NODES {
         return Err("a clip can have up to 64 color nodes");
@@ -299,6 +431,7 @@ pub fn validate_chain(nodes: &[ColorNode]) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color_management::InputProfile;
     use crate::{persist, testing::sample_edit, EditCommand, Editor};
     #[test]
     fn a_v17_balance_in_channel_gains_migrates_to_kelvin_and_tint() {
@@ -405,14 +538,210 @@ mod tests {
         assert!(!nodes[1].enabled);
     }
 
+    /// Lay the first clip of `media` in at the top of V1 and answer what it carries.
+    fn laid_in(editor: &mut Editor, media: crate::ids::MediaId) -> Vec<ColorNode> {
+        let sequence = editor.project().first_sequence();
+        let (sequence_id, v1) = (sequence.id, sequence.tracks[0].id);
+        editor
+            .apply(&EditCommand::InsertMedia {
+                sequence_id,
+                media_id: media,
+                start: 500,
+                source_start: 0,
+                duration: Some(24),
+                video_track: crate::edit::TrackChoice::Track(v1),
+                audio_track: crate::edit::TrackChoice::Skip,
+            })
+            .expect("laid in");
+        editor.project().first_sequence().tracks[0]
+            .clips
+            .iter()
+            .find(|clip| clip.start == 500)
+            .expect("the clip that was laid in")
+            .color_nodes
+            .clone()
+    }
+
+    fn conversion(node: &ColorNode) -> (ColorSpace, Gamma, ColorSpace, Gamma) {
+        let ColorOperation::Conversion {
+            input_space,
+            input_gamma,
+            output_space,
+            output_gamma,
+            ..
+        } = node.operation
+        else {
+            panic!("{} is not a colour space transform", node.name);
+        };
+        (input_space, input_gamma, output_space, output_gamma)
+    }
+
+    #[test]
+    fn a_clip_is_laid_in_converted_and_only_log_footage_grades_its_sequence() {
+        let mut editor = Editor::new(sample_edit());
+        let media = editor.project().media[0].id;
+
+        // Footage that says nothing about itself is taken as what it will be delivered
+        // as: both transforms convert a space to itself, so the picture is untouched
+        // and the sequence is left as ungraded as it was.
+        let nodes = laid_in(&mut editor, media);
+        let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["CST IN", "CST OUT"]);
+        assert!(nodes.iter().all(ColorNode::is_no_op), "{nodes:?}");
+        assert_eq!(effective(&nodes).count(), 0);
+        assert!(editor.project().first_sequence().timeline_color.is_none());
+
+        // The same file, once it is known to have been shot on a Sony in S-Log3: in to
+        // where it is graded, out to the delivery, and the sequence is now graded.
+        editor
+            .apply(&EditCommand::SetMediaInputProfile {
+                media_id: media,
+                profile: Some(InputProfile::SonySLog3SGamut3Cine),
+            })
+            .expect("the file says S-Log3");
+        let nodes = laid_in(&mut editor, media);
+        assert_eq!(
+            conversion(&nodes[0]),
+            (
+                ColorSpace::SGamut3Cine,
+                Gamma::SLog3,
+                ColorSpace::DaVinciWideGamut,
+                Gamma::DaVinciIntermediate
+            )
+        );
+        assert_eq!(
+            conversion(&nodes[1]),
+            (
+                ColorSpace::DaVinciWideGamut,
+                Gamma::DaVinciIntermediate,
+                ColorSpace::Rec709,
+                Gamma::Rec709A
+            )
+        );
+        assert_eq!(effective(&nodes).count(), 2);
+        assert_eq!(
+            editor.project().first_sequence().timeline_color,
+            Some(TimelineColor::default())
+        );
+    }
+
+    #[test]
+    fn being_told_what_a_file_was_shot_in_relays_an_ungraded_clip_and_leaves_a_graded_one() {
+        let mut editor = Editor::new(sample_edit());
+        let media = editor.project().media[0].id;
+        let clips: Vec<_> = editor.project().first_sequence().tracks[0]
+            .clips
+            .iter()
+            .map(|clip| clip.id)
+            .collect();
+        // One clip of the file is graded; the other is as it was laid in.
+        let mut nodes = editor.project().first_sequence().tracks[0].clips[1]
+            .color_nodes
+            .clone();
+        nodes.insert(
+            1,
+            ColorNode {
+                id: ColorNodeId::new(),
+                name: "Lift".into(),
+                enabled: true,
+                operation: ColorOperation::Correction {
+                    grade: Grade {
+                        brightness: 120,
+                        ..Grade::NEUTRAL
+                    },
+                },
+            },
+        );
+        editor
+            .apply(&EditCommand::SetClipColorNodes {
+                clip_id: clips[1],
+                nodes: nodes.clone(),
+                expected: None,
+            })
+            .expect("graded");
+        let was_id = editor.project().first_sequence().tracks[0].clips[0].color_nodes[0].id;
+        editor
+            .apply(&EditCommand::SetMediaInputProfile {
+                media_id: media,
+                profile: Some(InputProfile::SonySLog3SGamut3),
+            })
+            .expect("told what it was shot in");
+        let track = &editor.project().first_sequence().tracks[0];
+        // The ungraded clip now converts from S-Gamut3, keeping the node ids it had.
+        let untouched = &track.clips[0];
+        assert_eq!(
+            conversion(&untouched.color_nodes[0]).0,
+            ColorSpace::SGamut3,
+            "an ungraded clip follows the file"
+        );
+        assert_eq!(
+            untouched.color_nodes[0].id, was_id,
+            "a new id would close the inspector"
+        );
+        // The graded one is left exactly as its grade was made.
+        assert_eq!(track.clips[1].color_nodes, nodes);
+    }
+
+    #[test]
+    fn resetting_a_clip_lays_the_transforms_back_on_it() {
+        let mut editor = Editor::new(sample_edit());
+        let clip_id = editor.project().first_sequence().tracks[0].clips[0].id;
+        let laid_in = editor.project().first_sequence().tracks[0].clips[0]
+            .color_nodes
+            .clone();
+        editor
+            .apply(&EditCommand::SetClipColorNodes {
+                clip_id,
+                nodes: vec![ColorNode {
+                    id: ColorNodeId::new(),
+                    name: "Film".into(),
+                    enabled: true,
+                    operation: ColorOperation::Look {
+                        file: None,
+                        intensity: 1000,
+                    },
+                }],
+                expected: None,
+            })
+            .expect("graded");
+        editor
+            .apply(&EditCommand::ResetClipColor { clip_id })
+            .expect("reset");
+        let nodes = &editor.project().first_sequence().tracks[0].clips[0].color_nodes;
+        let shape = |nodes: &[ColorNode]| {
+            nodes
+                .iter()
+                .map(|n| (n.name.clone(), n.operation.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shape(nodes), shape(&laid_in));
+        assert!(editor.undo());
+        assert_eq!(
+            editor.project().first_sequence().tracks[0].clips[0]
+                .color_nodes
+                .len(),
+            1,
+            "the grade comes back"
+        );
+    }
+
     #[test]
     fn editing_a_chain_is_atomic_undoable_and_survives_migration() {
-        let original = sample_edit();
+        // A project from before colour nodes existed: every clip arrives with an empty
+        // chain, since a migration reads what was written and invents no nodes. The
+        // transforms a clip is laid in with are given to it as it is laid in, which is
+        // an edit and not a migration.
+        let mut original = sample_edit();
         let mut legacy = serde_json::to_value(&original).unwrap();
         legacy["schemaVersion"] = 12.into();
         for track in legacy["sequences"][0]["tracks"].as_array_mut().unwrap() {
             for clip in track["clips"].as_array_mut().unwrap() {
                 clip.as_object_mut().unwrap().remove("colorNodes");
+            }
+        }
+        for track in original.tracks_mut() {
+            for clip in &mut track.clips {
+                clip.color_nodes.clear();
             }
         }
         let mut editor = Editor::new(persist::from_json(&legacy.to_string()).unwrap());

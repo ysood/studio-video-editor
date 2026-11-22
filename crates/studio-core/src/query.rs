@@ -118,6 +118,10 @@ pub struct ClipSummary {
     pub effects: Vec<Effect>,
     /// Serial corrections, applied from first to last.
     pub color_nodes: Vec<crate::color::ColorNode>,
+    /// Whether anything has been done to the clip's colour. False while its chain is
+    /// still the two transforms it was laid in with, which is where every clip starts
+    /// and what most of them stay.
+    pub graded: bool,
 }
 
 /// One track and what is on it.
@@ -224,6 +228,9 @@ pub fn clip_summary(
         gain: clip.gain,
         effects: clip.effects.clone(),
         color_nodes: clip.color_nodes.clone(),
+        graded: project.media(media_id).is_some_and(|media| {
+            !crate::color::is_laid_in(&clip.color_nodes, media.source_encoding())
+        }),
     }
 }
 

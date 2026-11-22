@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -177,6 +177,18 @@ pub struct MediaAsset {
 impl MediaAsset {
     pub fn has_video(&self) -> bool {
         self.video.is_some()
+    }
+
+    /// What this file's picture is taken to have been shot in: where a clip of it
+    /// starts its first colour space transform. A file that says nothing is taken as
+    /// what it will be delivered as, so its transforms convert nothing.
+    pub fn source_encoding(&self) -> crate::color_management::Encoding {
+        crate::color_management::source_of(
+            self.video
+                .as_ref()
+                .and_then(|video| video.color)
+                .and_then(|color| color.profile()),
+        )
     }
 
     pub fn has_audio(&self) -> bool {

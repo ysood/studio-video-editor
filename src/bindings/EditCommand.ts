@@ -349,7 +349,11 @@ nodes: Array<ColorNode>,
 /**
  * The previously read chain, if the edit should refuse intervening changes.
  */
-expected: Array<ColorNode> | null, } | { "type": "SetClipsEffect", 
+expected: Array<ColorNode> | null, } | { "type": "ResetClipColor", 
+/**
+ * The picture clip to lay back out.
+ */
+clipId: ClipId, } | { "type": "SetClipsEffect", 
 /**
  * The clips to affect.
  */

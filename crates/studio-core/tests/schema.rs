@@ -66,6 +66,7 @@ fn every_command_is_a_branch_of_its_own() {
         "SetClipsGain",
         "SetClipsEffect",
         "SetClipColorNodes",
+        "ResetClipColor",
         "RemoveClipsEffect",
         "UnlinkClips",
     ] {

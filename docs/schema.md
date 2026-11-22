@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **14**
+Current `SCHEMA_VERSION`: **26**
 
 ## Shape
 
@@ -160,10 +160,24 @@ Node operations:
   passes the picture through) and `intensity` (0 to 1000). A LUT maps whatever numbers
   reach it; what it is fed is the chain's job.
 
-Media `video.color` holds the file's color tags and an optional `inputOverride`. Neither
-converts anything. What a clip was shot in (the override, else what its camera wrote into
-the file, as Sony's XAVC cameras do in NonRealTimeMeta, else Rec.709 / Rec.709-A) is what
-the CST IN a clip starts with is filled in with. See
+Media `video.color` holds the file's color tags, an optional `inputOverride`, and
+`camera`, what the camera wrote into the file (Sony's XAVC cameras name their log and
+gamut in NonRealTimeMeta, where the standard tags are empty), read once when the file was
+probed. None of them converts anything. What a clip was shot in is the override, else
+`camera`, else Rec.709 / Rec.709-A, and that is where the first transform of a clip of
+that file starts.
+
+A picture clip is laid in with that chain already on it: `CST IN` from what it was shot in
+to where it is graded, and `CST OUT` from there to Rec.709-A (version 26). Log footage is
+graded in DaVinci Wide Gamut / Intermediate; footage that is already what it will be
+delivered as converts a space to itself in both, so the picture is untouched, nothing is
+baked for it, and a cut that is only a trim is still copied rather than encoded. A
+sequence is given a `timelineColor` by the edit that first puts a node on one of its
+clips that needs one: a `serial` corrector, a `look`, or a `conversion` that converts
+something. `ResetClipColor` lays those two transforms back on a clip, and being told what
+a file was shot in (`SetMediaInputProfile`) moves them on every clip of it that nobody
+has graded yet. A clip from a project older than version 26 keeps its empty chain, which
+passes the picture through just the same. See
 [the node semantics](adr/0008-serial-color-nodes.md).
 
 Versions 14 to 22 built this up under a color-managed ACES pipeline (`managedColor`),

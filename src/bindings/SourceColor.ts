@@ -5,4 +5,10 @@ import type { ColorRange } from "./ColorRange";
 import type { ColorTransfer } from "./ColorTransfer";
 import type { InputProfile } from "./InputProfile";
 
-export type SourceColor = { primaries: ColorPrimaries | null, transfer: ColorTransfer | null, matrix: ColorMatrix | null, range: ColorRange | null, inputOverride: InputProfile | null, };
+export type SourceColor = { primaries: ColorPrimaries | null, transfer: ColorTransfer | null, matrix: ColorMatrix | null, range: ColorRange | null, inputOverride: InputProfile | null, 
+/**
+ * What the camera wrote into the file, read once when the file was probed. A Sony
+ * clip names its log and gamut there and nowhere else, so this is read from the
+ * file's own bytes rather than from the standard tags, which Sony leaves empty.
+ */
+camera: InputProfile | null, };

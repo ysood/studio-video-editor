@@ -60,7 +60,7 @@ pub use tool::{Annotations, Area, Surface, Tool};
 /// Changed whenever a tool is added, removed or renamed, or an argument or a result
 /// changes shape. `tests/contract.rs` holds a snapshot of the whole surface and fails
 /// when it moves without this moving with it, so the surface cannot change by accident.
-pub const CATALOGUE_VERSION: &str = "5.0.0";
+pub const CATALOGUE_VERSION: &str = "5.1.0";
 
 /// The argument every tool that changes something accepts, on top of its own.
 pub const EXPECTED_REVISION: &str = "expectedRevision";
@@ -94,6 +94,17 @@ pub struct Policy {
 }
 
 impl Policy {
+    /// Every tool this surface can offer, switched on. What a caller that holds the
+    /// project itself is given: there is no settings page in front of it, and a tool
+    /// it cannot see is a capability it has to be told about in prose instead.
+    pub fn everything(surface: Surface) -> Self {
+        Self {
+            surface,
+            also: Area::ALL.iter().map(|a| a.as_str().to_string()).collect(),
+            except: Vec::new(),
+        }
+    }
+
     pub fn new(surface: Surface) -> Self {
         Self {
             surface,

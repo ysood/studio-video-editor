@@ -204,8 +204,12 @@ fn studio_metadata(clip: &Clip, media_id: crate::ids::MediaId) -> Value {
     if clip.gain != 0 {
         studio["gain"] = json!(clip.gain);
     }
-    if !clip.color_nodes.is_empty() {
-        studio["colorNodes"] = serde_json::to_value(&clip.color_nodes).expect("nodes serialize");
+    // Only the nodes that do something: the transforms a clip is laid in with convert
+    // nothing on footage that is already Rec.709, and a clip nobody graded carries
+    // nothing across.
+    let graded: Vec<_> = crate::color::effective(&clip.color_nodes).collect();
+    if !graded.is_empty() {
+        studio["colorNodes"] = serde_json::to_value(&graded).expect("nodes serialize");
     }
     if !clip.effects.is_empty() {
         studio["effects"] = serde_json::to_value(&clip.effects).expect("effects serialize");

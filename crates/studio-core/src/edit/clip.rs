@@ -272,8 +272,57 @@ pub(super) fn set_color_nodes(
             ));
         }
     }
+    manage_for(p, clip_id, nodes);
     for_each_clip_mut(p, &[clip_id], |clip| {
         clip.color_nodes = nodes.to_vec();
+    });
+    Ok(())
+}
+
+/// Give the sequence a clip is in a timeline colour space, if a chain about to be
+/// written on that clip needs one and it has none.
+///
+/// A sequence is graded from the moment one of its clips does something to its colour:
+/// correctors and white balance are defined against the timeline colour space, and
+/// `validate` refuses a chain that does something in a sequence without one. Laying in
+/// footage that is already Rec.709 does not grade it, so the sequence stays as it was
+/// and renders exactly as it did.
+fn manage_for(p: &mut Project, clip_id: ClipId, nodes: &[crate::color::ColorNode]) {
+    if !crate::color::needs_timeline_color(nodes) {
+        return;
+    }
+    let Some(sequence_id) = p
+        .find_clip(clip_id)
+        .and_then(|(track, _)| p.sequence_of_track(track.id))
+        .map(|sequence| sequence.id)
+    else {
+        return;
+    };
+    if let Some(sequence) = p.sequence_mut(sequence_id) {
+        if sequence.timeline_color.is_none() {
+            sequence.timeline_color = Some(crate::color_management::TimelineColor::default());
+        }
+    }
+}
+
+/// Lay the two transforms a clip is laid in with back on it, dropping whatever grade
+/// was on it. What the UI's "reset" does, and how a caller that has made a mess of a
+/// chain gets back to a picture that is simply converted.
+pub(super) fn reset_color(p: &mut Project, clip_id: ClipId) -> Result<(), EditError> {
+    ensure_kind(p, &[clip_id], TrackKind::Video)?;
+    ensure_clips_unlocked(p, &[clip_id])?;
+    let (_, clip) = p
+        .find_clip(clip_id)
+        .ok_or_else(|| super::not_found("clip", clip_id))?;
+    let media_id = clip.source.media_id();
+    let source = p
+        .media(media_id)
+        .ok_or_else(|| super::not_found("media", media_id))?
+        .source_encoding();
+    let nodes = crate::color::starting_chain(source);
+    manage_for(p, clip_id, &nodes);
+    for_each_clip_mut(p, &[clip_id], |clip| {
+        clip.color_nodes = nodes.clone();
     });
     Ok(())
 }

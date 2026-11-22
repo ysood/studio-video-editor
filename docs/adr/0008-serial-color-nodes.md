@@ -336,12 +336,20 @@ YRGB), which is how the grades this is built for are made:
   space before any. One sequence-wide setting could not be right for a camera clip
   graded in DaVinci Wide Gamut and a phone clip graded in Rec.709 on the same timeline,
   so the setting has no control in the interface; the chain says it.
-- A clip arrives on the color page with CST IN and CST OUT already in place. A Sony
-  S-Log3 clip, known from its camera's metadata, goes into DaVinci Wide Gamut /
-  Intermediate and out to Rec.709 / Rec.709-A with its highlights rolled off. A clip
-  that says nothing about itself (a phone clip, a graphic) is taken as Rec.709 /
-  Rec.709-A on both sides of both, so its transforms change nothing and it is graded
-  where it already is. A chain emptied on purpose stays empty.
+- A clip is laid in with CST IN and CST OUT already in place, by the edit that puts it
+  on the timeline, so it plays converted before anybody opens the color page and an
+  agent that grades edits a chain rather than having to know to build one. A Sony
+  S-Log3 clip, known from its camera's metadata as the file was probed, goes into
+  DaVinci Wide Gamut / Intermediate and out to Rec.709 / Rec.709-A with its highlights
+  rolled off. A clip that says nothing about itself (a phone clip, a graphic) is taken
+  as Rec.709 / Rec.709-A on both sides of both, so its transforms change nothing and it
+  is graded where it already is.
+- A node that converts a space to itself, or a look with no file, costs nothing: it is
+  passed over when a table is baked and when a cut is copied rather than encoded, so
+  footage nobody has graded renders exactly as it did before it was laid in with
+  transforms. For the same reason a sequence is only given a timeline color space when
+  one of its clips carries a node that needs one, and a chain emptied on purpose stays
+  empty.
 
 The lists are short on purpose, and every definition is published:
 

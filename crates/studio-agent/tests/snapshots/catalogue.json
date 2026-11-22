@@ -198,6 +198,57 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Lays the transforms a clip is laid in with back on it, throwing away the grade\non it: a colour space transform from what the clip was shot in to where it is\ngraded, and one out to Rec.709. Log footage is graded in DaVinci Wide Gamut /\nIntermediate; anything else is graded as it is, and both transforms convert\nnothing.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Lays the transforms a clip is laid in with back on it, throwing away the grade\non it: a colour space transform from what the clip was shot in to where it is\ngraded, and one out to Rec.709. Log footage is graded in DaVinci Wide Gamut /\nIntermediate; anything else is graded as it is, and both transforms convert\nnothing.",
+        "properties": {
+          "clipId": {
+            "description": "The picture clip to lay back out. A clip, by id, by the track and time it covers such as V1@00:00:12:00, or by its position along a track such as V1#3.",
+            "type": [
+              "string"
+            ]
+          },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sequence": {
+            "description": "Id or name of the sequence the addresses here are in, such as V1#3 or a timecode. Left out, the project's first sequence. Not needed for ids, which name their own sequence.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "clipId"
+        ],
+        "type": "object"
+      },
+      "name": "clip.reset_color",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Lay a clip's color transforms back on it"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "openWorld": false,
@@ -5215,5 +5266,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "5.0.0"
+  "version": "5.1.0"
 }

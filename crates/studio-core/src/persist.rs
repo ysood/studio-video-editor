@@ -468,6 +468,11 @@ fn migrate(value: &mut Value, from: u32) {
                 clip.entry("ramp").or_insert_with(|| Value::from(0));
             });
         }
+        // v26 records on each file what its camera said it was shot in, and lays a
+        // clip in with a transform in and a transform out. Nothing already written
+        // changes: a file in the bin says nothing about its camera until it is probed
+        // again, and a clip already in a timeline keeps the chain it has, which on an
+        // ungraded clip is none and passes the picture through either way.
         // v17 adds Rec.709-A as a space a conversion or a LUT can name. Nothing
         // already written names it.
         // v16 adds a managed delivery encoded for macOS (Rec.709-A). Nothing already
@@ -506,15 +511,16 @@ fn migrate_v3_to_v4(value: &mut Value) {
 /// are not kept looking the same across this: the picture path itself changed.
 fn migrate_v22_to_v23(value: &mut Value) {
     // (colour space, gamma) for each of the old combined spaces.
-    fn pair(old: Option<&str>) -> Option<(&'static str, &'static str)> {
-        Some(match old? {
+    fn pair(old: Option<&str>) -> Option<(String, String)> {
+        let (space, gamma) = match old? {
             "sonySLog3SGamut3Cine" => ("sGamut3Cine", "sLog3"),
             "sonySLog3SGamut3" => ("sGamut3", "sLog3"),
             "finishedRec709" => ("rec709", "gamma24"),
             "srgbGraphic" => ("rec709", "srgb"),
             "rec709A" => ("rec709", "rec709A"),
             _ => ("daVinciWideGamut", "daVinciIntermediate"),
-        })
+        };
+        Some((space.to_string(), gamma.to_string()))
     }
     if let Some(sequences) = value["sequences"].as_array_mut() {
         for sequence in sequences.iter_mut().filter_map(Value::as_object_mut) {
@@ -534,24 +540,37 @@ fn migrate_v22_to_v23(value: &mut Value) {
             .into_iter()
             .flatten();
         // What the chain is in as it goes: a camera's S-Log3 until a conversion says.
-        let mut arriving = ("sGamut3Cine", "sLog3");
+        let mut arriving = ("sGamut3Cine".to_string(), "sLog3".to_string());
         for node in nodes {
             let Some(op) = node.get_mut("operation").and_then(Value::as_object_mut) else {
                 continue;
             };
             match op.get("type").and_then(Value::as_str) {
                 Some("conversion") => {
-                    let input = pair(op.get("input").and_then(Value::as_str)).unwrap_or(arriving);
-                    let output = pair(op.get("output").and_then(Value::as_str))
-                        .unwrap_or(("daVinciWideGamut", "daVinciIntermediate"));
+                    // A node already written with a space and a gamma on each side is
+                    // not an old node: a document saved by a later build and labelled
+                    // with an old version reaches this, and rewriting it would throw
+                    // away what it says. What it leaves behind is still followed.
+                    let named = |key: &str| op.get(key).and_then(Value::as_str).map(str::to_string);
+                    if let (Some(space), Some(gamma)) = (named("outputSpace"), named("outputGamma"))
+                    {
+                        arriving = (space, gamma);
+                        continue;
+                    }
+                    let input =
+                        pair(op.get("input").and_then(Value::as_str)).unwrap_or(arriving.clone());
+                    let output = pair(op.get("output").and_then(Value::as_str)).unwrap_or((
+                        "daVinciWideGamut".to_string(),
+                        "daVinciIntermediate".to_string(),
+                    ));
                     // Into Rec.709 from anything wider is where highlights need room.
                     let mapped = output.0 == "rec709" && input.0 != "rec709";
                     op.remove("input");
                     op.remove("output");
                     op.insert("inputSpace".into(), input.0.into());
                     op.insert("inputGamma".into(), input.1.into());
-                    op.insert("outputSpace".into(), output.0.into());
-                    op.insert("outputGamma".into(), output.1.into());
+                    op.insert("outputSpace".into(), output.0.clone().into());
+                    op.insert("outputGamma".into(), output.1.clone().into());
                     op.insert(
                         "toneMapping".into(),
                         if mapped { "simple" } else { "none" }.into(),

@@ -66,8 +66,35 @@ pub(super) fn set_input_profile(
         .as_mut()
         .ok_or_else(|| invalid("a source color profile requires a video or still image"))?;
     let mut color = video.color.unwrap_or_default();
+    let was = crate::color_management::source_of(color.profile());
     color.input_override = profile;
+    let now = crate::color_management::source_of(color.profile());
     video.color = (color != Default::default()).then_some(color);
+    // A clip of this file that nobody has graded yet was laid in with transforms that
+    // start where the file was then taken to have been shot. Being told otherwise is
+    // usually a correction made just after import, so those two transforms follow it;
+    // a chain anybody has touched is left exactly as it is.
+    if was != now {
+        for sequence in p.sequences.iter_mut() {
+            let mut grades = false;
+            for clip in sequence
+                .tracks
+                .iter_mut()
+                .flat_map(|track| track.clips.iter_mut())
+                .filter(|clip| clip.source.media_id() == media_id)
+            {
+                if let Some(relaid) = crate::color::relaid(&clip.color_nodes, was, now) {
+                    grades |= crate::color::needs_timeline_color(&relaid);
+                    clip.color_nodes = relaid;
+                }
+            }
+            // Log footage now converts, and a conversion is graded against the
+            // sequence's timeline colour space, so the sequence has one from here on.
+            if grades && sequence.timeline_color.is_none() {
+                sequence.timeline_color = Some(crate::color_management::TimelineColor::default());
+            }
+        }
+    }
     Ok(())
 }
 

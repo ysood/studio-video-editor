@@ -80,10 +80,10 @@ pub(crate) fn bake_for(
     encoding: Encoding,
 ) -> Result<Option<(Bake, String)>, RenderError> {
     let decoding = decoding(media)?;
-    let nodes: Vec<_> = clip
-        .color_nodes
-        .iter()
-        .filter(|node| node.enabled)
+    // Only the nodes that do something. A clip is laid in with a transform in and a
+    // transform out, and on footage that is already Rec.709 both convert a space to
+    // itself: nothing to bake, and nothing to read a table for.
+    let nodes: Vec<_> = crate::color::effective(&clip.color_nodes)
         .cloned()
         .collect();
     let effects = baked_effects(clip);

@@ -186,14 +186,7 @@ impl Project {
                 if !timing_ok(clip, track.kind) {
                     return Err(ValidationError::InvalidTiming { clip: clip.id });
                 }
-                let managed_node = clip.color_nodes.iter().any(|n| {
-                    matches!(
-                        n.operation,
-                        crate::color::ColorOperation::Conversion { .. }
-                            | crate::color::ColorOperation::Serial { .. }
-                            | crate::color::ColorOperation::Look { .. }
-                    )
-                });
+                let managed_node = crate::color::needs_timeline_color(&clip.color_nodes);
                 if !effects_ok(clip, track.kind)
                     || (managed_node && sequence.timeline_color.is_none())
                 {

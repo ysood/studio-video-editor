@@ -101,7 +101,7 @@ pub fn parse(json: &str, path: &Path, fingerprint: Fingerprint) -> Result<MediaA
         .iter()
         .find(|s| s.codec_type.as_deref() == Some("audio"));
 
-    let video = video_stream.and_then(video_info);
+    let video = video_stream.and_then(|s| video_info(s, path));
     let audio = audio_stream.and_then(audio_info);
     if video.is_none() && audio.is_none() {
         return Err(ProbeError::NoStreams);
@@ -155,7 +155,7 @@ pub fn parse(json: &str, path: &Path, fingerprint: Fingerprint) -> Result<MediaA
     })
 }
 
-fn video_info(s: &Stream) -> Option<VideoInfo> {
+fn video_info(s: &Stream, path: &Path) -> Option<VideoInfo> {
     let width = s.width.filter(|w| *w > 0)?;
     let height = s.height.filter(|h| *h > 0)?;
     // avg_frame_rate is the real cadence for VFR phone footage; r_frame_rate is the
@@ -173,6 +173,7 @@ fn video_info(s: &Stream) -> Option<VideoInfo> {
         matrix: ColorMatrix::from_probe(s.color_space.as_deref()),
         range: ColorRange::from_probe(s.color_range.as_deref()),
         input_override: None,
+        camera: crate::color_management::camera_profile(path),
     };
     Some(VideoInfo {
         rotation: s

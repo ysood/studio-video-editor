@@ -425,6 +425,15 @@ pub enum EditCommand {
         /// The previously read chain, if the edit should refuse intervening changes.
         expected: Option<Vec<crate::color::ColorNode>>,
     },
+    /// Lays the transforms a clip is laid in with back on it, throwing away the grade
+    /// on it: a colour space transform from what the clip was shot in to where it is
+    /// graded, and one out to Rec.709. Log footage is graded in DaVinci Wide Gamut /
+    /// Intermediate; anything else is graded as it is, and both transforms convert
+    /// nothing.
+    ResetClipColor {
+        /// The picture clip to lay back out.
+        clip_id: ClipId,
+    },
     /// Puts an effect on clips, or changes the one of that kind they already have: a
     /// clip has at most one of each. Picture effects go on clips on video tracks and
     /// sound effects on clips on audio tracks. Numbers out of range are clamped.
@@ -487,6 +496,7 @@ impl EditCommand {
             EditCommand::SetClipsBlend { .. } => "SetClipsBlend",
             EditCommand::SetClipsGain { .. } => "SetClipsGain",
             EditCommand::SetClipColorNodes { .. } => "SetClipColorNodes",
+            EditCommand::ResetClipColor { .. } => "ResetClipColor",
             EditCommand::SetClipsEffect { .. } => "SetClipsEffect",
             EditCommand::RemoveClipsEffect { .. } => "RemoveClipsEffect",
             EditCommand::UnlinkClips { .. } => "UnlinkClips",
@@ -526,6 +536,7 @@ impl EditCommand {
             EditCommand::SetClipsBlend { .. } => "Change blend mode",
             EditCommand::SetClipsGain { .. } => "Change level",
             EditCommand::SetClipColorNodes { .. } => "Edit color nodes",
+            EditCommand::ResetClipColor { .. } => "Reset color nodes",
             EditCommand::SetClipsEffect { .. } => "Change effect",
             EditCommand::RemoveClipsEffect { .. } => "Remove effect",
             EditCommand::UnlinkClips { .. } => "Unlink",
@@ -713,6 +724,7 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             nodes,
             expected,
         } => clip::set_color_nodes(p, *clip_id, nodes, expected.as_deref())?,
+        EditCommand::ResetClipColor { clip_id } => clip::reset_color(p, *clip_id)?,
         EditCommand::SetClipsEffect { clip_ids, effect } => clip::set_effect(p, clip_ids, effect)?,
         EditCommand::RemoveClipsEffect { clip_ids, kind } => {
             clip::remove_effect(p, clip_ids, *kind)?

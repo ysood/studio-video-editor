@@ -105,7 +105,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
         ("keyframes", json!([])),
         ("gain", json!(0)),
         ("effects", json!([])),
-        ("colorNodes", json!([])),
+        ("graded", json!(false)),
         ("hasTransform", json!(false)),
     ] {
         let Some(value) = full.get(key).filter(|v| **v != ordinary) else {
@@ -122,7 +122,7 @@ fn shape(clip: Value, detail: Detail) -> Value {
         };
         // And keyframes are how many there are, which is enough to say the clip moves.
         let value = match (key, &value) {
-            ("keyframes" | "colorNodes", Value::Array(keys)) => json!(keys.len()),
+            ("keyframes", Value::Array(keys)) => json!(keys.len()),
             _ => value,
         };
         out.insert(key.to_string(), value);
