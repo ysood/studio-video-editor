@@ -81,7 +81,16 @@ pub fn start(app: &AppHandle) {
             let Ok(stream) = stream else { continue };
             let app = app.clone();
             thread::spawn(move || {
-                if let Err(error) = converse(&app, stream) {
+                let window = Studio {
+                    app: &app,
+                    switches: &app.state::<ToolPolicy>(),
+                    reach: Reach {
+                        document: &app.state::<Document>(),
+                        jobs: &app.state::<Jobs>(),
+                        toolchain: &app.state::<Toolchain>(),
+                    },
+                };
+                if let Err(error) = converse(&window, stream) {
                     eprintln!("studio: a client went away: {error}");
                 }
             });
@@ -99,9 +108,24 @@ struct Hello {
     structured_only: bool,
 }
 
-/// The project this window has open, if it has one.
-fn open_project(document: &Document) -> Option<PathBuf> {
-    document.session().as_ref()?.path.clone()
+/// What the conversation needs from the window it is driving.
+///
+/// One trait, so that everything above it (the socket, the greeting, the protocol and
+/// the saving) can be tested without an app to run: the real implementation is the
+/// only part that needs one, and it is four lines of handing work to `agent::run`.
+trait Window {
+    /// The project this window has open, if it has one.
+    fn open_project(&self) -> Option<PathBuf>;
+
+    /// Which tools the person has switched on. Asked each time, because they can
+    /// change it while a client is connected.
+    fn policy(&self) -> Policy;
+
+    /// Run one tool, as a pane in the window would.
+    fn call(&self, name: &str, arguments: Value) -> Result<Reply, ToolError>;
+
+    /// Write the open project to its file.
+    fn save(&self) -> Result<(), String>;
 }
 
 /// Whether this window is the right place for work on `wanted`, and what to say when
@@ -125,7 +149,7 @@ fn serving(wanted: &Path, open: Option<&Path>) -> Result<(), String> {
 /// reaches this socket because it found the project locked, and saying which project
 /// it means is how a client that raced the person switching documents is told so
 /// instead of quietly editing the wrong one.
-fn converse(app: &AppHandle, stream: UnixStream) -> std::io::Result<()> {
+fn converse<W: Window>(window: &W, stream: UnixStream) -> std::io::Result<()> {
     let out = Arc::new(Mutex::new(stream.try_clone()?));
     // The same reader throughout: it may have read past the first line already, and a
     // second one over the same socket would lose whatever it had buffered.
@@ -144,8 +168,7 @@ fn converse(app: &AppHandle, stream: UnixStream) -> std::io::Result<()> {
         }
     };
     let wanted = PathBuf::from(&hello.project);
-    let document = app.state::<Document>();
-    if let Err(why) = serving(&wanted, open_project(&document).as_deref()) {
+    if let Err(why) = serving(&wanted, window.open_project().as_deref()) {
         return emit(&out, &json!({ "error": why }));
     }
     emit(&out, &json!({ "serving": hello.project }))?;
@@ -162,18 +185,9 @@ fn converse(app: &AppHandle, stream: UnixStream) -> std::io::Result<()> {
         thread::spawn(move || read_messages(reader, &sender, &inflight, &out));
     }
 
-    let jobs = app.state::<Jobs>();
-    let toolchain = app.state::<Toolchain>();
-    let switches = app.state::<ToolPolicy>();
-    let mut attached = Attached {
-        app,
-        switches: &switches,
-        reach: Reach {
-            document: &document,
-            jobs: &jobs,
-            toolchain: &toolchain,
-        },
-        serving: wanted,
+    let mut calls = Calls {
+        window,
+        serving: &wanted,
         changed: false,
     };
 
@@ -186,16 +200,16 @@ fn converse(app: &AppHandle, stream: UnixStream) -> std::io::Result<()> {
                     inflight.finish(id.as_ref());
                     continue;
                 }
-                attached.changed = false;
-                let mut reply = mcp::answer(&mut attached, envelope, &message);
-                if attached.changed {
+                calls.changed = false;
+                let mut reply = mcp::answer(&mut calls, envelope, &message);
+                if calls.changed {
                     // Saved before the call is answered, so a client is never told a
                     // change was made and then finds the file without it. The window
                     // hears about the save too, which is what puts its own unsaved
                     // mark away.
-                    if let Err(error) = save_as(None, app, &document, Source::Agent) {
+                    if let Err(why) = window.save() {
                         if let Some(result) = reply.as_mut().and_then(|r| r.get_mut("result")) {
-                            mcp::unsaved(result, &error.message);
+                            mcp::unsaved(result, &why);
                         }
                     }
                 }
@@ -215,55 +229,182 @@ fn converse(app: &AppHandle, stream: UnixStream) -> std::io::Result<()> {
 }
 
 /// A client driving the open window, as the protocol layer sees it.
-struct Attached<'a> {
-    app: &'a AppHandle,
-    switches: &'a ToolPolicy,
-    reach: Reach<'a>,
+struct Calls<'a, W> {
+    window: &'a W,
     /// The project this client greeted us about. Checked again on every call, because
     /// the person can close it or open another while a client is connected.
-    serving: PathBuf,
+    serving: &'a Path,
     /// Whether the last call changed the document, and so has to be saved.
     changed: bool,
 }
 
-impl Attached<'_> {
-    /// Refuse a call once the window has moved on to something else. Said as a
-    /// refusal rather than by closing the socket, so a client hears why and can go
-    /// back to opening the file itself.
-    fn still_serving(&self) -> Result<(), ToolError> {
-        let open = open_project(self.reach.document);
-        serving(&self.serving, open.as_deref()).map_err(|why| {
+impl<W: Window> Runner for Calls<'_, W> {
+    fn policy(&self) -> Policy {
+        self.window.policy()
+    }
+
+    fn call(&mut self, name: &str, arguments: Value) -> Result<Reply, ToolError> {
+        // Refused rather than answered, and said as a refusal rather than by closing
+        // the socket, so a client hears why and can go back to opening the file itself.
+        serving(self.serving, self.window.open_project().as_deref()).map_err(|why| {
             ToolError::new(
                 ToolErrorCode::Host,
                 format!("{why}, so {} is yours to open now", self.serving.display()),
                 0,
             )
             .with_remedy("reconnect, or open the project file directly")
-        })
+        })?;
+        let reply = self.window.call(name, arguments)?;
+        self.changed = reply.changed;
+        Ok(reply)
     }
 }
 
-impl Runner for Attached<'_> {
+/// The window itself.
+struct Studio<'a> {
+    app: &'a AppHandle,
+    switches: &'a ToolPolicy,
+    reach: Reach<'a>,
+}
+
+impl Window for Studio<'_> {
+    fn open_project(&self) -> Option<PathBuf> {
+        self.reach.document.session().as_ref()?.path.clone()
+    }
+
     fn policy(&self) -> Policy {
         agent::policy(self.app, self.switches)
     }
 
-    fn call(&mut self, name: &str, arguments: Value) -> Result<Reply, ToolError> {
-        self.still_serving()?;
+    fn call(&self, name: &str, arguments: Value) -> Result<Reply, ToolError> {
         // The revision travels inside the arguments over this carrier, as it does over
         // the other one, so there is none to pass beside them.
         let reply = agent::run(name, arguments, None, self.app, self.switches, self.reach)?;
-        self.changed = reply.snapshot.is_some();
         Ok(Reply {
             result: reply.result,
-            changed: self.changed,
+            changed: reply.snapshot.is_some(),
         })
+    }
+
+    fn save(&self) -> Result<(), String> {
+        save_as(None, self.app, self.reach.document, Source::Agent)
+            .map(|_| ())
+            .map_err(|error| error.message)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// A window, without an app: it records what it was asked and answers plausibly.
+    struct Fake {
+        open: Mutex<Option<PathBuf>>,
+        /// What happened, in order: a call by name, or a save.
+        log: Mutex<Vec<String>>,
+        /// Whether a call is to report having changed the document.
+        changes: AtomicBool,
+        /// Why saving fails, when it is to fail.
+        save_fails: Option<String>,
+        switched_on: Vec<String>,
+        switched_off: Vec<String>,
+    }
+
+    impl Fake {
+        fn with(open: Option<&str>) -> Self {
+            Self {
+                open: Mutex::new(open.map(PathBuf::from)),
+                log: Mutex::new(Vec::new()),
+                changes: AtomicBool::new(true),
+                save_fails: None,
+                switched_on: Vec::new(),
+                switched_off: Vec::new(),
+            }
+        }
+    }
+
+    impl Window for Fake {
+        fn open_project(&self) -> Option<PathBuf> {
+            self.open.lock().unwrap().clone()
+        }
+
+        fn policy(&self) -> Policy {
+            let mut policy = Policy::new(studio_agent::Surface::InApp);
+            policy.also = self.switched_on.clone();
+            policy.except = self.switched_off.clone();
+            policy
+        }
+
+        fn call(&self, name: &str, _arguments: Value) -> Result<Reply, ToolError> {
+            self.log.lock().unwrap().push(name.to_string());
+            Ok(Reply {
+                result: json!({ "revision": 7, "did": "whatever was asked" }),
+                changed: self.changes.load(Ordering::SeqCst),
+            })
+        }
+
+        fn save(&self) -> Result<(), String> {
+            self.log.lock().unwrap().push("save".into());
+            match &self.save_fails {
+                Some(why) => Err(why.clone()),
+                None => Ok(()),
+            }
+        }
+    }
+
+    /// A client on the other end of a real socket, talking to `converse`.
+    struct Client {
+        write: UnixStream,
+        read: BufReader<UnixStream>,
+    }
+
+    impl Client {
+        /// Start a conversation against `window`, and hand back the client's end and
+        /// the thread serving it.
+        fn to(window: &Arc<Fake>) -> (Self, thread::JoinHandle<()>) {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let window = Arc::clone(window);
+            let serving = thread::spawn(move || {
+                converse(&*window, theirs).unwrap();
+            });
+            let client = Client {
+                read: BufReader::new(ours.try_clone().unwrap()),
+                write: ours,
+            };
+            (client, serving)
+        }
+
+        fn say(&mut self, message: &Value) {
+            writeln!(self.write, "{message}").unwrap();
+        }
+
+        fn heard(&mut self) -> Value {
+            let mut line = String::new();
+            self.read.read_line(&mut line).unwrap();
+            serde_json::from_str(&line).unwrap()
+        }
+
+        fn greet(&mut self, project: &str) -> Value {
+            self.say(&json!({ "project": project }));
+            self.heard()
+        }
+
+        fn call(&mut self, name: &str) -> Value {
+            self.say(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": name, "arguments": {} },
+            }));
+            self.heard()
+        }
+
+        /// Hang up, which is how a conversation ends.
+        fn leave(self) {
+            drop(self.write);
+            drop(self.read);
+        }
+    }
 
     #[test]
     fn a_window_serves_only_the_project_the_client_came_for() {
@@ -281,5 +422,140 @@ mod tests {
 
         let why = serving(wanted, None).expect_err("no project at all");
         assert!(why.contains("no project"), "{why}");
+    }
+
+    #[test]
+    fn a_greeting_for_a_project_this_window_does_not_have_is_turned_away() {
+        let window = Arc::new(Fake::with(Some("/work/Other.studio")));
+        let (mut client, serving) = Client::to(&window);
+        let answer = client.greet("/work/Cut.studio");
+        assert!(
+            answer["error"].as_str().unwrap().contains("Other.studio"),
+            "{answer}"
+        );
+        client.leave();
+        serving.join().unwrap();
+        assert!(
+            window.log.lock().unwrap().is_empty(),
+            "nothing should have been run"
+        );
+    }
+
+    #[test]
+    fn a_call_runs_in_the_window_and_is_saved_before_it_is_answered() {
+        let window = Arc::new(Fake::with(Some("/work/Cut.studio")));
+        let (mut client, serving) = Client::to(&window);
+        assert_eq!(
+            client.greet("/work/Cut.studio")["serving"],
+            "/work/Cut.studio"
+        );
+
+        let answer = client.call("clip.set_speed");
+        assert_eq!(answer["result"]["isError"], json!(false));
+        assert_eq!(answer["result"]["structuredContent"]["revision"], json!(7));
+
+        client.leave();
+        serving.join().unwrap();
+        // Reading the answer means the save had already happened: the answer is
+        // written after it, so a client is never told of a change it would not find.
+        assert_eq!(*window.log.lock().unwrap(), vec!["clip.set_speed", "save"]);
+    }
+
+    #[test]
+    fn a_call_that_changed_nothing_is_not_saved() {
+        let mut fake = Fake::with(Some("/work/Cut.studio"));
+        fake.changes = AtomicBool::new(false);
+        let window = Arc::new(fake);
+        let (mut client, serving) = Client::to(&window);
+        client.greet("/work/Cut.studio");
+        client.call("query.overview");
+        client.leave();
+        serving.join().unwrap();
+        assert_eq!(*window.log.lock().unwrap(), vec!["query.overview"]);
+    }
+
+    #[test]
+    fn a_change_that_could_not_be_saved_is_said_to_have_failed() {
+        let mut fake = Fake::with(Some("/work/Cut.studio"));
+        fake.save_fails = Some("the disk is full".into());
+        let (mut client, serving) = Client::to(&Arc::new(fake));
+        client.greet("/work/Cut.studio");
+        let answer = client.call("clip.set_speed");
+        // The edit happened in the window and is not on disk, which is a failure of
+        // the call: a client that read success would go on as if its work were kept.
+        assert_eq!(answer["result"]["isError"], json!(true));
+        let said = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("the disk is full"), "{said}");
+        client.leave();
+        serving.join().unwrap();
+    }
+
+    #[test]
+    fn closing_the_project_refuses_the_next_call_instead_of_editing_another() {
+        let window = Arc::new(Fake::with(Some("/work/Cut.studio")));
+        let (mut client, serving) = Client::to(&window);
+        client.greet("/work/Cut.studio");
+        assert_eq!(
+            client.call("clip.set_speed")["result"]["isError"],
+            json!(false)
+        );
+
+        // The person closes it and opens something else, mid-conversation.
+        *window.open.lock().unwrap() = Some(PathBuf::from("/work/Other.studio"));
+
+        let answer = client.call("clip.set_speed");
+        assert_eq!(
+            answer["result"]["isError"],
+            json!(true),
+            "the second call should have been refused: {answer}"
+        );
+        let said = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            said.contains("Other.studio"),
+            "says what is open now: {said}"
+        );
+        assert!(
+            said.contains("Cut.studio"),
+            "and what is the client's again"
+        );
+
+        client.leave();
+        serving.join().unwrap();
+        assert_eq!(
+            *window.log.lock().unwrap(),
+            vec!["clip.set_speed", "save"],
+            "the refused call never reached the window"
+        );
+    }
+
+    #[test]
+    fn the_tools_offered_are_the_ones_the_person_switched_on() {
+        let mut fake = Fake::with(Some("/work/Cut.studio"));
+        fake.switched_off = vec!["export".into()];
+        fake.switched_on = vec!["history.undo".into()];
+        let (mut client, serving) = Client::to(&Arc::new(fake));
+        client.greet("/work/Cut.studio");
+        client.say(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        let answer = client.heard();
+        let names: Vec<&str> = answer["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"query.overview"));
+        assert!(
+            !names.iter().any(|name| name.starts_with("export.")),
+            "a whole area switched off in the app is not offered here either: {names:?}"
+        );
+        // Undo can be offered at all, which is the point of attaching: a client
+        // holding a file of its own is never shown it, because there is no history
+        // there to walk. Here there is, and it is the person's own.
+        assert!(
+            names.contains(&"history.undo"),
+            "an attached client shares the window's history: {names:?}"
+        );
+        client.leave();
+        serving.join().unwrap();
     }
 }
