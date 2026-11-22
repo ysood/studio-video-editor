@@ -38,6 +38,7 @@ pub mod notes;
 pub mod queries;
 pub mod response;
 pub mod schema;
+pub mod serve;
 pub mod session;
 pub mod tool;
 

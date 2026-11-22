@@ -6,7 +6,6 @@
 //! asks, since there is nobody to send an event to.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -15,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use studio_agent::host::ImportFailure;
+use studio_agent::serve::Inflight;
 use studio_agent::{Host, JobStatus, ToolError};
 use studio_core::export::package::{self, PackagePlan};
 use studio_core::export::render::{self, RenderPlan};
@@ -59,47 +59,6 @@ impl JobState {
 
     fn running(&self) -> bool {
         matches!(self.get(), JobStatus::Running { .. })
-    }
-}
-
-/// The requests that have been read and not yet answered, and whether each has been
-/// cancelled. Shared between the thread that reads and the one that works.
-#[derive(Default)]
-pub struct Inflight(Mutex<HashMap<String, bool>>);
-
-impl Inflight {
-    // JSON ids are numbers or strings; their text form tells `1` from `"1"`.
-    fn key(id: &serde_json::Value) -> String {
-        id.to_string()
-    }
-
-    fn table(&self) -> std::sync::MutexGuard<'_, HashMap<String, bool>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// A request was read.
-    pub fn begin(&self, id: &serde_json::Value) {
-        self.table().insert(Self::key(id), false);
-    }
-
-    /// Mark a request cancelled. One that is not here (never sent, or already
-    /// answered) is ignored, so a late cancel cannot hit a later request that reuses
-    /// the id.
-    pub fn cancel(&self, id: &serde_json::Value) {
-        if let Some(cancelled) = self.table().get_mut(&Self::key(id)) {
-            *cancelled = true;
-        }
-    }
-
-    pub fn cancelled(&self, id: &serde_json::Value) -> bool {
-        self.table().get(&Self::key(id)).copied().unwrap_or(false)
-    }
-
-    /// The request is over. Says whether it was cancelled, in which case it is not
-    /// to be answered.
-    pub fn finish(&self, id: Option<&serde_json::Value>) -> bool {
-        id.and_then(|id| self.table().remove(&Self::key(id)))
-            .unwrap_or(false)
     }
 }
 
