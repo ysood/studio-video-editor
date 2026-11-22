@@ -40,6 +40,13 @@ Last verified: 2026-11-20
 Model Context Protocol server over stdio, for a caller with no window (see
 `docs/agent-api.md`).
 
+Both of them can serve, and which one does is decided by the project file rather than
+by a setting: whoever holds the claim on a project serves calls about it, and the claim
+says where its holder listens. So a client works the file itself until the app opens
+that project, and from then on its calls happen in the window, until the window closes
+it again. `src-tauri/src/attach.rs` is the app's side,
+[ADR-0010](adr/0010-the-window-serves-the-open-project.md) the reasoning.
+
 ## Rules that hold the design together
 
 1. **One owner.** Only `studio-core` changes a `Project`. The UI sends an `EditCommand` and

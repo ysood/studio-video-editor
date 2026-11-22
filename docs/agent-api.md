@@ -313,9 +313,16 @@ changing line while it works and kept folded in the transcript once it acts.
 left to their pessimistic defaults), `result(...)` for `tools/call` (`structuredContent`
 with the same JSON as text beside it, `isError` for a refusal), and `handle(...)`, which
 answers one JSON-RPC message. Nothing in it opens a socket: a server is whatever reads
-lines and passes them to `handle`.
+lines and passes them to `handle`, which is why there are two of them.
 
-`crates/studio-mcp` is that server, over stdio, with no window:
+`answer(runner, ...)` is `handle` with the running of a call left to the server, as a
+`Runner`: which tools are in play, and how to run one. The stdio server owns an editor
+and saves the file; the app runs the very call its pane runs. `studio_agent::serve`
+holds what both need around that: reading one message per line, answering `ping` and
+noting a cancellation while a long call is still going, and writing answers one at a
+time.
+
+`crates/studio-mcp` is the first server, over stdio, with no window:
 
 ```sh
 studio-mcp --project /abs/path/cut.studio [--new "Name"] [--enable NAME]... [--disable NAME]...
@@ -330,6 +337,32 @@ area exactly as the app's settings do. FFmpeg and ffprobe are found by `STUDIO_F
 ```sh
 claude mcp add studio -- /abs/path/to/studio-mcp --project /abs/path/cut.studio
 ```
+
+Add `--structured-only` for a client that reads `structuredContent`, which is most of
+them: the specification says a server should also send the same JSON as escaped text,
+and on a 24-clip timeline that second copy is more than half the answer.
+
+### Whoever holds the project serves it
+
+One rule, about the file rather than about modes, and applied per call. Usually the
+project named on the command line is the stdio server's to open. When the app has that
+same project open it holds the claim on it, the claim says where the app answers, and
+the call goes there: it happens in the window, live, on the undo stack the person is
+using, offered the tools they switched on. Close the window and the next call is served
+with no window again. There is no flag, because the project already decides it.
+
+So the claim is taken for the length of a call, not the length of the process. Opening
+the project in the app is then all a person has to do, and the stdio server reloads its
+copy when the file changed while it did not have the claim.
+
+The app's side is `src-tauri/src/attach.rs`: a socket in the app's own config folder at
+mode 0600, named in the claim so a client finds it by being refused the file rather than
+by guessing a path. A client greets it with the project it means, and a window that has
+since closed that project says so rather than editing another one. A call that changed
+something is saved before it is answered. Cancellations and progress notices do not
+cross the socket; `export.status` is how an attached client follows a render.
+[ADR-0010](adr/0010-the-window-serves-the-open-project.md) has the reasoning and what it
+costs.
 
 Two names. The catalogue's `area.verb` is a valid protocol name. Model providers'
 function calling is narrower (no dots, 64 characters), so `Tool::wire_name()` gives
