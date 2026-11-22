@@ -18,11 +18,13 @@ import {
   smartBins,
   sortLabels,
   TIMELINES_BIN,
+  TRANSITIONS_BIN,
   type BinId,
   type SortDirection,
   type SortKey,
 } from "./bins";
 import { MediaTile } from "./MediaTile";
+import { TransitionList } from "./TransitionList";
 import "./media-bin.css";
 import type { Sequence } from "../bindings/Sequence";
 import { NewSequenceDialog } from "../workspace/NewSequenceDialog";
@@ -170,6 +172,7 @@ export function MediaBinPanel() {
   const setActiveSequence = useViewport((st) => st.setActiveSequence);
   const openSequenceId = snapshot ? activeSequence(snapshot.project, activeId).id : null;
   const showingTimelines = prefs.bin === TIMELINES_BIN;
+  const showingTransitions = prefs.bin === TRANSITIONS_BIN;
   const bin = bins.find((b) => b.id === prefs.bin) ?? bins[0]!;
   const usedIds = new Set(
     snapshot ? snapshot.project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips.map((c) => c.source.mediaId))) : [],
@@ -190,6 +193,9 @@ export function MediaBinPanel() {
   const binOptions = [
     ...bins.map((b) => ({ value: b.id, label: b.name })),
     { value: TIMELINES_BIN, label: "Timelines" },
+    // By its mark alone: a sixth name is wider than the panel has room for, and the
+    // mark is the one the timeline draws on a clip that has one.
+    { value: TRANSITIONS_BIN, label: "Transitions", icon: "dissolve" as const, iconOnly: true },
   ];
 
   const removeMedia = (id: MediaId) =>
@@ -285,7 +291,9 @@ export function MediaBinPanel() {
       </PanelToolbar>
 
       <div className="bin-content">
-            {media.length === 0 && !showingTimelines ? (
+            {showingTransitions ? (
+              <TransitionList query={query} />
+            ) : media.length === 0 && !showingTimelines ? (
               <EmptyState
                 action={<IconButton icon="plus" shape="round" label="Import media" shortcut={chord("I")} onClick={importMedia} />}
               />

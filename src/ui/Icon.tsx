@@ -17,7 +17,23 @@ function spark(cx: number, cy: number, r: number): string {
   ].join("");
 }
 
+/** The frame every transition's icon is drawn in: a picture, with what crosses it inside. */
+const FRAME = <rect x="2.5" y="3.5" width="11" height="9" rx="1" />;
+
 const paths = {
+  // Transitions. Two shots crossing is the mark the timeline draws for one, a wipe is
+  // its edge with the way it travels, a push is the way the picture travels.
+  dissolve: <>{FRAME}<path d="M3 4l10 8M13 4L3 12" /></>,
+  dip: <>{FRAME}<path d="M4.5 5.5L8 10.5l3.5-5" /></>,
+  wipeLeft: <>{FRAME}<path d="M8 3.5v9M6 6.5L4.5 8 6 9.5" /></>,
+  wipeRight: <>{FRAME}<path d="M8 3.5v9M10 6.5L11.5 8 10 9.5" /></>,
+  wipeUp: <>{FRAME}<path d="M2.5 8h11M6.5 6.5L8 5l1.5 1.5" /></>,
+  wipeDown: <>{FRAME}<path d="M2.5 8h11M6.5 9.5L8 11l1.5-1.5" /></>,
+  pushLeft: <>{FRAME}<path d="M11 8H5M7 6L5 8l2 2" /></>,
+  pushRight: <>{FRAME}<path d="M5 8h6M9 6l2 2-2 2" /></>,
+  pushUp: <>{FRAME}<path d="M8 10.5v-5M6 7.5l2-2 2 2" /></>,
+  pushDown: <>{FRAME}<path d="M8 5.5v5M6 8.5l2 2 2-2" /></>,
+  iris: <>{FRAME}<circle cx="8" cy="8" r="2.5" /></>,
   // Red, green and blue lights overlapping, which is the one icon with colours of its
   // own: they are the theme's, and they add where they cross, as light does.
   grade: (

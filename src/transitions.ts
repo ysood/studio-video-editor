@@ -8,22 +8,50 @@
 import type { Clip } from "./bindings/Clip";
 import type { TransitionAlign } from "./bindings/TransitionAlign";
 import type { TransitionKind } from "./bindings/TransitionKind";
+import type { IconName } from "./ui/Icon";
 
 /** Every kind, in the order the core lists them, with what a person calls it. */
-export const TRANSITIONS: { kind: TransitionKind; title: string }[] = [
-  { kind: "crossDissolve", title: "Cross Dissolve" },
-  { kind: "dipToBlack", title: "Dip to Black" },
-  { kind: "dipToWhite", title: "Dip to White" },
-  { kind: "wipeLeft", title: "Wipe Left" },
-  { kind: "wipeRight", title: "Wipe Right" },
-  { kind: "wipeUp", title: "Wipe Up" },
-  { kind: "wipeDown", title: "Wipe Down" },
-  { kind: "pushLeft", title: "Push Left" },
-  { kind: "pushRight", title: "Push Right" },
-  { kind: "pushUp", title: "Push Up" },
-  { kind: "pushDown", title: "Push Down" },
-  { kind: "iris", title: "Iris" },
+export const TRANSITIONS: { kind: TransitionKind; title: string; icon: IconName }[] = [
+  { kind: "crossDissolve", title: "Cross Dissolve", icon: "dissolve" },
+  { kind: "dipToBlack", title: "Dip to Black", icon: "dip" },
+  { kind: "dipToWhite", title: "Dip to White", icon: "dip" },
+  { kind: "wipeLeft", title: "Wipe Left", icon: "wipeLeft" },
+  { kind: "wipeRight", title: "Wipe Right", icon: "wipeRight" },
+  { kind: "wipeUp", title: "Wipe Up", icon: "wipeUp" },
+  { kind: "wipeDown", title: "Wipe Down", icon: "wipeDown" },
+  { kind: "pushLeft", title: "Push Left", icon: "pushLeft" },
+  { kind: "pushRight", title: "Push Right", icon: "pushRight" },
+  { kind: "pushUp", title: "Push Up", icon: "pushUp" },
+  { kind: "pushDown", title: "Push Down", icon: "pushDown" },
+  { kind: "iris", title: "Iris", icon: "iris" },
 ];
+
+export const TRANSITION_DRAG_TYPE = "application/x-studio-transition";
+
+/**
+ * The transition being dragged from its panel. Browsers hide drag data until the drop,
+ * and the timeline has to know while hovering that it is a transition and which.
+ */
+export const transitionDrag: { current: TransitionKind | null } = { current: null };
+
+/**
+ * The clip a transition dropped at a frame of a track would go into: the later clip of
+ * the cut nearest that frame, among the cuts that have a clip either side. Null when
+ * the track has no such cut.
+ */
+export function cutNear(clips: Clip[], frame: number): Clip | null {
+  let best: Clip | null = null;
+  for (const clip of clips) {
+    if (!clips.some((other) => other.start + other.duration === clip.start)) continue;
+    if (!best || Math.abs(clip.start - frame) < Math.abs(best.start - frame)) best = clip;
+  }
+  return best;
+}
+
+/** Where a transition's cut is on the timeline, which is not where its clip begins. */
+export function cutOf(clip: Clip): number {
+  return clip.start + (clip.transitionIn?.cut ?? 0);
+}
 
 export function transitionTitle(kind: TransitionKind): string {
   return TRANSITIONS.find((t) => t.kind === kind)?.title ?? kind;

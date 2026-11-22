@@ -113,20 +113,25 @@ function track(kind: "video" | "audio", name: string, clips: Clip[], locked = fa
 
 const links = [id(), id(), id()];
 
+/**
+ * The three shots, on the picture track and again on the sound. The second comes in by
+ * a wipe centred on its cut at frame 96, so it begins twelve frames early, and the
+ * third by a dissolve that starts on its cut: the two ways a transition can sit.
+ */
+function shots(): Clip[] {
+  return [
+    clip(stageMedia, 0, 84, 24, links[0]),
+    { ...clip(crowdMedia, 84, 132, 12, links[1]), fadeIn: 24, transitionIn: { kind: "wipeLeft", cut: 12 } },
+    { ...clip(stageMedia, 216, 144, 120, links[2]), fadeIn: 24, transitionIn: { kind: "crossDissolve", cut: 0 } },
+  ];
+}
+
 export function sampleSnapshot(): Snapshot {
   const tracks = [
-    track("video", "V1", [
-      clip(stageMedia, 0, 96, 24, links[0]),
-      clip(crowdMedia, 96, 120, 24, links[1]),
-      clip(stageMedia, 216, 144, 120, links[2]),
-    ]),
+    track("video", "V1", shots()),
     // The title comes up and goes away, so the preview shows what a fade looks like.
     track("video", "V2", [{ ...clip(titleMedia, 12, 72, 0), fadeIn: 12, fadeOut: 18 }]),
-    track("audio", "A1", [
-      clip(stageMedia, 0, 96, 24, links[0]),
-      clip(crowdMedia, 96, 120, 24, links[1]),
-      clip(stageMedia, 216, 144, 120, links[2]),
-    ]),
+    track("audio", "A1", shots()),
     track("audio", "A2", [clip(mixMedia, 0, 360, 48)], true),
   ];
   const opener = tracks[0]?.clips[0];

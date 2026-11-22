@@ -78,7 +78,10 @@ const segment = cn(
   // after the first collapsed to nothing and the control showed one icon. Chromium does
   // not, which is why the browser preview never showed it.
   "data-[icon-only]:w-control data-[icon-only]:px-0",
-  "data-[state=on]:bg-raised data-[state=on]:text-fg",
+  // On `aria-checked`, not `data-state`. An icon-only segment is wrapped in a tooltip,
+  // whose trigger writes its own `data-state` (open or closed) onto the same element,
+  // so a segment with a tooltip never read as on and showed no selection at all.
+  "aria-checked:bg-raised aria-checked:text-fg",
 );
 
 export interface SegmentOption {

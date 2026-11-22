@@ -5,7 +5,7 @@
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { IconName } from "../ui";
 
-export type BinId = "all" | "footage" | "audio" | "stills" | "offline" | "timelines";
+export type BinId = "all" | "footage" | "audio" | "stills" | "offline" | "timelines" | "transitions";
 
 /**
  * Sequences live in the bin beside the footage, the way timelines do in Resolve's
@@ -13,6 +13,9 @@ export type BinId = "all" | "footage" | "audio" | "stills" | "offline" | "timeli
  * the smart bins because it lists sequences rather than media.
  */
 export const TIMELINES_BIN: BinId = "timelines";
+
+/** The transitions, which like the timelines are not media but are found in the same place. */
+export const TRANSITIONS_BIN: BinId = "transitions";
 
 export type SortKey = "name" | "format" | "duration" | "modified";
 

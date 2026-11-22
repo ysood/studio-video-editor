@@ -7,7 +7,9 @@ import type { Track } from "../bindings/Track";
 import type { TrackKind } from "../bindings/TrackKind";
 import type { TrackChoice } from "../bindings/TrackChoice";
 import type { TrackId } from "../bindings/TrackId";
-import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag, trackChoice } from "../edits";
+import type { TransitionKind } from "../bindings/TransitionKind";
+import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag, setTransition, trackChoice } from "../edits";
+import { cutNear, cutOf, TRANSITION_DRAG_TYPE, transitionDrag, transitionTitle } from "../transitions";
 import { microsToFrames } from "../format";
 import { chord, useShortcut } from "../keyboard";
 import { useDocument, useViewport, useActiveSequence, ZOOM_MIN, ZOOM_MAX } from "../store";
@@ -343,7 +345,45 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     return { media, video, audio };
   };
 
+  // A transition from its panel, onto the cut nearest the pointer on the track under
+  // it. The ghost is drawn where the transition will be: centred on the cut.
+  const transitionTarget = (x: number, y: number) => {
+    const track = rowAt(rows, y)?.track;
+    if (!sequence || !track || track.locked) return null;
+    const clip = cutNear(track.clips, xToFrame(x, view));
+    if (!clip) return null;
+    const rate = sequence.format.frameRate;
+    const frames = clip.transitionIn ? clip.fadeIn : Math.max(1, Math.round(rate.num / rate.den));
+    return { clip, track, frames };
+  };
+
   const onDragOver = (e: React.DragEvent) => {
+    if (transitionDrag.current && e.dataTransfer.types.includes(TRANSITION_DRAG_TYPE)) {
+      const { x, y } = pointer(e);
+      const target = transitionTarget(x, y);
+      if (!target) {
+        setDrop(null);
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      const { clip, track, frames } = target;
+      setDrop({
+        ghosts: [
+          {
+            trackId: track.id,
+            start: cutOf(clip) - Math.floor(frames / 2),
+            duration: frames,
+            name: transitionTitle(transitionDrag.current),
+            kind: track.kind,
+          },
+        ],
+        start: clip.start,
+        video: { type: "skip" },
+        audio: { type: "skip" },
+      });
+      return;
+    }
     if (!project || !sequence || !e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || !mediaDrag.current) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
@@ -369,6 +409,19 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   };
 
   const onDrop = (e: React.DragEvent) => {
+    const kind = e.dataTransfer.getData(TRANSITION_DRAG_TYPE);
+    if (kind) {
+      e.preventDefault();
+      setDrop(null);
+      transitionDrag.current = null;
+      const { x, y } = pointer(e);
+      const target = transitionTarget(x, y);
+      if (target) {
+        void edit(setTransition([target.clip.id], target.frames, { kind: kind as TransitionKind }));
+        if (sequence) select(linkGroup(sequence, target.clip.id));
+      }
+      return;
+    }
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
     e.preventDefault();
     const pending = drop;
