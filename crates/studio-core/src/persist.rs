@@ -32,7 +32,15 @@ pub enum PersistError {
     #[error("project file is not valid: {0}")]
     Invalid(#[from] ValidationError),
     #[error("this project is open in {holder} (process {pid}); close it there first, so neither saves over the other")]
-    Locked { holder: String, pid: u32 },
+    Locked {
+        holder: String,
+        pid: u32,
+        /// Where the holder will answer the tool catalogue, when it does. A refusal
+        /// that carries this is not only a refusal: it is the address of whoever has
+        /// the project, which is how a client reaches the open window instead of
+        /// giving up or waiting for it to close.
+        socket: Option<String>,
+    },
 }
 
 /// A claim on a project file for as long as one program has it open.
@@ -60,6 +68,10 @@ static HELD: std::sync::Mutex<Vec<(std::path::PathBuf, std::fs::File, usize)>> =
 struct LockRecord {
     pid: u32,
     holder: String,
+    /// Set by a holder that serves the catalogue, so whoever is refused knows where to
+    /// ask. Absent on a holder that only has the file open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    socket: Option<String>,
 }
 
 impl ProjectLock {
@@ -74,6 +86,20 @@ impl ProjectLock {
 
     /// Claim `project` for this process, which calls itself `holder`.
     pub fn acquire(project: &Path, holder: &str) -> Result<Self, PersistError> {
+        Self::acquire_serving(project, holder, None)
+    }
+
+    /// Claim `project`, saying where this process answers the tool catalogue.
+    ///
+    /// The address goes in the claim rather than being worked out again by whoever
+    /// reads it: a client refused this project learns from the refusal itself where
+    /// the holder is listening, and never has to guess at a path for the running
+    /// program's platform.
+    pub fn acquire_serving(
+        project: &Path,
+        holder: &str,
+        socket: Option<&Path>,
+    ) -> Result<Self, PersistError> {
         use std::io::{Read, Seek, Write};
         let path = Self::path_for(project);
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,6 +119,7 @@ impl ProjectLock {
                 let record = serde_json::to_vec(&LockRecord {
                     pid: std::process::id(),
                     holder: holder.to_string(),
+                    socket: socket.map(|s| s.display().to_string()),
                 })?;
                 file.set_len(0)?;
                 file.rewind()?;
@@ -108,11 +135,13 @@ impl ProjectLock {
                     Some(record) => PersistError::Locked {
                         holder: record.holder,
                         pid: record.pid,
+                        socket: record.socket,
                     },
                     // Caught between the other program locking and writing its name.
                     None => PersistError::Locked {
                         holder: "another program".into(),
                         pid: 0,
+                        socket: None,
                     },
                 })
             }
@@ -717,9 +746,15 @@ mod tests {
         let project = dir.path().join("Cut.studio");
         let other = foreign_claim(&project, "studio-mcp");
         match ProjectLock::acquire(&project, "Studio") {
-            Err(PersistError::Locked { holder, pid }) => {
+            Err(PersistError::Locked {
+                holder,
+                pid,
+                socket,
+            }) => {
                 assert_eq!(holder, "studio-mcp");
                 assert_eq!(pid, 4242);
+                // A holder that only has the file open says nothing about a socket.
+                assert_eq!(socket, None);
             }
             other => panic!("should be refused, got {other:?}"),
         }
@@ -727,6 +762,35 @@ mod tests {
         drop(other);
         let lock = ProjectLock::acquire(&project, "Studio").expect("free once let go");
         drop(lock);
+    }
+
+    #[test]
+    fn a_holder_that_serves_the_catalogue_says_where_in_its_claim() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Cut.studio");
+        let socket = dir.path().join("studio.sock");
+        // Written by hand, as another process's claim: this one answers on a socket.
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(ProjectLock::path_for(&project))
+            .unwrap();
+        file.try_lock().expect("nobody holds it yet");
+        {
+            use std::io::Write;
+            let record = serde_json::json!({
+                "pid": 7, "holder": "Studio", "socket": socket.display().to_string(),
+            });
+            write!(file, "{record}").unwrap();
+        }
+        match ProjectLock::acquire(&project, "studio-mcp") {
+            Err(PersistError::Locked { socket: said, .. }) => {
+                assert_eq!(said.as_deref(), Some(socket.display().to_string().as_str()));
+            }
+            other => panic!("should be refused, got {other:?}"),
+        }
     }
 
     #[test]
