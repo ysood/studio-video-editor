@@ -188,6 +188,8 @@ pub struct Tool {
 }
 
 impl Tool {
+    /// Whether this tool may be offered to a caller of that kind at all, leaving the
+    /// switches aside. What no switch can change.
     pub fn available_on(&self, surface: Surface) -> bool {
         self.surfaces.contains(&surface)
     }

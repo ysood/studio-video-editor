@@ -9,6 +9,8 @@
 //! refusal is to try the same thing again, which for every refusal the document issues
 //! is guaranteed to fail the same way, because applying a command is deterministic.
 
+use crate::tool::{Surface, Tool};
+use crate::Policy;
 use serde::Serialize;
 use serde_json::Value;
 use studio_core::edit::EditError;
@@ -163,16 +165,43 @@ impl ToolError {
         Self::new(ToolErrorCode::BadArguments, why, revision)
     }
 
-    /// The tool exists and is switched off for this caller.
-    pub fn not_available(name: &str, revision: u64) -> Self {
+    /// The tool exists and this caller may not call it.
+    ///
+    /// Two answers, because a caller sent after a switch that cannot be thrown is
+    /// worse off than one told plainly that there is none. A tool switched off can be
+    /// switched on, and where that is done depends on who is asking: a client driving
+    /// the open window is held to the person's own settings, and its own command line
+    /// has nothing to do with it. A tool that is not offered on this surface at all
+    /// cannot be switched on anywhere, and saying otherwise sends somebody to a
+    /// settings page to look for a switch that is not there.
+    pub fn not_available(tool: &Tool, policy: &Policy, revision: u64) -> Self {
+        let offered_here = tool.available_on(policy.surface);
+        let what = if offered_here {
+            "is not switched on here"
+        } else {
+            "is not offered here"
+        };
+        let remedy = match (offered_here, policy.surface) {
+            (true, Surface::InApp) => {
+                "use one of the tools you were offered. A person switches this one on under Workspace > Assistant Tools in the app".to_string()
+            }
+            (true, Surface::External) => {
+                "use one of the tools you were offered. A person switches this one on with --enable when the server is started".to_string()
+            }
+            // Nothing switches it on, so the remedy is the other way of getting it
+            // done rather than a switch. Undo is the whole of this case today: there
+            // is no shared history to walk in a process holding its own file.
+            (false, _) => format!(
+                "use one of the tools you were offered; no switch adds {}, so ask the person to do it in the app",
+                tool.name
+            ),
+        };
         Self::new(
             ToolErrorCode::NotAvailable,
-            format!("{name} is not switched on here"),
+            format!("{} {what}", tool.name),
             revision,
         )
-        .with_remedy(
-            "use one of the tools you were offered. A person switches this one on: under Workspace > Assistant Tools in the app, or with --enable when the server is started",
-        )
+        .with_remedy(remedy)
     }
 
     pub fn host(why: impl Into<String>, revision: u64) -> Self {
@@ -181,5 +210,57 @@ impl ToolError {
 
     pub fn busy(why: impl Into<String>, revision: u64) -> Self {
         Self::new(ToolErrorCode::Busy, why, revision).retryable()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(name: &str) -> Tool {
+        crate::find(name).expect("a tool by that name")
+    }
+
+    #[test]
+    fn a_switch_that_can_be_thrown_is_pointed_at_where_it_lives() {
+        // Switched off by the person, in the app: theirs to switch back on, and a
+        // client attached to the window is held to the same setting however it was
+        // started, so its own command line is not the answer.
+        let mut policy = Policy::new(Surface::InApp);
+        policy.except = vec!["export".into()];
+        let refused = ToolError::not_available(&tool("export.render"), &policy, 3);
+        let remedy = refused.remedy.unwrap();
+        assert!(remedy.contains("Assistant Tools"), "{remedy}");
+        assert!(
+            !remedy.contains("--enable"),
+            "a flag the window would ignore: {remedy}"
+        );
+
+        // The same tool off in a server holding its own file: started with a flag, so
+        // that is what turns it on.
+        let mut policy = Policy::new(Surface::External);
+        policy.except = vec!["export".into()];
+        let refused = ToolError::not_available(&tool("export.render"), &policy, 3);
+        let remedy = refused.remedy.unwrap();
+        assert!(remedy.contains("--enable"), "{remedy}");
+        assert!(!remedy.contains("Assistant Tools"), "{remedy}");
+    }
+
+    #[test]
+    fn a_tool_no_switch_can_reach_does_not_send_anybody_looking_for_one() {
+        // Undo is not offered to a caller holding its own file, and no setting and no
+        // flag changes that: there is no shared history there to walk. Being told to
+        // try --enable would send its person to a flag that does nothing.
+        let policy = Policy::new(Surface::External);
+        let refused = ToolError::not_available(&tool("history.undo"), &policy, 0);
+        assert!(
+            refused.message.contains("not offered"),
+            "not the same thing as switched off: {}",
+            refused.message
+        );
+        let remedy = refused.remedy.unwrap();
+        assert!(!remedy.contains("--enable"), "{remedy}");
+        assert!(!remedy.contains("Assistant Tools"), "{remedy}");
+        assert!(remedy.contains("no switch"), "{remedy}");
     }
 }

@@ -156,7 +156,7 @@ fn one(ctx: &Context<'_>, scratch: &mut Editor, step: &Step) -> Result<crate::Ou
     }
     // A batch is not a way round the switch: what is off alone is off in a run.
     if !ctx.policy.allows(&tool) {
-        return Err(ToolError::not_available(&tool.name, revision));
+        return Err(ToolError::not_available(&tool, ctx.policy, revision));
     }
     let arguments = crate::checked_arguments(&tool, step.arguments.clone(), revision)?;
     // Each tool's schema allows a revision, and inside a batch it would be dropped

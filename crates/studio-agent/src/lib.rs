@@ -274,7 +274,7 @@ pub fn call(
     let revision = session.revision();
     let tool = find(name).ok_or_else(|| ToolError::unknown_tool(name, revision))?;
     if !policy.allows(&tool) {
-        return Err(ToolError::not_available(name, revision));
+        return Err(ToolError::not_available(&tool, policy, revision));
     }
     let mut arguments = checked_arguments(&tool, arguments, revision)?;
 
