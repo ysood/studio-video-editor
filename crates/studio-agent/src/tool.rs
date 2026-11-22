@@ -72,17 +72,25 @@ impl Area {
 
 /// Where a tool may be offered.
 ///
-/// Not every tool is safe everywhere. A pane inside the app is driving the document its
-/// own window is showing, with the person watching, so it may undo. A caller in another
-/// process is not: an undo there is a rewind of whatever the person was doing, and
-/// nothing in the protocol says whose edit is being undone.
+/// Not every tool is safe everywhere, and what decides it is what the caller is
+/// driving rather than which process it sits in. A caller driving the document a
+/// window is showing, with the person watching and one shared history behind it, may
+/// undo. A caller holding a project file of its own may not: there is no history to
+/// walk, and an undo would be a rewind of nobody's edit.
+///
+/// Which is why a client attached to the open window counts as `InApp` though it is
+/// another process entirely. It edits through the same session the pane
+/// edits through, so "undo that" from the client and the keystroke in the window are
+/// the same action on the same stack. The two came apart when the app learned to serve
+/// the catalogue on a socket, and the condition, not the process, is what was meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum Surface {
-    /// A pane inside the app, driving the document on screen.
+    /// Driving the document on screen, from a pane in the window or from a client
+    /// attached to it.
     InApp,
-    /// Anything in another process.
+    /// Holding a project file of its own, with no window and no history.
     External,
 }
 

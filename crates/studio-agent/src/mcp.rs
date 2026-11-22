@@ -172,6 +172,42 @@ pub fn parse_failure() -> Value {
     failure(&Value::Null, PARSE_ERROR, "the message was not valid JSON")
 }
 
+/// What a server does when a client calls a tool.
+///
+/// [`answer`] knows the protocol and nothing else. Who owns the document, whether a
+/// call is written to disk, and what else has to happen when one changes something are
+/// the server's own business, and the two servers answer differently: the one with no
+/// window owns an editor and saves the file itself, while the app runs the very call
+/// its own pane runs, so the window follows along and the undo stack is shared.
+///
+/// It is the same narrow waist [`crate::call`] is, one step further out: a server
+/// supplies these two things and gets the protocol for nothing.
+pub trait Runner {
+    /// Which tools are in play. Asked each time rather than held, because in the app
+    /// it is a setting the person can change while a client is connected.
+    fn policy(&self) -> Policy;
+
+    /// Run one tool, by the name this catalogue knows it by.
+    fn call(&mut self, name: &str, arguments: Value) -> Result<Reply, ToolError>;
+}
+
+/// A server that owns its document and does nothing else when a call changes it.
+struct Direct<'a> {
+    session: &'a mut dyn Session,
+    host: &'a dyn Host,
+    policy: &'a Policy,
+}
+
+impl Runner for Direct<'_> {
+    fn policy(&self) -> Policy {
+        self.policy.clone()
+    }
+
+    fn call(&mut self, name: &str, arguments: Value) -> Result<Reply, ToolError> {
+        crate::call(self.session, self.host, self.policy, name, arguments)
+    }
+}
+
 /// Answer one JSON-RPC message. `None` for a notification, which gets no answer.
 pub fn handle(
     session: &mut dyn Session,
@@ -187,6 +223,20 @@ pub fn handle_with(
     session: &mut dyn Session,
     host: &dyn Host,
     policy: &Policy,
+    envelope: Envelope,
+    message: &Value,
+) -> Option<Value> {
+    let mut runner = Direct {
+        session,
+        host,
+        policy,
+    };
+    answer(&mut runner, envelope, message)
+}
+
+/// Answer one JSON-RPC message, with a server that says how a call is run.
+pub fn answer<R: Runner + ?Sized>(
+    runner: &mut R,
     envelope: Envelope,
     message: &Value,
 ) -> Option<Value> {
@@ -236,7 +286,7 @@ pub fn handle_with(
             )
         }
         "ping" => response(id, json!({})),
-        "tools/list" => response(id, list(policy)),
+        "tools/list" => response(id, list(&runner.policy())),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return Some(failure(id, INVALID_PARAMS, "tools/call needs a tool name"));
@@ -254,13 +304,7 @@ pub fn handle_with(
             };
             let name = name.as_str();
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-            response(
-                id,
-                enveloped_result(
-                    crate::call(session, host, policy, name, arguments),
-                    envelope,
-                ),
-            )
+            response(id, enveloped_result(runner.call(name, arguments), envelope))
         }
         other => failure(id, METHOD_NOT_FOUND, format!("no method called {other}")),
     })
