@@ -13,7 +13,7 @@ use super::{file_url, sequence_items, Item};
 use crate::ids::{ClipId, MediaId};
 use crate::model::{
     units, Clip, MediaAsset, MediaKind, Project, Sequence, SequenceFormat, Track, TrackKind,
-    Transform, MILLI,
+    Transform, Transition, TransitionAlign, TransitionKind, MILLI,
 };
 use crate::time::{timecode, Frame, Rational};
 use std::collections::{HashMap, HashSet};
@@ -129,13 +129,81 @@ impl<'a> Writer<'a> {
         self.text("locked", bool_text(track.locked));
         for item in sequence_items(track) {
             if let Item::Clip(clip) = item {
-                self.clip(track.kind, clip);
+                // A transition sits between the two clip items it joins, and each of
+                // them leaves the edge it covers to it.
+                let lead = clip.transition_in.filter(|_| {
+                    clip.fade_in > 0 && track.clips.iter().any(|c| c.end() == clip.start)
+                });
+                let trail = track
+                    .clips
+                    .iter()
+                    .find(|next| next.start == clip.end())
+                    .filter(|next| next.transition_in.is_some())
+                    .map_or(0, |next| next.fade_in);
+                if let Some(transition) = lead {
+                    self.transition(track.kind, clip, transition);
+                }
+                self.clip(track.kind, clip, lead.is_some(), trail);
             }
         }
         self.close("track");
     }
 
-    fn clip(&mut self, kind: TrackKind, clip: &Clip) {
+    /// A transition into a clip from the one before it.
+    ///
+    /// It covers the timeline from where the later clip begins for as long as that
+    /// clip's fade in, and says where in that stretch the cut is. Sound gets the cross
+    /// fade whose two halves add up to the level either had, which is what the render
+    /// does to it.
+    fn transition(&mut self, kind: TrackKind, clip: &Clip, transition: Transition) {
+        self.open("transitionitem");
+        self.text("start", &clip.start.to_string());
+        self.text("end", &(clip.start + clip.fade_in).to_string());
+        self.text(
+            "alignment",
+            match transition.align(clip.fade_in) {
+                TransitionAlign::Start => "start",
+                TransitionAlign::Center => "center",
+                TransitionAlign::End => "end",
+            },
+        );
+        self.rate(self.sequence.format.frame_rate);
+        let look = match kind {
+            TrackKind::Audio => Fcp7Transition {
+                name: "Cross Fade ( 0dB)",
+                id: "KGAudioTransCrossFade0dB",
+                category: None,
+                wipe: 0,
+                reverse: false,
+            },
+            TrackKind::Video => fcp7_transition(transition.kind),
+        };
+        self.open("effect");
+        self.text("name", look.name);
+        self.text("effectid", look.id);
+        if let Some(category) = look.category {
+            self.text("effectcategory", category);
+        }
+        self.text("effecttype", "transition");
+        self.text(
+            "mediatype",
+            match kind {
+                TrackKind::Video => "video",
+                TrackKind::Audio => "audio",
+            },
+        );
+        self.text("wipecode", &look.wipe.to_string());
+        self.text("wipeaccuracy", "100");
+        self.text("startratio", "0");
+        self.text("endratio", "1");
+        self.text("reverse", bool_text(look.reverse));
+        self.close("effect");
+        self.close("transitionitem");
+    }
+
+    /// `lead` is whether a transition covers the clip's head, and `trail` how many
+    /// frames of one into the next clip cover its tail.
+    fn clip(&mut self, kind: TrackKind, clip: &Clip, lead: bool, trail: Frame) {
         let p = self.project;
         let rate = self.sequence.format.frame_rate;
         let media = p
@@ -146,16 +214,31 @@ impl<'a> Writer<'a> {
         // What the clip reads of its media, which at another speed is not its length
         // on the timeline. `in` and `out` are in media frames; `start` and `end` are
         // on the timeline; the Time Remap filter below is what reconciles the two.
-        let source_out = clip.source_end();
+        // Under a transition into the next clip this one plays on to the end of it,
+        // from as much media as there is after its own end.
+        let source_out = if trail > 0 {
+            let (from, length) = clip.source_span(0, clip.duration + trail);
+            let played = from + length;
+            match media.kind {
+                MediaKind::Image => played,
+                _ => played.min(media.frames_at(rate).unwrap_or(played)),
+            }
+        } else {
+            clip.source_end()
+        };
         let media_frames = media_duration(media, rate, source_out);
+        // The edge a transition covers is the transition's to place, and the format's
+        // way of saying so is a start or an end of -1.
+        let start = if lead { -1 } else { clip.start };
+        let end = if trail > 0 { -1 } else { clip.end() };
 
         self.open(&format!("clipitem id=\"clipitem-{}\"", position.item));
         self.text("name", &clip.name);
         self.text("enabled", bool_text(clip.enabled));
         self.text("duration", &media_frames.to_string());
         self.rate(rate);
-        self.text("start", &clip.start.to_string());
-        self.text("end", &clip.end().to_string());
+        self.text("start", &start.to_string());
+        self.text("end", &end.to_string());
         self.text("in", &source_in.to_string());
         self.text("out", &source_out.to_string());
         self.file(media, media_frames);
@@ -447,6 +530,55 @@ fn tracks_of(sequence: &Sequence, kind: TrackKind) -> impl Iterator<Item = &Trac
 }
 
 /// Media length in sequence frames. Stills have none, so use what the clip needs.
+/// What Final Cut Pro 7 called a transition, which is the vocabulary this format has.
+struct Fcp7Transition {
+    name: &'static str,
+    id: &'static str,
+    category: Option<&'static str>,
+    /// The SMPTE wipe pattern, for the kinds that are one.
+    wipe: u32,
+    reverse: bool,
+}
+
+/// The nearest thing in Final Cut Pro 7's own set to each of Studio's transitions.
+///
+/// A reader that does not know one of these puts its own default in its place, which
+/// is a cross dissolve of the same length on the same cut: the timing survives even
+/// where the look does not.
+fn fcp7_transition(kind: TransitionKind) -> Fcp7Transition {
+    let of = |name, id, category, wipe, reverse| Fcp7Transition {
+        name,
+        id,
+        category: Some(category),
+        wipe,
+        reverse,
+    };
+    let wipe = |code, reverse| of("Edge Wipe", "Edge Wipe", "Wipe", code, reverse);
+    let push = |reverse| of("Push Slide", "Push", "Slide", 0, reverse);
+    match kind {
+        TransitionKind::CrossDissolve => {
+            of("Cross Dissolve", "Cross Dissolve", "Dissolve", 0, false)
+        }
+        TransitionKind::DipToBlack | TransitionKind::DipToWhite => of(
+            "Dip to Color Dissolve",
+            "Dip to Color Dissolve",
+            "Dissolve",
+            0,
+            false,
+        ),
+        // SMPTE pattern 1 is an upright edge travelling left to right, and 2 a level
+        // one travelling top to bottom.
+        TransitionKind::WipeRight => wipe(1, false),
+        TransitionKind::WipeLeft => wipe(1, true),
+        TransitionKind::WipeDown => wipe(2, false),
+        TransitionKind::WipeUp => wipe(2, true),
+        TransitionKind::PushLeft | TransitionKind::PushUp => push(false),
+        TransitionKind::PushRight | TransitionKind::PushDown => push(true),
+        // SMPTE pattern 119 is the circle.
+        TransitionKind::Iris => of("Oval Iris", "Oval", "Iris", 119, false),
+    }
+}
+
 fn media_duration(media: &MediaAsset, rate: Rational, needed: Frame) -> Frame {
     match media.kind {
         MediaKind::Image => needed,
@@ -520,6 +652,70 @@ mod tests {
             anchor: None,
             opacity: None,
         }
+    }
+
+    #[test]
+    fn a_transition_sits_between_the_two_clip_items_it_joins() {
+        use crate::testing::{media_with_av, project_with};
+        let mut project = project_with(vec![media_with_av(10)]);
+        let (sequence_id, media_id) = (project.first_sequence().id, project.media[0].id);
+        let (v1, a1) = (
+            project.first_sequence().tracks[0].id,
+            project.first_sequence().tracks[1].id,
+        );
+        let run = |project: &mut Project, command: EditCommand| {
+            *project = crate::edit::apply(project, &command).unwrap().0;
+        };
+        for start in [0, 48] {
+            run(
+                &mut project,
+                EditCommand::InsertMedia {
+                    sequence_id,
+                    media_id,
+                    start,
+                    source_start: 24,
+                    duration: Some(48),
+                    video_track: crate::edit::TrackChoice::Track(v1),
+                    audio_track: crate::edit::TrackChoice::Track(a1),
+                },
+            );
+        }
+        let second = project.first_sequence().tracks[0].clips[1].id;
+        run(
+            &mut project,
+            EditCommand::SetClipsTransition {
+                clip_ids: vec![second],
+                frames: 12,
+                kind: Some(TransitionKind::WipeLeft),
+                align: None,
+            },
+        );
+        let xml = export(&project, project.first_sequence());
+        // One on the picture and one on the sound, each centred on the cut at 48.
+        assert_eq!(xml.matches("<transitionitem>").count(), 2, "{xml}");
+        assert_eq!(xml.matches("<alignment>center</alignment>").count(), 2);
+        assert!(xml.contains("<start>42</start>") && xml.contains("<end>54</end>"));
+        assert!(xml.contains("<effectid>Edge Wipe</effectid>"), "{xml}");
+        assert!(xml.contains("<reverse>TRUE</reverse>"), "{xml}");
+        assert!(xml.contains("<effectid>KGAudioTransCrossFade0dB</effectid>"));
+        // The first clip leaves its end to the transition and plays on through it:
+        // it began at media frame 24 and now runs 42 frames and the 12 of the wipe.
+        assert!(
+            xml.contains("<end>-1</end>") && xml.contains("<out>78</out>"),
+            "{xml}"
+        );
+        // The second leaves its start to it, and begins six frames before its cut.
+        assert!(
+            xml.contains("<start>-1</start>") && xml.contains("<in>18</in>"),
+            "{xml}"
+        );
+        // In order: the earlier clip, the transition, the later clip.
+        let (first, between, last) = (
+            xml.find("<clipitem ").unwrap(),
+            xml.find("<transitionitem>").unwrap(),
+            xml.rfind("<clipitem ").unwrap(),
+        );
+        assert!(first < between && between < last);
     }
 
     #[test]

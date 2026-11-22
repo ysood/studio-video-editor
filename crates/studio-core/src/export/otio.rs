@@ -537,4 +537,54 @@ mod tests {
         // Nothing of the retime is left in the file.
         assert_eq!(export(&project, project.first_sequence()), base);
     }
+
+    #[test]
+    fn a_centred_transition_is_written_with_the_cut_where_it_was_put() {
+        use crate::edit::{apply, EditCommand, TrackChoice};
+        use crate::testing::{media_with_av, project_with};
+        let mut project = project_with(vec![media_with_av(10)]);
+        let (sequence_id, media_id) = (project.first_sequence().id, project.media[0].id);
+        let v1 = project.first_sequence().tracks[0].id;
+        for start in [0, 48] {
+            project = apply(
+                &project,
+                &EditCommand::InsertMedia {
+                    sequence_id,
+                    media_id,
+                    start,
+                    source_start: 24,
+                    duration: Some(48),
+                    video_track: TrackChoice::Track(v1),
+                    audio_track: TrackChoice::Skip,
+                },
+            )
+            .unwrap()
+            .0;
+        }
+        let second = project.first_sequence().tracks[0].clips[1].id;
+        project = apply(
+            &project,
+            &EditCommand::SetClipsTransition {
+                clip_ids: vec![second],
+                frames: 12,
+                kind: None,
+                align: None,
+            },
+        )
+        .unwrap()
+        .0;
+        let value: Value =
+            serde_json::from_str(&export(&project, project.first_sequence())).unwrap();
+        let children = &value["tracks"]["children"][0]["children"];
+        // Six frames either side of the cut, and each clip the length it has with a
+        // plain cut there: the document rolled the edit back, the file does not.
+        assert_eq!(children[1]["transition_type"], "SMPTE_Dissolve");
+        assert_eq!(children[1]["in_offset"]["value"], 6.0);
+        assert_eq!(children[1]["out_offset"]["value"], 6.0);
+        for (child, start) in [(0, 24.0), (2, 24.0)] {
+            let range = &children[child]["source_range"];
+            assert_eq!(range["start_time"]["value"], start);
+            assert_eq!(range["duration"]["value"], 48.0);
+        }
+    }
 }
