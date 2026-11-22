@@ -15,7 +15,17 @@ Read a clip's ordered `colorNodes` from its full summary and send the edited lis
 `clip.set_color_nodes`. Supplying `expected` with the chain that was read rejects
 concurrent changes to that clip's grade. The command makes one undo step.
 
-To grade with color nodes, give the sequence a timeline color space with `sequence.set_color` (usually DaVinci Wide Gamut and DaVinci Intermediate), then set a clip's nodes with `clip.set_color_nodes`. Nothing is converted that a node does not convert: a clip usually starts with a `conversion` from what it was shot in to the timeline's space and ends with one to Rec.709, with `serial` correctors and `look` LUTs between. The sequence and media summaries expose the timeline color and the source's color tags. `export.still` and `export.render` draw the same nodes.
+A picture clip is laid in already converted: `clip.insert` gives it a `conversion` from
+what the file was shot in to where it is graded and one out to Rec.709-A, so grading is
+editing that chain rather than building one. Correctors and LUTs go between the two.
+Nothing is converted that a node does not convert. The clip summary says `graded` only
+once something other than those two transforms is on it, and `clip.reset_color` puts
+them back. The sequence gets its timeline color space from the first node that needs one,
+so `sequence.set_color` is for changing it, not for starting. The media summary says what
+the file was shot in (`color.camera`, and `color.inputOverride` when the editor was told
+otherwise); `media.set_input_profile` corrects it and moves the transforms on every clip
+of that file nobody has graded yet. `export.still` and `export.render` draw the same
+nodes.
 
 ## One way in
 
@@ -74,10 +84,15 @@ document its own window is showing, with somebody watching, so it may undo. A ca
 another process is not: an undo there rewinds whatever that person was doing, and nothing
 in the protocol says whose edit is being undone.
 
-**`in_default_surface`** is the curation. Most tools are not in it. A long list is the
-usual way a caller gets worse rather than better, because every entry costs it attention
-on every turn. `Policy { surface, also, except }` widens or narrows it by tool or by
-area. **A tool that is not switched on is not offered and cannot be called**, by name or
+**`in_default_surface`** is the curation: the short list `Policy::new` offers, since a
+long list is the usual way a caller gets worse rather than better, with every entry
+costing it attention on every turn. `Policy { surface, also, except }` widens or narrows
+it by tool or by area, and `Policy::everything` switches on everything a surface can
+offer. The window and the stdio server both start from `everything`, because there is no
+settings page in front of an outside caller and a tool it cannot see is a capability it
+has to be told about in prose instead; a stored choice in `agent-tools.json` is read
+against that, so a tool somebody switched off stays off, and `--disable` takes one off
+for the stdio server. **A tool that is not switched on is not offered and cannot be called**, by name or
 from inside a batch. The switches govern the assistant and outside callers. The window's
 own panes reach the same tools through `pane_call_tool` with every tool allowed, since
 somebody choosing a thing from a dialog has chosen it. `Policy::set(name, enabled)` switches one tool or one whole area;

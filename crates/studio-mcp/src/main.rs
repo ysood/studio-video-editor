@@ -66,10 +66,10 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut new = None;
     let mut export_dirs = Vec::new();
     let mut envelope = mcp::Envelope::default();
-    // A caller holding a project file of its own: never offered undo, whatever is
-    // enabled. A call served by the window is a different matter, and the window
-    // decides that for itself.
-    let mut policy = Policy::new(Surface::External);
+    // A caller holding a project file of its own: every tool it can be offered is on,
+    // because there is no settings page in front of it, and never undo, whatever is
+    // enabled. `--disable` takes one, or a whole area, back off again.
+    let mut policy = Policy::everything(Surface::External);
     let mut args = args;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));

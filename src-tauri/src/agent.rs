@@ -72,12 +72,18 @@ fn policy_file(app: &AppHandle) -> Option<PathBuf> {
 /// where it is for a person to look at rather than replaced, and is only written again
 /// when they next change a setting.
 fn read_policy(app: &AppHandle) -> Policy {
-    let mut policy = Policy::new(Surface::InApp);
+    // Everything the window can offer, until somebody switches a tool off. A tool that
+    // is not offered is a capability an agent has to be told about in prose instead,
+    // and the settings page is where it gets taken away.
+    let mut policy = Policy::everything(Surface::InApp);
     let stored = policy_file(app)
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str::<StoredPolicy>(&text).ok());
     if let Some(stored) = stored.filter(|s| s.version == POLICY_VERSION) {
-        policy.also = stored.also;
+        // The stored choice is read against everything being on: a tool somebody
+        // switched off stays off, and one they switched on when the default list was
+        // short is on anyway.
+        policy.also.extend(stored.also);
         policy.except = stored.except;
     }
     policy
