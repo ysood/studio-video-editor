@@ -47,6 +47,13 @@ function rememberSequence(projectId: string, sequenceId: string) {
 
 interface ViewportState {
   selection: ClipId[];
+  /**
+   * The transition that is selected, named by the clip it leads into, or null. The
+   * clip and whatever is linked to it are in `selection` as well, so everything that
+   * asks what is selected still has an answer; this says that it is the transition on
+   * that clip that was picked, not the clip.
+   */
+  transition: ClipId | null;
   playhead: number;
   playing: boolean;
   scrubbing: boolean;
@@ -64,6 +71,8 @@ interface ViewportState {
   views: Record<string, SequenceView>;
 
   select: (ids: ClipId[], mode?: "replace" | "toggle") => void;
+  /** Pick the transition into a clip. `group` is that clip and what is linked to it. */
+  selectTransition: (id: ClipId, group: ClipId[]) => void;
   setPlayhead: (frame: number) => void;
   setPlaying: (playing: boolean) => void;
   setZoom: (zoom: number) => void;
@@ -76,6 +85,7 @@ interface ViewportState {
 
 export const useViewport = create<ViewportState>((set) => ({
   selection: [],
+  transition: null,
   playhead: 0,
   playing: false,
   scrubbing: false,
@@ -88,21 +98,23 @@ export const useViewport = create<ViewportState>((set) => ({
 
   select: (ids, mode = "replace") =>
     set((state) => {
-      if (mode === "replace") return { selection: ids };
+      // Picking clips is picking something other than a transition.
+      if (mode === "replace") return { selection: ids, transition: null };
       const next = new Set(state.selection);
       for (const id of ids) {
         if (next.has(id)) next.delete(id);
         else next.add(id);
       }
-      return { selection: [...next] };
+      return { selection: [...next], transition: null };
     }),
+  selectTransition: (id, group) => set({ selection: group, transition: id }),
 
   setPlayhead: (frame) => set({ playhead: Math.max(0, Math.round(frame)) }),
   setPlaying: (playing) => set({ playing }),
   setZoom: (zoom) => set({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) }),
   setScrollX: (scrollX) => set({ scrollX: Math.max(0, scrollX) }),
   setMaskDrawing: (maskDrawing) => set({ maskDrawing }),
-  reset: () => set({ selection: [], playhead: 0, playing: false, scrollX: 0, views: {} }),
+  reset: () => set({ selection: [], transition: null, playhead: 0, playing: false, scrollX: 0, views: {} }),
 
   // Switching timelines keeps each one's playhead, zoom and scroll where it was. A
   // single shared playhead would jump to a frame that means nothing in the sequence
@@ -133,6 +145,14 @@ function openSequence(snapshot: Snapshot, current: string | null): string | null
   if (exists(current)) return current;
   const remembered = rememberedSequence(snapshot.project.id);
   return exists(remembered) ? remembered : null;
+}
+
+/** Whether the clip a selected transition leads into still has one. */
+function stillThere(id: ClipId | null, snapshot: Snapshot): boolean {
+  if (id === null) return false;
+  return snapshot.project.sequences.some((q) =>
+    q.tracks.some((t) => t.clips.some((c) => c.id === id && c.transitionIn !== null)),
+  );
 }
 
 /** Keep only selected ids that still exist after the project changed. */
@@ -167,6 +187,13 @@ useDocument.subscribe((state) => {
   const activeSequenceId = openSequence(snapshot, view.activeSequenceId);
   // Nothing is set unless something moved: a store that writes on every notification
   // re-renders every panel that reads it.
-  if (activeSequenceId === view.activeSequenceId && same(selection, view.selection)) return;
-  useViewport.setState({ selection, activeSequenceId });
+  // A transition that was taken off, or whose clip has gone, is no longer selected.
+  const transition = stillThere(view.transition, snapshot) ? view.transition : null;
+  if (
+    activeSequenceId === view.activeSequenceId &&
+    same(selection, view.selection) &&
+    transition === view.transition
+  )
+    return;
+  useViewport.setState({ selection, activeSequenceId, transition });
 });

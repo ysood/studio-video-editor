@@ -127,6 +127,22 @@ describe("hitTest", () => {
     expect(hitTest(rows, view, 178, v1Y, m)).toMatchObject({ type: "clip", zone: "end" });
   });
 
+  it("finds a transition by its plate, under the name and short of the edges", () => {
+    const p = project();
+    const into = p.sequences[0]!.tracks[0]!.clips[1]!;
+    into.fadeIn = 20;
+    into.transitionIn = { kind: "wipeLeft", cut: 0 };
+    const rows = layoutRows(p.sequences[0]!, m);
+    const row = rows.find((r) => r.track.id === "v1")!;
+    const plate = row.y + m.clipInset + m.clipBand + 2;
+    // The clip is drawn from 100 to 180, and its transition lasts to 140.
+    expect(hitTest(rows, view, 120, plate, m)).toMatchObject({ zone: "transition" });
+    expect(hitTest(rows, view, 150, plate, m)).toMatchObject({ zone: "body" });
+    // The name band still moves the clip, and the edge still trims it.
+    expect(hitTest(rows, view, 120, row.y + m.clipInset + 1, m)).toMatchObject({ zone: "body" });
+    expect(hitTest(rows, view, 101, plate, m)).toMatchObject({ zone: "start" });
+  });
+
   it("reports the ruler and empty track space", () => {
     expect(hitTest(rows, view, 10, 5, m)).toEqual({ type: "ruler" });
     expect(hitTest(rows, view, 60, v1Y, m)).toMatchObject({ type: "track" });

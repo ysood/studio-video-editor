@@ -297,6 +297,8 @@ export interface Theme {
       band: number;
       /** The corner a fade takes out of a clip. */
       fade: number;
+      /** The plate a transition is drawn on, over the clip it leads into. */
+      transition: number;
     };
   };
 }

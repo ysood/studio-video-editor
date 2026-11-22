@@ -101,13 +101,57 @@ export function SpeedSection({ clip, ids, locked }: Selected) {
   );
 }
 
+/**
+ * Which transition a clip comes in by, and where it sits against its cut. The same two
+ * choices wherever a transition is shown: among a clip's fades, and on its own when the
+ * transition is what was clicked.
+ */
+export function TransitionFields({ clip, ids, locked, rate }: {
+  clip: Clip;
+  ids: string[];
+  locked: boolean;
+  rate: Rational;
+}) {
+  const edit = useDocument((s) => s.edit);
+  const second = Math.max(1, Math.round(rate.num / rate.den));
+  return (
+    <>
+      <Field label="Transition">
+        <Select
+          value={clip.transitionIn?.kind ?? NO_TRANSITION}
+          options={TRANSITION_OPTIONS}
+          disabled={locked}
+          ariaLabel="Transition from the clip before"
+          onChange={(kind) =>
+            void edit(
+              kind === NO_TRANSITION
+                ? setTransition(ids, 0)
+                : setTransition(ids, clip.fadeIn > 0 ? clip.fadeIn : second, { kind: kind as TransitionKind }),
+            )
+          }
+        />
+      </Field>
+      {clip.transitionIn && (
+        <Field label="Against the cut">
+          <Select
+            value={alignOf(clip) ?? "center"}
+            options={ALIGNMENTS}
+            disabled={locked}
+            ariaLabel="Where the transition sits against the cut"
+            onChange={(align) => void edit(setTransition(ids, clip.fadeIn, { align: align as TransitionAlign }))}
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
 export function FadeSection({ clip, ids, locked, rate, follows }: Selected & {
   rate: Rational;
   /** Whether a clip on the same track ends exactly where this one begins. */
   follows: boolean;
 }) {
   const edit = useDocument((s) => s.edit);
-  const second = Math.max(1, Math.round(rate.num / rate.den));
   // A fade longer than two seconds is rare, and a slider the length of the clip would
   // put every useful value in its first few pixels.
   const reach = Math.max(1, Math.min(clip.duration, Math.round((2 * rate.num) / rate.den)));
@@ -134,34 +178,7 @@ export function FadeSection({ clip, ids, locked, rate, follows }: Selected & {
         onCommit={(fadeIn) => void edit(setFade(ids, { fadeIn }))}
       />
       {/* Offered only where it can be had: on a clip that begins where another ends. */}
-      {(clip.transitionIn || follows) && (
-        <Field label="Transition">
-          <Select
-            value={clip.transitionIn?.kind ?? NO_TRANSITION}
-            options={TRANSITION_OPTIONS}
-            disabled={locked}
-            ariaLabel="Transition from the clip before"
-            onChange={(kind) =>
-              void edit(
-                kind === NO_TRANSITION
-                  ? setTransition(ids, 0)
-                  : setTransition(ids, clip.fadeIn > 0 ? clip.fadeIn : second, { kind: kind as TransitionKind }),
-              )
-            }
-          />
-        </Field>
-      )}
-      {clip.transitionIn && (
-        <Field label="Against the cut">
-          <Select
-            value={alignOf(clip) ?? "center"}
-            options={ALIGNMENTS}
-            disabled={locked}
-            ariaLabel="Where the transition sits against the cut"
-            onChange={(align) => void edit(setTransition(ids, clip.fadeIn, { align: align as TransitionAlign }))}
-          />
-        </Field>
-      )}
+      {(clip.transitionIn || follows) && <TransitionFields clip={clip} ids={ids} locked={locked} rate={rate} />}
       <Param
         label="Fade out"
         value={clip.fadeOut}

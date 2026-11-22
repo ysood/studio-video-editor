@@ -349,6 +349,7 @@ function TimelineSample() {
       offline: new Set(),
       lifted: new Set(),
       peaks: sampleWaveforms(project),
+      transitions: new Set(),
       ghosts: [],
     });
   }, [theme, revision, project, rows, height, selected, width]);

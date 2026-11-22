@@ -101,6 +101,13 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   const view: View = useMemo(() => ({ zoom, scrollX }), [zoom, scrollX]);
   const rate = sequence?.format.frameRate ?? { num: 24, den: 1 };
   const selectionSet = useMemo(() => new Set(selection), [selection]);
+  const pickedTransition = useViewport((s) => s.transition);
+  const selectTransition = useViewport((s) => s.selectTransition);
+  // The picked transition and its linked half: a picture and its sound share one.
+  const pickedTransitions = useMemo(
+    () => new Set<ClipId>(pickedTransition ? selection : []),
+    [pickedTransition, selection],
+  );
 
   // Keep the canvas sized to its container. The area only exists once a project has
   // loaded, so the observer attaches then.
@@ -194,12 +201,13 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
       height,
       playhead,
       selection: selectionSet,
+      transitions: pickedTransitions,
       offline: new Set(snapshot?.offlineMedia ?? []),
       peaks,
       lifted,
       ghosts: [...ghosts, ...(drop?.ghosts ?? [])],
     });
-  }, [theme, themeRevision, project, rows, view, width, height, playhead, selectionSet, ghosts, lifted, drop, snapshot, peaks, peaksRevision]);
+  }, [theme, themeRevision, project, rows, view, width, height, playhead, selectionSet, pickedTransitions, ghosts, lifted, drop, snapshot, peaks, peaksRevision]);
 
   const pointer = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -235,8 +243,13 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     const picked = e.altKey ? [hit.clip.id] : linkGroup(sequence, hit.clip.id);
     if (e.shiftKey || e.metaKey) select(picked, "toggle");
     else if (!selectionSet.has(hit.clip.id)) select(picked);
+    // A click on a transition's plate picks the transition, not the clip under it.
+    if (hit.zone === "transition" && !e.shiftKey && !e.metaKey) {
+      selectTransition(hit.clip.id, linkGroup(sequence, hit.clip.id));
+      return;
+    }
     if (hit.track.locked) return;
-    if (hit.zone === "body") {
+    if (hit.zone === "body" || hit.zone === "transition") {
       setDrag({
         kind: "move",
         clipId: hit.clip.id,
@@ -271,7 +284,9 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
         hit.type === "clip" && !hit.track.locked
           ? hit.zone === "body"
             ? "grab"
-            : "ew-resize"
+            : hit.zone === "transition"
+              ? "pointer"
+              : "ew-resize"
           : hit.type === "ruler"
             ? "text"
             : "default";
@@ -443,8 +458,10 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   }, [project, playhead, selection, selectionSet, edit]);
 
   const deleteSelection = useCallback(() => {
-    if (selection.length > 0) void edit({ type: "DeleteClips", clipIds: selection });
-  }, [selection, edit]);
+    // With a transition picked, that is what goes, and the clips stay.
+    if (pickedTransition) void edit(setTransition([pickedTransition], 0));
+    else if (selection.length > 0) void edit({ type: "DeleteClips", clipIds: selection });
+  }, [selection, pickedTransition, edit]);
 
   const zoomToFit = useCallback(() => {
     if (!project || !sequence) return;

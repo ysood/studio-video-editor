@@ -287,6 +287,6 @@ export const studioTheme: Theme = {
     // wash over it, because that is what makes the name legible on a vivid fill.
     // The fade's corner is the band's dark tone at a little over half strength:
     // plainly a shape on the clip, without hiding the waveform it sits over.
-    alpha: { disabled: 0.4, lifted: 0.25, band: 1, fade: 0.6 },
+    alpha: { disabled: 0.4, lifted: 0.25, band: 1, fade: 0.6, transition: 0.22 },
   },
 };

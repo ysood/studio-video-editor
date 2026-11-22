@@ -5,7 +5,8 @@
 // Three views, in the order Resolve and Premiere both put them: what the thing is, then
 // its picture, then its sound.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useViewport } from "../store";
 import { Panel, PanelBody, PanelToolbar, Segmented } from "../ui";
 import { ClipAudioBody } from "./ClipAudioPanel";
 import { ClipVideoBody } from "./ClipVideoPanel";
@@ -15,6 +16,12 @@ type Properties = "inspector" | "video" | "audio";
 
 export function PropertiesPanel() {
   const [showing, setShowing] = useState<Properties>("inspector");
+  // Clicking a transition is asking for its settings, which the inspector shows. On
+  // the Video or Audio view the click would otherwise seem to have done nothing.
+  const transition = useViewport((s) => s.transition);
+  useEffect(() => {
+    if (transition !== null) setShowing("inspector");
+  }, [transition]);
   return (
     <Panel>
       <PanelToolbar>

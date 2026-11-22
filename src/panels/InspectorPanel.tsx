@@ -4,7 +4,9 @@ import type { Rational } from "../bindings/Rational";
 import type { SequenceFormat } from "../bindings/SequenceFormat";
 import type { Track } from "../bindings/Track";
 import { formatRate } from "../format";
+import { setTransition } from "../edits";
 import { findClip } from "../timeline/geometry";
+import { TransitionFields } from "./ClipSections";
 import { useDocument, useViewport, useActiveSequence } from "../store";
 import {
   Actions,
@@ -12,6 +14,7 @@ import {
   Checkbox,
   Field,
   NumberInput,
+  Param,
   Section,
   Select,
   TextInput,
@@ -43,9 +46,16 @@ export const SIZES: { label: string; width: number; height: number }[] = [
 export function InspectorBody() {
   const snapshot = useDocument((s) => s.snapshot);
   const selection = useViewport((s) => s.selection);
+  const transition = useViewport((s) => s.transition);
   const project = snapshot?.project;
   const sequence = useActiveSequence();
   if (!project || !sequence) return null;
+
+  // A transition that was clicked is shown by itself: it is what was asked about.
+  const picked = transition ? findClip(sequence, transition) : null;
+  if (picked?.clip.transitionIn) {
+    return <TransitionDetails sequence={sequence} entry={picked} ids={selection} />;
+  }
 
   const selected = selection
     .map((id) => findClip(sequence, id))
@@ -61,6 +71,50 @@ export function InspectorBody() {
       )}
       {links.size > 1 && <MultipleClips count={links.size} ids={selection} />}
     </>
+  );
+}
+
+function TransitionDetails({ sequence, entry, ids }: {
+  sequence: Sequence;
+  entry: { clip: Clip; track: Track };
+  ids: string[];
+}) {
+  const edit = useDocument((s) => s.edit);
+  const { clip, track } = entry;
+  const rate = sequence.format.frameRate;
+  const before = track.clips.find((c) => c.start + c.duration === clip.start);
+  return (
+    <Section title="Transition">
+      {/* Two lines, not one: two file names side by side do not fit and the second,
+          which is the one that says which cut this is, was the one cut off. */}
+      <Field label="From">
+        <Value>{before?.name ?? "Nothing"}</Value>
+      </Field>
+      <Field label="To">
+        <Value>{clip.name}</Value>
+      </Field>
+      <TransitionFields clip={clip} ids={ids} locked={track.locked} rate={rate} />
+      <Param
+        label="Duration"
+        unit="f"
+        value={clip.fadeIn}
+        min={1}
+        max={clip.duration}
+        // Two seconds is as long as most are, and a slider the length of the clip
+        // would put every useful value in its first few pixels.
+        sliderMax={Math.max(2, Math.round((2 * rate.num) / rate.den))}
+        step={1}
+        // A second, which is what a new one is given.
+        resetTo={Math.max(1, Math.round(rate.num / rate.den))}
+        disabled={track.locked}
+        onCommit={(frames) => void edit(setTransition(ids, frames))}
+      />
+      <Actions>
+        <Button disabled={track.locked} onClick={() => void edit(setTransition(ids, 0))}>
+          Remove transition
+        </Button>
+      </Actions>
+    </Section>
   );
 }
 

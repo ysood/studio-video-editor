@@ -11,6 +11,7 @@ import { timecode } from "../format";
 import { canvasFont, type ColorRoles, type Theme } from "../theme";
 import { IDENTITY, MILLI, units } from "../transform";
 import { clipEnd, frameToX, pendingRows, tickStep, type Row, type View } from "./geometry";
+import { transitionTitle } from "../transitions";
 import { columnLevel, type Waveform } from "./peaks";
 import type { Sequence } from "../bindings/Sequence";
 
@@ -36,6 +37,8 @@ export interface Scene {
   height: number;
   playhead: number;
   selection: Set<ClipId>;
+  /** The clips whose transition is what is selected, rather than the clips themselves. */
+  transitions: Set<ClipId>;
   offline: Set<string>;
   /** Clips hidden because a ghost stands in for them. */
   lifted: Set<ClipId>;
@@ -165,7 +168,8 @@ function drawClip(
   const h = row.height - 2 * m.clipInset;
   // Air between butted clips keeps every cut visible.
   const w = Math.max(1, x1 - x0 - m.clipGap);
-  const selected = scene.selection.has(clip.id) && !opts.ghost;
+  // With its transition picked, the clip is not outlined: the transition is.
+  const selected = scene.selection.has(clip.id) && !scene.transitions.has(clip.id) && !opts.ghost;
   const disabled = !clip.enabled || !row.track.enabled;
   const baseAlpha = opts.alpha ?? (disabled ? m.alpha.disabled : 1);
 
@@ -248,7 +252,11 @@ function drawFades(
   ctx.clip();
   ctx.globalAlpha = baseAlpha * m.alpha.fade;
   ctx.fillStyle = tone;
-  if (clip.fadeIn > 0) {
+  if (clip.fadeIn > 0 && clip.transitionIn) {
+    drawTransition(ctx, scene, clip, x0, Math.min(w, clip.fadeIn * scene.view.zoom), top, bottom, baseAlpha);
+    ctx.globalAlpha = baseAlpha * m.alpha.fade;
+    ctx.fillStyle = tone;
+  } else if (clip.fadeIn > 0) {
     const reach = Math.min(w, clip.fadeIn * scene.view.zoom);
     ctx.beginPath();
     ctx.moveTo(x0, top);
@@ -256,26 +264,6 @@ function drawFades(
     ctx.lineTo(x0, bottom);
     ctx.closePath();
     ctx.fill();
-    if (clip.transitionIn) {
-      // A transition is a fade in from the clip before, so it is the same corner with
-      // its other diagonal drawn too: the two shots crossing, which is the mark every
-      // editor uses for it.
-      ctx.globalAlpha = baseAlpha;
-      ctx.strokeStyle = tone;
-      ctx.lineWidth = scene.theme.border.width;
-      ctx.beginPath();
-      ctx.moveTo(x0, top);
-      ctx.lineTo(x0 + reach, bottom);
-      // And an upright where the cut it was put on is, when that is not the edge of
-      // the clip: a centred transition has the clip begin half its length early.
-      const cut = Math.min(reach, clip.transitionIn.cut * scene.view.zoom);
-      if (cut > 0) {
-        ctx.moveTo(x0 + cut, top);
-        ctx.lineTo(x0 + cut, bottom);
-      }
-      ctx.stroke();
-      ctx.globalAlpha = baseAlpha * m.alpha.fade;
-    }
   }
   if (clip.fadeOut > 0) {
     const reach = Math.min(w, clip.fadeOut * scene.view.zoom);
@@ -286,6 +274,68 @@ function drawFades(
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/**
+ * A transition into a clip, as a plate laid over the stretch of the clip it lasts for:
+ * lighter than the clip, outlined, with the two shots crossing in it and its name, the
+ * way every editor shows that a cut has something on it and gives it somewhere to be
+ * clicked. An upright marks the cut it was put on when that is not the clip's edge.
+ */
+function drawTransition(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  clip: Clip,
+  x0: number,
+  reach: number,
+  top: number,
+  bottom: number,
+  baseAlpha: number,
+) {
+  const { theme } = scene;
+  const m = theme.timeline;
+  const ink = scene.colors.text.onMedia;
+  const line = theme.border.width;
+  const picked = scene.transitions.has(clip.id);
+  const [x, y, w, h] = [x0 + line / 2, top + line / 2, reach - line, bottom - top - line];
+  if (w <= 0 || h <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = baseAlpha * m.alpha.transition;
+  ctx.fillStyle = ink;
+  roundRect(ctx, x, y, w, h, theme.radius.clip);
+  ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = line;
+  ctx.globalAlpha = baseAlpha * m.alpha.fade;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x + w, y);
+  const cut = clip.transitionIn ? clip.transitionIn.cut * scene.view.zoom : 0;
+  if (cut > 0 && cut < reach) {
+    ctx.moveTo(x0 + cut, y);
+    ctx.lineTo(x0 + cut, y + h);
+  }
+  ctx.stroke();
+  const inset = m.clipLabelInset;
+  if (clip.transitionIn && w > inset * 6) {
+    ctx.globalAlpha = baseAlpha;
+    ctx.fillStyle = ink;
+    ctx.font = canvasFont(theme, "canvas");
+    ctx.textBaseline = "bottom";
+    ctx.fillText(transitionTitle(clip.transitionIn.kind), x + inset, y + h - inset / 2);
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha = picked ? 1 : baseAlpha * m.alpha.fade;
+  ctx.strokeStyle = picked ? scene.colors.selection : ink;
+  ctx.lineWidth = picked ? m.selectionWidth : line;
+  const half = ctx.lineWidth / 2;
+  roundRect(ctx, x0 + half, top + half, reach - 2 * half, bottom - top - 2 * half, theme.radius.clip);
+  ctx.stroke();
   ctx.restore();
 }
 

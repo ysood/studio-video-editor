@@ -120,7 +120,7 @@ export const clipEnd = (clip: Clip) => clip.start + clip.duration;
 
 export type Hit =
   | { type: "ruler" }
-  | { type: "clip"; clip: Clip; track: Track; zone: "body" | "start" | "end" }
+  | { type: "clip"; clip: Clip; track: Track; zone: "body" | "start" | "end" | "transition" }
   | { type: "track"; track: Track }
   | { type: "none" };
 
@@ -138,7 +138,14 @@ export function hitTest(rows: Row[], view: View, x: number, y: number, m: Timeli
     if (x < left || x >= right) continue;
     // On short clips the edges would cover the whole body; keep a middle to grab.
     const grab = Math.min(m.edgeGrab, (right - left) / 3);
-    const zone = x < left + grab ? "start" : x >= right - grab ? "end" : "body";
+    const edge = x < left + grab ? "start" : x >= right - grab ? "end" : null;
+    // A transition is picked by its plate: under the name band, for as far into the
+    // clip as it lasts. The edges stay edges, so a clip with one can still be trimmed.
+    const onPlate =
+      clip.transitionIn !== null &&
+      x < Math.min(right, frameToX(clip.start + clip.fadeIn, view)) &&
+      y >= row.y + m.clipInset + m.clipBand;
+    const zone = edge ?? (onPlate ? "transition" : "body");
     return { type: "clip", clip, track: row.track, zone };
   }
   return { type: "track", track: row.track };
