@@ -10,6 +10,7 @@ import {
   naturalHeight,
   pendingRows,
   previewMove,
+  shownSpan,
   previewTrim,
   snapDelta,
   tickStep,
@@ -127,20 +128,31 @@ describe("hitTest", () => {
     expect(hitTest(rows, view, 178, v1Y, m)).toMatchObject({ type: "clip", zone: "end" });
   });
 
-  it("finds a transition by its plate, under the name and short of the edges", () => {
+  it("finds a transition by its plate, across the cut it sits on", () => {
+    // Two clips butted at 50, with a transition of 20 centred there: the document has
+    // the edit at 40, and both are drawn to the cut at 50.
     const p = project();
-    const into = p.sequences[0]!.tracks[0]!.clips[1]!;
-    into.fadeIn = 20;
-    into.transitionIn = { kind: "wipeLeft", cut: 0 };
+    const v1 = p.sequences[0]!.tracks[0]!;
+    v1.clips = [clip("v-a", 0, 40), { ...clip("v-b", 40, 50, 20), fadeIn: 20, transitionIn: { kind: "wipeLeft", cut: 10 } }];
     const rows = layoutRows(p.sequences[0]!, m);
     const row = rows.find((r) => r.track.id === "v1")!;
     const plate = row.y + m.clipInset + m.clipBand + 2;
-    // The clip is drawn from 100 to 180, and its transition lasts to 140.
-    expect(hitTest(rows, view, 120, plate, m)).toMatchObject({ zone: "transition" });
-    expect(hitTest(rows, view, 150, plate, m)).toMatchObject({ zone: "body" });
-    // The name band still moves the clip, and the edge still trims it.
-    expect(hitTest(rows, view, 120, row.y + m.clipInset + 1, m)).toMatchObject({ zone: "body" });
-    expect(hitTest(rows, view, 101, plate, m)).toMatchObject({ zone: "start" });
+    const band = row.y + m.clipInset + 1;
+    // The plate runs from 80 to 120 on screen, over the end of one and the head of the other.
+    expect(hitTest(rows, view, 85, plate, m)).toMatchObject({ zone: "transition", clip: { id: "v-b" } });
+    expect(hitTest(rows, view, 115, plate, m)).toMatchObject({ zone: "transition", clip: { id: "v-b" } });
+    expect(hitTest(rows, view, 130, plate, m)).toMatchObject({ zone: "body", clip: { id: "v-b" } });
+    // In the name band the clips meet at the cut, 100 on screen, and still trim there.
+    expect(hitTest(rows, view, 90, band, m)).toMatchObject({ clip: { id: "v-a" } });
+    expect(hitTest(rows, view, 99, band, m)).toMatchObject({ zone: "end", clip: { id: "v-a" } });
+    expect(hitTest(rows, view, 101, band, m)).toMatchObject({ zone: "start", clip: { id: "v-b" } });
+  });
+
+  it("draws each clip to the cut its transition was put on", () => {
+    const a = clip("a", 0, 40);
+    const b = { ...clip("b", 40, 50, 20), fadeIn: 20, transitionIn: { kind: "wipeLeft" as const, cut: 10 } };
+    expect(shownSpan([a, b], a)).toEqual({ start: 0, end: 50 });
+    expect(shownSpan([a, b], b)).toEqual({ start: 50, end: 90 });
   });
 
   it("reports the ruler and empty track space", () => {

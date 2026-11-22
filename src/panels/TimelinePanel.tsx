@@ -30,6 +30,7 @@ import {
   rowAt,
   xToFrame,
   type View,
+  shownSpan,
 } from "../timeline/geometry";
 import { ContextMenu, IconButton, Menu, type MenuEntry, Panel, PanelBody, PanelToolbar, Slider, Spacer, ToolbarRule } from "../ui";
 import { Timecode } from "../controls";
@@ -170,8 +171,10 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
         if (!found) continue;
         const { clip, track } = found;
         lifted.add(id);
-        const start = drag.edge === "start" ? drag.frame : clip.start;
-        const end = drag.edge === "end" ? drag.frame : clipEnd(clip);
+        // Drawn as the clip is: to the cut a transition was put on.
+        const shown = shownSpan(track.clips, clip);
+        const start = drag.edge === "start" ? drag.frame + (shown.start - clip.start) : shown.start;
+        const end = drag.edge === "end" ? drag.frame + (shown.end - clipEnd(clip)) : shown.end;
         ghosts.push({ trackId: track.id, start, duration: end - start, name: clip.name, kind: track.kind });
       }
     }
@@ -307,6 +310,13 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     } else if (drag.kind === "trim") {
       let raw = xToFrame(x, view);
       if (snap && Math.abs(raw - playhead) <= snapThreshold) raw = playhead;
+      // The edge in the hand is drawn at the cut a transition was put on, which is
+      // that many frames from where the document has the edge it moves.
+      const held = findClip(sequence, drag.clipId);
+      if (held) {
+        const shown = shownSpan(held.track.clips, held.clip);
+        raw -= drag.edge === "start" ? shown.start - held.clip.start : shown.end - clipEnd(held.clip);
+      }
       const frame = previewTrim(project, sequence, drag.clipId, drag.edge, raw);
       if (frame !== null) setDrag({ ...drag, frame });
     }

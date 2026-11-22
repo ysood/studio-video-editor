@@ -124,6 +124,20 @@ export type Hit =
   | { type: "track"; track: Track }
   | { type: "none" };
 
+/**
+ * Where a clip is drawn from and to, which a transition makes different from where the
+ * document has it. The document rolls the edit back to where a transition begins, so
+ * the later clip starts early and the earlier one ends early; drawn that way, a centred
+ * transition sits wholly on the second clip and the cut appears to have moved. So each
+ * clip is drawn to the cut the transition was put on, as every editor draws it, and the
+ * transition is laid across that cut.
+ */
+export function shownSpan(clips: Clip[], clip: Clip): { start: number; end: number } {
+  const lead = clip.transitionIn && clip.fadeIn > 0 ? clip.transitionIn.cut : 0;
+  const next = clips.find((c) => c.start === clipEnd(clip) && c.transitionIn !== null && c.fadeIn > 0);
+  return { start: clip.start + lead, end: clipEnd(clip) + (next?.transitionIn?.cut ?? 0) };
+}
+
 export function rowAt(rows: Row[], y: number): Row | null {
   return rows.find((r) => y >= r.y && y < r.y + r.height) ?? null;
 }
@@ -132,20 +146,24 @@ export function hitTest(rows: Row[], view: View, x: number, y: number, m: Timeli
   if (y < m.rulerHeight) return { type: "ruler" };
   const row = rowAt(rows, y);
   if (!row) return { type: "none" };
+  // A transition is picked by its plate: under the name band, from where it begins to
+  // where it ends, across the cut it sits on. Asked first, because the plate lies over
+  // the ends of both clips. The name band above it still moves and trims them.
+  const underBand = y >= row.y + m.clipInset + m.clipBand;
   for (const clip of row.track.clips) {
-    const left = frameToX(clip.start, view);
-    const right = frameToX(clipEnd(clip), view);
+    if (!underBand || clip.transitionIn === null || clip.fadeIn === 0) continue;
+    if (x >= frameToX(clip.start, view) && x < frameToX(clip.start + clip.fadeIn, view)) {
+      return { type: "clip", clip, track: row.track, zone: "transition" };
+    }
+  }
+  for (const clip of row.track.clips) {
+    const shown = shownSpan(row.track.clips, clip);
+    const left = frameToX(shown.start, view);
+    const right = frameToX(shown.end, view);
     if (x < left || x >= right) continue;
     // On short clips the edges would cover the whole body; keep a middle to grab.
     const grab = Math.min(m.edgeGrab, (right - left) / 3);
-    const edge = x < left + grab ? "start" : x >= right - grab ? "end" : null;
-    // A transition is picked by its plate: under the name band, for as far into the
-    // clip as it lasts. The edges stay edges, so a clip with one can still be trimmed.
-    const onPlate =
-      clip.transitionIn !== null &&
-      x < Math.min(right, frameToX(clip.start + clip.fadeIn, view)) &&
-      y >= row.y + m.clipInset + m.clipBand;
-    const zone = edge ?? (onPlate ? "transition" : "body");
+    const zone = x < left + grab ? "start" : x >= right - grab ? "end" : "body";
     return { type: "clip", clip, track: row.track, zone };
   }
   return { type: "track", track: row.track };

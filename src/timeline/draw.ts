@@ -10,7 +10,7 @@ import type { TrackId } from "../bindings/TrackId";
 import { timecode } from "../format";
 import { canvasFont, type ColorRoles, type Theme } from "../theme";
 import { IDENTITY, MILLI, units } from "../transform";
-import { clipEnd, frameToX, pendingRows, tickStep, type Row, type View } from "./geometry";
+import { clipEnd, frameToX, pendingRows, shownSpan, tickStep, type Row, type View } from "./geometry";
 import { transitionTitle } from "../transitions";
 import { columnLevel, type Waveform } from "./peaks";
 import type { Sequence } from "../bindings/Sequence";
@@ -155,9 +155,14 @@ function drawClip(
   const { theme } = scene;
   const c = scene.colors;
   const m = theme.timeline;
-  const x0 = frameToX(clip.start, scene.view);
-  const x1 = frameToX(clipEnd(clip), scene.view);
-  if (x1 < 0 || x0 > scene.width) return;
+  // Drawn to the cut a transition was put on, not to where the document holds the
+  // edit (`shownSpan`). A ghost is already where it is to be drawn.
+  const shown = opts.ghost ? { start: clip.start, end: clipEnd(clip) } : shownSpan(row.track.clips, clip);
+  const x0 = frameToX(shown.start, scene.view);
+  const x1 = frameToX(shown.end, scene.view);
+  // Where the clip's first frame is, for what is placed by the clip's own clock.
+  const origin = frameToX(clip.start, scene.view);
+  if (x1 < 0 || Math.min(x0, origin) > scene.width) return;
   const kind = opts.ghost
     ? row.track.kind
     : (scene.project.media.find((media) => media.id === clip.source.mediaId)?.kind ?? row.track.kind);
@@ -179,9 +184,9 @@ function drawClip(
   roundRect(ctx, x0, y, w, h, theme.radius.clip);
   ctx.fill();
 
-  if (isAudioTrack && !opts.ghost) drawWaveform(ctx, scene, clip, x0, w, y, h);
+  if (isAudioTrack && !opts.ghost) drawWaveform(ctx, scene, clip, x0, w, y, h, origin);
   if (!opts.ghost) drawFades(ctx, scene, clip, band, x0, w, y, h, baseAlpha);
-  if (!opts.ghost) drawKeyframes(ctx, scene, clip, x0, w, y, h);
+  if (!opts.ghost) drawKeyframes(ctx, scene, clip, x0, w, y, h, origin);
 
   // A darker band along the top carries the name. Darker and not lighter: white type at
   // this size needs a ground it can hold against, and a vivid fill does not give it one.
@@ -221,6 +226,11 @@ function drawClip(
     roundRect(ctx, x0 + stroke / 2, y + stroke / 2, w - stroke, h - stroke, theme.radius.clip);
     ctx.stroke();
   }
+  // Last, and from where the transition begins rather than where this clip is drawn
+  // from, so it lies across the cut and over the end of the clip before.
+  if (!opts.ghost && clip.transitionIn && clip.fadeIn > 0) {
+    drawTransition(ctx, scene, clip, origin, clip.fadeIn * scene.view.zoom, y + m.clipBand, y + h, baseAlpha);
+  }
   ctx.restore();
 }
 
@@ -253,9 +263,7 @@ function drawFades(
   ctx.globalAlpha = baseAlpha * m.alpha.fade;
   ctx.fillStyle = tone;
   if (clip.fadeIn > 0 && clip.transitionIn) {
-    drawTransition(ctx, scene, clip, x0, Math.min(w, clip.fadeIn * scene.view.zoom), top, bottom, baseAlpha);
-    ctx.globalAlpha = baseAlpha * m.alpha.fade;
-    ctx.fillStyle = tone;
+    // Drawn by `drawClip`, over both clips, once everything else is down.
   } else if (clip.fadeIn > 0) {
     const reach = Math.min(w, clip.fadeIn * scene.view.zoom);
     ctx.beginPath();
@@ -351,6 +359,7 @@ function drawKeyframes(
   w: number,
   y: number,
   h: number,
+  origin: number,
 ) {
   if (clip.keyframes.length === 0) return;
   const half = scene.theme.space[2];
@@ -362,7 +371,7 @@ function drawKeyframes(
   ctx.fillStyle = scene.theme.color.text.primary;
   for (const key of clip.keyframes) {
     // On the middle of the frame it is set at, not on its leading edge.
-    const x = x0 + (key.at + 0.5) * scene.view.zoom;
+    const x = origin + (key.at + 0.5) * scene.view.zoom;
     ctx.beginPath();
     ctx.moveTo(x, centre - half);
     ctx.lineTo(x + half, centre);
@@ -386,6 +395,8 @@ function drawWaveform(
   w: number,
   y: number,
   h: number,
+  /** Where the clip's first frame is, which is not `x0` on a clip a transition leads into. */
+  origin: number,
 ) {
   const wave = scene.peaks.get(clip.source.mediaId);
   if (!wave || wave.levels.length === 0) return;
@@ -409,7 +420,7 @@ function drawWaveform(
   ctx.fillStyle = scene.colors.media.audioWave;
   ctx.beginPath();
   for (let x = from; x < to; x += 1) {
-    const loudest = columnLevel(wave, clip.source.sourceStart, x - x0, scene.view.zoom, fps, units(clip.speed));
+    const loudest = columnLevel(wave, clip.source.sourceStart, x - origin, scene.view.zoom, fps, units(clip.speed));
     // Drawn at the level the clip plays at, not the level it was recorded at, so
     // turning a clip down is something you can see happen. Stopped at the top of the
     // row: a boost past full scale is clipped in the drawing as it would be in the ear.
