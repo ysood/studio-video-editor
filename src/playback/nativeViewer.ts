@@ -47,6 +47,15 @@ function clipUnder(sequence: Sequence | null, frame: number): string | null {
   return null;
 }
 
+/**
+ * Sequences whose review movie last failed. A build that failed once is likely to
+ * fail the same way after the next edit, and each try is a whole render, so one that
+ * has failed waits for the edits to stop for a good while before it is tried again.
+ */
+const failedReviews = new Set<string>();
+const REVIEW_AFTER_MS = 350;
+const REVIEW_AFTER_A_FAILURE_MS = 5000;
+
 let reviewToken = 0;
 const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
 
@@ -160,14 +169,16 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
       void ipc.viewerReview(sequenceId, token).then(async key => {
         if (!key || !current) return;
         await ipc.viewerSync(sequenceId, useViewport.getState().playhead, key);
+        failedReviews.delete(sequenceId);
         if (current) useViewport.setState({reviewState: "ready"});
       }).catch(error => {
+        failedReviews.add(sequenceId);
         if (current) {
           useViewport.setState({reviewState:"failed", playing:false});
           useStatus.getState().fail(error);
         }
       });
-    }, 350);
+    }, failedReviews.has(sequenceId) ? REVIEW_AFTER_A_FAILURE_MS : REVIEW_AFTER_MS);
     return () => {
       current = false;
       window.clearTimeout(timer);
