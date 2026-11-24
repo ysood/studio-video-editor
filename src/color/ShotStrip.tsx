@@ -10,6 +10,7 @@ import { useFilmstrip } from "../panels/filmstrip";
 import { useGradedThumb } from "./live";
 import { Picture } from "./Picture";
 import { Icon, PlainButton } from "../ui";
+import { mediaIdOf } from "../clip";
 
 export type Shot = { clip: Clip; track: Track };
 export const ordinal = (index: number) => String(index + 1).padStart(2, "0");
@@ -129,7 +130,8 @@ export const ShotStrip = memo(function ShotStrip({
     <nav ref={strip} className="color-shots" aria-label="Shots in timeline order">
       {sequence &&
         shots.map(({ clip, track }, i) => {
-          const media = assets.get(clip.source.mediaId);
+          const mediaId = mediaIdOf(clip.source);
+          const media = mediaId ? assets.get(mediaId) : undefined;
           const url = media && !offline.has(media.id) ? convertFileSrc(media.proxy ?? media.path) : null;
           const rate = sequence.format.frameRate;
           return (

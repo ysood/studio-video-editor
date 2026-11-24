@@ -7,6 +7,7 @@ import { ipc } from "../ipc";
 import { useDocument, useStatus, useActiveSequence } from "../store";
 import { Actions, Button, Dialog, Field, NumberInput, RadioGroup, Select, Switch, Value, type RadioOption, type SelectOption } from "../ui";
 import "./export-dialog.css";
+import { mediaIdOf } from "../clip";
 
 type Choice = "render" | "copy" | "otio" | "fcp7" | "package";
 
@@ -98,7 +99,7 @@ export function ExportDialog({ open: isOpen, onClose }: { open: boolean; onClose
         // The same container as the footage, since its streams go out as they are.
         const project = useDocument.getState().snapshot?.project;
         const first = sequence?.tracks.flatMap((t) => (t.kind === "video" ? t.clips : []))[0];
-        const media = project?.media.find((m) => m.id === first?.source.mediaId);
+        const media = project?.media.find((m) => m.id === (first && mediaIdOf(first.source)));
         const ext = media?.path.split(".").pop()?.toLowerCase() ?? "mp4";
         const path = await save({ defaultPath: `${name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
         if (!path) return;

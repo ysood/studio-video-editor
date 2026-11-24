@@ -191,7 +191,7 @@ pub fn draft_cube(
     else {
         return Ok(None);
     };
-    let Some(media) = project.media(clip.source.media_id()) else {
+    let Some(media) = project.media_for(&clip.source) else {
         return Ok(None);
     };
     clip.color_nodes = nodes;

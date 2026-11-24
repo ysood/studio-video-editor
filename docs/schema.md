@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **26**
+Current `SCHEMA_VERSION`: **27**
 
 ## Shape
 
@@ -18,6 +18,13 @@ Project
 │     video? { width, height, rotation?, frameRate, codec, color? },
 │     audio? { sampleRate, channels, codec },
 │     fingerprint { sizeBytes, modifiedUnixMs }
+├── scenes: Scene[]              (3D layers; shown in the bin; see "Scenes")
+│     id, name, script,
+│     nodes: SceneNode[]
+│           id, name, visible, color, transform: Transform3,
+│           kind (tagged by type: cube | sphere | plane | cylinder | cone | torus |
+│                 empty | camera { fov } | light { light, intensity }),
+│           keyframes: { at, transform: Transform3 }[]
 └── sequences: Sequence[]      (at least one; shown in the bin)
       id, name, timelineColor? { space, gamma },
       format { width, height, frameRate: Rational, sampleRate },
@@ -32,6 +39,7 @@ Project
                   effects: Effect[]   (tagged by type; see "Effects")
                   source: ClipSource
                         { type: "media", mediaId, sourceStart }
+                      | { type: "scene", sceneId, sourceStart }
 ```
 
 ## Time
@@ -310,17 +318,48 @@ system's plain sans serif or the file named by `STUDIO_FONT`: a font named in th
 document would have to exist on every machine that opens it, which packaging does not
 yet arrange.
 
+## Scenes
+
+A 3D layer is a `Scene` in `scenes` (version 27, ADR-0011), and a clip plays one through
+`ClipSource::Scene { sceneId, sourceStart }`. The clip holds the reference and nothing
+else, so every clip of a scene, the bin and the 3D workspace edit one object, and a
+split leaves two clips of one scene as it leaves two clips of one file.
+
+- A scene has **no length**. A clip of it can be any length, like a still, and frame `n`
+  of the scene is source frame `n` of the clip. How long the layer is, is decided on the
+  timeline only. Edits that look at a clip's media treat a scene clip as a still: no end
+  to run out at, no speed to change, no sound, no source colour.
+- A scene is `nodes` and a `script`. Nodes are a flat list of primitives, a camera and
+  lights, which is what the workspace's panels edit. The script is three.js code that
+  runs after the nodes are built. Together they are a pure function of the frame number,
+  which is what lets a scene be baked to a movie.
+- Every number is an integer in thousandths, as everywhere else. `position` is
+  thousandths of a unit, `rotation` thousandths of a degree as XYZ Euler angles (three.js's
+  convention), `scale` thousandths of a factor, a camera's `fov` thousandths of a degree,
+  and a light's `intensity` thousandths of a unit.
+- `keyframes` on a node are `{ at, transform }` with `at` a frame of the scene. Empty for
+  a node that sits still, then `transform` is the whole story. Otherwise sorted with no
+  frame twice, linear between two, held before the first and after the last.
+  `SceneNode::transform_at` is that rule in whole thousandths, rounding halves away from
+  zero, and the TypeScript runtime mirrors it.
+- `Scene::new` is what a new layer starts with: a cube at the origin, a camera at
+  (4, 3, 6) looking at it, and a sun.
+- Bounds: 512 nodes, a script of 64 KiB, 1024 keyframes on a node, a field of view of 1
+  to 179 degrees, an intensity of 0 to 100, and no scale component of zero.
+- Backends below the document never see a scene. A clip with no media is skipped by
+  render, export and interchange, because a bake of it replaces it before they run.
+
 ## Invariants
 
 | Rule | Why |
 |---|---|
 | `schemaVersion` equals the build's `SCHEMA_VERSION` | Older files are migrated on load, never edited in an old shape |
 | A project has at least one sequence | There is always something to open, and `first_sequence` cannot fail |
-| Every id is unique across project, sequence, media, tracks and clips | Commands address entities by id alone |
+| Every id is unique across project, sequence, media, scenes, tracks and clips | Commands address entities by id alone |
 | Width and height are even, positive and at most 8192; sample rate is 44.1, 48 or 96 kHz; frame rate is positive and at most 240 | H.264 and ProRes 4:2:2 need even dimensions; these are the rates FFmpeg and NLEs share |
 | Clips on a track are sorted by `start` and never overlap | Stacking is between tracks, never within one |
 | `start >= 0`, `duration >= 1`, `sourceStart >= 0` | No negative time |
-| A clip's media exists, and has a video stream on a video track or an audio stream on an audio track | Render and export can trust every reference |
+| A clip's media exists (a scene clip has none), and has a video stream on a video track or an audio stream on an audio track | Render and export can trust every reference |
 | `sourceStart + duration` fits inside the media, except for still images | No reading past the end of a file |
 | A link group has at least two clips on distinct tracks of one sequence, all with equal `start`, `duration`, `source` and `speed` | Linked video and audio stay in sync through every edit. Clips in different sequences cannot move together, and their frames are counted at different rates |
 | Names are at most 256 characters | Bounded input from the UI and from project files |
@@ -334,6 +373,10 @@ yet arrange.
 | `speed` is 0.1x to 16x, `gain` is -60 dB to +24 dB and is zero on a video track, and `fadeIn + fadeOut <= duration` | Values every backend can play, and nothing carried that no backend would apply |
 | `effects` are sorted by kind with no kind twice, each in range and not neutral, and each of the kind its track takes | One canonical document per picture; a sound effect on a picture would never be applied |
 | `sourceStart + source_frames(duration, speed)` fits inside the media | No reading past the end of a file at any speed |
+| A scene's id is unique across the project, and a node's id within its scene | Commands address scenes by id alone, and nodes by id within one |
+| A scene clip names an existing scene, is on a video track, and has `sourceStart >= 0` | Nothing plays a scene that is not there, and a scene has no sound |
+| A scene has at most 512 nodes, a script of at most 64 KiB, nonzero scales, a camera `fov` of 1 to 179 degrees and a light `intensity` of 0 to 100 | Bounded input from the UI, an agent and project files, and values three.js can draw |
+| A node's `keyframes` are in order, one to a frame, from frame 0, at most 1024 | One rule for where a node is at any frame |
 
 Because every member of a link group shares its timing, an edit either reaches the whole
 group or the group has to give up its link. Move, trim, split and delete always apply to
@@ -360,7 +403,7 @@ whichever sequence holds it.
 
 ## Extending
 
-- New clip kinds (generated, 3D, motion) are new `ClipSource` variants. Each must bake to a
+- New clip kinds (generated, motion) are new `ClipSource` variants, as 3D scenes are. Each must bake to a
   media file before export, so OTIO and XML stay media-only.
 - Any change to a persisted type bumps `SCHEMA_VERSION` and adds a migration in
   `persist.rs` (see AGENTS.md invariant 4). A migration writes the new shape out rather

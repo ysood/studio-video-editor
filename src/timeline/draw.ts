@@ -2,7 +2,7 @@
 // behaviour. Every color, size, alpha, dash and font here comes from the theme, so the
 // timeline restyles with the rest of the app.
 
-import { PLAIN, gainFactor } from "../clip";
+import { PLAIN, gainFactor, mediaIdOf } from "../clip";
 import type { Clip } from "../bindings/Clip";
 import type { ClipId } from "../bindings/ClipId";
 import type { Project } from "../bindings/Project";
@@ -165,7 +165,7 @@ function drawClip(
   if (x1 < 0 || Math.min(x0, origin) > scene.width) return;
   const kind = opts.ghost
     ? row.track.kind
-    : (scene.project.media.find((media) => media.id === clip.source.mediaId)?.kind ?? row.track.kind);
+    : (scene.project.media.find((media) => media.id === mediaIdOf(clip.source))?.kind ?? row.track.kind);
   const isAudioTrack = row.track.kind === "audio";
   const fill = isAudioTrack ? c.media.audio : kind === "image" ? c.media.image : c.media.video;
   const band = isAudioTrack ? c.media.audioBand : kind === "image" ? c.media.imageBand : c.media.videoBand;
@@ -196,7 +196,8 @@ function drawClip(
   ctx.fill();
   ctx.globalAlpha = baseAlpha;
 
-  if (scene.offline.has(clip.source.mediaId)) {
+  const mediaId = mediaIdOf(clip.source);
+  if (mediaId && scene.offline.has(mediaId)) {
     ctx.fillStyle = c.status.danger;
     ctx.fillRect(x0, y, w, m.offlineStripe);
   }
@@ -398,7 +399,8 @@ function drawWaveform(
   /** Where the clip's first frame is, which is not `x0` on a clip a transition leads into. */
   origin: number,
 ) {
-  const wave = scene.peaks.get(clip.source.mediaId);
+  const mediaId = mediaIdOf(clip.source);
+  const wave = mediaId ? scene.peaks.get(mediaId) : undefined;
   if (!wave || wave.levels.length === 0) return;
   const m = scene.theme.timeline;
   const body = h - m.clipBand;

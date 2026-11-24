@@ -137,7 +137,7 @@ pub async fn clip_graded_thumb(
             .clips()
             .map(|(_, clip)| clip)
             .find(|clip| clip.id == clip_id)
-            .and_then(|clip| Some((clip, project.media(clip.source.media_id())?)));
+            .and_then(|clip| Some((clip, project.media_for(&clip.source)?)));
         let Some((clip, media)) = found else {
             return Ok(None);
         };

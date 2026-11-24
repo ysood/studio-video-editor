@@ -28,6 +28,7 @@ import { TransitionList } from "./TransitionList";
 import "./media-bin.css";
 import type { Sequence } from "../bindings/Sequence";
 import { NewSequenceDialog } from "../workspace/NewSequenceDialog";
+import { mediaIdOf } from "../clip";
 
 type ViewMode = "grid" | "list";
 
@@ -175,7 +176,7 @@ export function MediaBinPanel() {
   const showingTransitions = prefs.bin === TRANSITIONS_BIN;
   const bin = bins.find((b) => b.id === prefs.bin) ?? bins[0]!;
   const usedIds = new Set(
-    snapshot ? snapshot.project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips.map((c) => c.source.mediaId))) : [],
+    snapshot ? snapshot.project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips.flatMap((c) => mediaIdOf(c.source) ?? []))) : [],
   );
   const thumbnail = theme.size.thumbnail;
   // A share of the theme's thumbnail, never a size of its own.

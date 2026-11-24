@@ -84,7 +84,8 @@ pub struct ClipSummary {
     pub end: Frame,
     pub end_timecode: String,
     pub enabled: bool,
-    pub media_id: MediaId,
+    /// `None` for a clip of a 3D scene, which plays no file.
+    pub media_id: Option<MediaId>,
     /// Carried so that naming a clip does not need a second lookup in the bin.
     pub media_name: Option<String>,
     #[ts(type = "number")]
@@ -198,7 +199,7 @@ pub fn clip_summary(
     clip: &Clip,
 ) -> ClipSummary {
     let rate = sequence.format.frame_rate;
-    let media_id = clip.source.media_id();
+    let media = project.media_for(&clip.source);
     ClipSummary {
         id: clip.id,
         // Both fall back to the id, which every command also accepts, so a caller is
@@ -213,8 +214,8 @@ pub fn clip_summary(
         end: clip.end(),
         end_timecode: timecode(clip.end(), rate),
         enabled: clip.enabled,
-        media_id,
-        media_name: project.media(media_id).map(|m| m.name.clone()),
+        media_id: clip.source.media_id(),
+        media_name: media.map(|m| m.name.clone()),
         source_start: clip.source.source_start(),
         link_group: project.link_group(clip.id),
         has_transform: !clip.transform.is_identity(),
@@ -228,7 +229,7 @@ pub fn clip_summary(
         gain: clip.gain,
         effects: clip.effects.clone(),
         color_nodes: clip.color_nodes.clone(),
-        graded: project.media(media_id).is_some_and(|media| {
+        graded: media.is_some_and(|media| {
             !crate::color::is_laid_in(&clip.color_nodes, media.source_encoding())
         }),
     }
@@ -396,7 +397,9 @@ pub struct ClipFilter {
 pub fn media(project: &Project, offline: &[MediaId]) -> Vec<MediaSummary> {
     let mut used: std::collections::HashMap<MediaId, usize> = std::collections::HashMap::new();
     for (_, clip) in project.all_clips() {
-        *used.entry(clip.source.media_id()).or_default() += 1;
+        if let Some(id) = clip.source.media_id() {
+            *used.entry(id).or_default() += 1;
+        }
     }
     project
         .media
@@ -436,7 +439,10 @@ pub fn find(project: &Project, filter: &ClipFilter) -> Vec<ClipSummary> {
                 continue;
             }
             for clip in &track.clips {
-                if filter.media.is_some_and(|id| id != clip.source.media_id()) {
+                if filter
+                    .media
+                    .is_some_and(|id| clip.source.media_id() != Some(id))
+                {
                     continue;
                 }
                 if filter.enabled.is_some_and(|want| want != clip.enabled) {

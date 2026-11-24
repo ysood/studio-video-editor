@@ -12,7 +12,7 @@ import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
 import type { TrackKind } from "../bindings/TrackKind";
 import type { TrackId } from "../bindings/TrackId";
-import { timelineFrames } from "../clip";
+import { mediaIdOf, timelineFrames } from "../clip";
 import { microsToFrames } from "../format";
 import type { Theme } from "../theme";
 
@@ -188,7 +188,7 @@ export function linkGroup(sequence: Sequence, id: ClipId): ClipId[] {
 
 /** Frames of media available at the sequence rate, or null for stills. */
 export function mediaFrames(project: Project, sequence: Sequence, clip: Clip): number | null {
-  const media = project.media.find((m) => m.id === clip.source.mediaId);
+  const media = project.media.find((m) => m.id === mediaIdOf(clip.source));
   if (!media || media.kind === "image" || media.durationUs === null) return null;
   return microsToFrames(media.durationUs, sequence.format.frameRate);
 }

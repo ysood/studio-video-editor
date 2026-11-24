@@ -194,9 +194,10 @@ pub fn track_to_copy<'a>(
                 clip.name
             ));
         }
-        let media = project
-            .media(clip.source.media_id())
-            .expect("validated project references existing media");
+        // A layer that was not baked has no stream to copy.
+        let Some(media) = project.media_for(&clip.source) else {
+            return refuse(format!("{} has no media to copy", clip.name));
+        };
         if media.kind == MediaKind::Image || media.video.is_none() {
             return refuse(format!(
                 "{} is a still, which has no stream to copy",
@@ -254,7 +255,7 @@ pub fn media_of(track: &Track) -> Vec<MediaId> {
         .clips
         .iter()
         .filter(|c| c.enabled)
-        .map(|c| c.source.media_id())
+        .filter_map(|c| c.source.media_id())
         .collect();
     ids.sort();
     ids.dedup();
@@ -306,7 +307,7 @@ pub fn plan(
     let mut parts: Vec<(&MediaAsset, Micros, Part)> = Vec::new();
     for clip in &clips {
         let media = project
-            .media(clip.source.media_id())
+            .media_for(&clip.source)
             .expect("validated project references existing media");
         if !media.path.starts_with('/') {
             return Err(RenderError::RelativePath(media.path.clone()));
@@ -521,7 +522,7 @@ pub fn plan(
         let mut joined = String::new();
         for (index, clip) in clips.iter().enumerate() {
             let media = project
-                .media(clip.source.media_id())
+                .media_for(&clip.source)
                 .expect("validated project references existing media");
             args.extend([
                 "-ss".to_string(),

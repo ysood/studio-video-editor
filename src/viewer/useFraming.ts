@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Clip } from "../bindings/Clip";
 import type { Track } from "../bindings/Track";
-import { effectOf, frameInClip, transformAt } from "../clip";
+import { effectOf, frameInClip, mediaIdOf, transformAt } from "../clip";
 import { moveClip, setEffect } from "../edits";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
@@ -74,7 +74,7 @@ export function useFraming(stage: RefObject<HTMLElement | null>, enabled = true)
   const entry = enabled ? framedClip(selection, sequence) : null;
   const format = sequence?.format ?? null;
   const media = entry
-    ? (snapshot?.project.media.find((m) => m.id === entry.clip.source.mediaId) ?? null)
+    ? (snapshot?.project.media.find((m) => m.id === mediaIdOf(entry.clip.source)) ?? null)
     : null;
   const locked = entry?.track.locked ?? false;
 

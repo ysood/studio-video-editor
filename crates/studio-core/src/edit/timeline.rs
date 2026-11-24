@@ -313,9 +313,14 @@ pub(super) fn trim_clip(
     let mut upper = Frame::MAX;
     for id in &group {
         let (track, clip) = p.find_clip(*id).expect("group members exist");
-        let media = p
-            .media(clip.source.media_id())
-            .ok_or_else(|| not_found("media", clip.source.media_id()))?;
+        // A scene has no length of its own, so it can run on as a still does.
+        let media_frames = match clip.source.media_id() {
+            Some(id) => p
+                .media(id)
+                .ok_or_else(|| not_found("media", id))?
+                .frames_at(rate),
+            None => None,
+        };
         let others = track.clips.iter().filter(|c| !members.contains(&c.id));
         match edge {
             ClipEdge::Start => {
@@ -337,7 +342,7 @@ pub(super) fn trim_clip(
                     .map(|c| c.start)
                     .min()
                     .unwrap_or(Frame::MAX);
-                let media_end = media.frames_at(rate).map_or(Frame::MAX, |total| {
+                let media_end = media_frames.map_or(Frame::MAX, |total| {
                     clip.start + timeline_frames(total - clip.source.source_start(), clip.speed)
                 });
                 lower = lower.max(clip.start + 1);

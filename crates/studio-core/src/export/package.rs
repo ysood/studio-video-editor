@@ -53,7 +53,10 @@ impl PackagePlan {
 pub fn plan(project: &Project, sequence: &Sequence, root: &Path) -> PackagePlan {
     // Only what this sequence uses: another sequence's footage is not part of this
     // handoff, and copying it would bloat the package with unrelated media.
-    let used: HashSet<MediaId> = sequence.clips().map(|(_, c)| c.source.media_id()).collect();
+    let used: HashSet<MediaId> = sequence
+        .clips()
+        .filter_map(|(_, c)| c.source.media_id())
+        .collect();
     let mut packaged = project.clone();
     let mut taken = BTreeSet::new();
     let mut copies = Vec::new();

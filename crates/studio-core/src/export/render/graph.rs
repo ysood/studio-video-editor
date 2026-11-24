@@ -346,9 +346,10 @@ pub(crate) fn build(
             }
             for (piece, lay) in jobs {
                 let clip = piece.clip;
-                let media = project
-                    .media(clip.source.media_id())
-                    .expect("validated project references existing media");
+                // A clip with no media is a layer that was not baked: it draws nothing.
+                let Some(media) = project.media_for(&clip.source) else {
+                    continue;
+                };
                 if !media.path.starts_with('/') {
                     return Err(RenderError::RelativePath(media.path.clone()));
                 }
@@ -650,7 +651,9 @@ fn shared_media(sequence: &Sequence, piped: bool) -> std::collections::HashSet<c
             .flat_map(|t| &t.clips)
             .filter(|c| c.enabled && plain(c))
         {
-            *seen.entry(clip.source.media_id()).or_insert(0usize) += 1;
+            if let Some(id) = clip.source.media_id() {
+                *seen.entry(id).or_insert(0usize) += 1;
+            }
         }
     }
     seen.into_iter()

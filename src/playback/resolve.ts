@@ -9,7 +9,7 @@ import type { Project } from "../bindings/Project";
 import type { Sequence } from "../bindings/Sequence";
 import type { Track } from "../bindings/Track";
 import type { Transform } from "../bindings/Transform";
-import { fadeLevel, gainFactor, rateAt, sourceFrameAt, transformAt } from "../clip";
+import { fadeLevel, mediaIdOf, gainFactor, rateAt, sourceFrameAt, transformAt } from "../clip";
 import { framesToSeconds } from "../format";
 import type { Rational } from "../bindings/Rational";
 import { transitionLook, type Look } from "../transitions";
@@ -46,7 +46,7 @@ function active(project: Project, rate: Rational, track: Track, frame: number): 
   const clip = playing.find((c) => frame >= c.start && frame < c.start + c.duration);
   if (!clip) return [];
   const of = (c: Clip, level: number, look: Look | null = null): ActiveClip | null => {
-    const media = project.media.find((m) => m.id === c.source.mediaId);
+    const media = project.media.find((m) => m.id === mediaIdOf(c.source));
     if (!media) return null;
     return {
       clip: c,

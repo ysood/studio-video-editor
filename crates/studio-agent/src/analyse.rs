@@ -150,16 +150,13 @@ impl<'a> Target<'a> {
         let (_, found) = session.project().find_clip(id).ok_or_else(|| {
             ToolError::new(ToolErrorCode::NotFound, "that clip is gone", revision)
         })?;
-        let media = session
-            .project()
-            .media(found.source.media_id())
-            .ok_or_else(|| {
-                ToolError::new(
-                    ToolErrorCode::NotFound,
-                    "that clip's media is not in the bin",
-                    revision,
-                )
-            })?;
+        let media = session.project().media_for(&found.source).ok_or_else(|| {
+            ToolError::new(
+                ToolErrorCode::NotFound,
+                "that clip has no media in the bin",
+                revision,
+            )
+        })?;
         let has = match needs {
             Needs::Sound => media.has_audio(),
             Needs::Picture => media.has_video(),

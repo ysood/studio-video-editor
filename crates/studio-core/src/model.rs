@@ -2,7 +2,8 @@
 //! keep the two in step.
 
 use crate::effect::Effect;
-use crate::ids::{ClipId, LinkId, MediaId, ProjectId, SequenceId, TrackId};
+use crate::ids::{ClipId, LinkId, MediaId, ProjectId, SceneId, SequenceId, TrackId};
+use crate::scene::Scene;
 use crate::time::{Frame, Micros, Rational};
 // Re-exported so the document's scalar reads as part of the schema where it is used,
 // while `units` stays a leaf everything may depend on.
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bump when a persisted type changes, and add a migration in `persist.rs`.
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 27;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -22,6 +23,9 @@ pub struct Project {
     pub id: ProjectId,
     pub name: String,
     pub media: Vec<MediaAsset>,
+    /// The 3D scenes, shown in the bin beside media. A clip plays one through
+    /// `ClipSource::Scene` and holds nothing but the reference (ADR-0011).
+    pub scenes: Vec<Scene>,
     /// At least one, in the order they appear in the bin. A command names the sequence
     /// it acts on, so nothing here records which one a window happens to show (ADR-0004).
     pub sequences: Vec<Sequence>,
@@ -35,6 +39,7 @@ impl Project {
             id: ProjectId::new(),
             name: name.into(),
             media: Vec::new(),
+            scenes: Vec::new(),
             sequences: vec![Sequence::new("Sequence 1", format)],
         }
     }
@@ -91,6 +96,20 @@ impl Project {
 
     pub fn media(&self, id: MediaId) -> Option<&MediaAsset> {
         self.media.iter().find(|m| m.id == id)
+    }
+
+    /// The file a clip plays, or `None` for a clip of a scene, which has no media of
+    /// its own (ADR-0011) or whose file is not in the bin.
+    pub fn media_for(&self, source: &ClipSource) -> Option<&MediaAsset> {
+        self.media(source.media_id()?)
+    }
+
+    pub fn scene(&self, id: SceneId) -> Option<&Scene> {
+        self.scenes.iter().find(|s| s.id == id)
+    }
+
+    pub fn scene_mut(&mut self, id: SceneId) -> Option<&mut Scene> {
+        self.scenes.iter_mut().find(|s| s.id == id)
     }
 
     pub fn track(&self, id: TrackId) -> Option<&Track> {
@@ -397,7 +416,7 @@ impl Ease {
 pub const MAX_KEYFRAMES: usize = 32;
 
 /// A value part of the way from `a` to `b`, to the nearest whole thousandth.
-fn between(a: Milli, b: Milli, done: i128, of: i128) -> Milli {
+pub(crate) fn between(a: Milli, b: Milli, done: i128, of: i128) -> Milli {
     let (a, b) = (i128::from(a), i128::from(b));
     let travelled = (b - a) * done;
     // Rounded half away from zero, so going from a to b and from b to a pass
@@ -1069,8 +1088,9 @@ impl Default for Transform {
     }
 }
 
-/// What a clip plays. Generated (AI) and 3D sources are planned as further variants; they
-/// will bake to media before export so interchange stays media-only.
+/// What a clip plays. A file from the bin, or a 3D scene the project owns. Generated (AI)
+/// sources are planned as a further variant. Anything that is not a file bakes to media
+/// before export so interchange stays media-only (ADR-0011).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -1086,18 +1106,37 @@ pub enum ClipSource {
         #[ts(type = "number")]
         source_start: Frame,
     },
+    Scene {
+        scene_id: SceneId,
+        /// The scene frame the clip begins on. A scene has no length of its own, so
+        /// this is only a place to start, like a still's, and any length is allowed.
+        #[ts(type = "number")]
+        source_start: Frame,
+    },
 }
 
 impl ClipSource {
-    pub fn media_id(&self) -> MediaId {
+    /// The file this clip plays, or `None` for a clip of a scene.
+    pub fn media_id(&self) -> Option<MediaId> {
         match self {
-            ClipSource::Media { media_id, .. } => *media_id,
+            ClipSource::Media { media_id, .. } => Some(*media_id),
+            ClipSource::Scene { .. } => None,
+        }
+    }
+
+    /// The scene this clip plays, or `None` for a clip of a file.
+    pub fn scene_id(&self) -> Option<SceneId> {
+        match self {
+            ClipSource::Scene { scene_id, .. } => Some(*scene_id),
+            ClipSource::Media { .. } => None,
         }
     }
 
     pub fn source_start(&self) -> Frame {
         match self {
-            ClipSource::Media { source_start, .. } => *source_start,
+            ClipSource::Media { source_start, .. } | ClipSource::Scene { source_start, .. } => {
+                *source_start
+            }
         }
     }
 
@@ -1105,6 +1144,10 @@ impl ClipSource {
         match self {
             ClipSource::Media { media_id, .. } => ClipSource::Media {
                 media_id: *media_id,
+                source_start: value,
+            },
+            ClipSource::Scene { scene_id, .. } => ClipSource::Scene {
+                scene_id: *scene_id,
                 source_start: value,
             },
         }

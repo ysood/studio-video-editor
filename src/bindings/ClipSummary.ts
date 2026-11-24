@@ -26,7 +26,11 @@ track: string, start: number, startTimecode: string, duration: number,
 /**
  * Frame after the clip's last, which is where the next clip may begin.
  */
-end: number, endTimecode: string, enabled: boolean, mediaId: MediaId, 
+end: number, endTimecode: string, enabled: boolean, 
+/**
+ * `None` for a clip of a 3D scene, which plays no file.
+ */
+mediaId: MediaId | null, 
 /**
  * Carried so that naming a clip does not need a second lookup in the bin.
  */

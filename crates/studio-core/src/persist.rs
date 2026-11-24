@@ -191,6 +191,11 @@ pub fn to_json(project: &Project) -> Result<String, PersistError> {
 fn migrate(value: &mut Value, from: u32) {
     let mut version = from;
     while version < SCHEMA_VERSION {
+        if version == 26 {
+            // v27 adds the project's 3D scenes (ADR-0011). Every project before it
+            // had none, and a clip of one is a new `source` that nothing old holds.
+            value["scenes"] = Value::Array(Vec::new());
+        }
         if version == 24 {
             for_each_clip(value, |clip| {
                 // v25 lets the fade in be any transition from the clip before, not
@@ -1041,6 +1046,38 @@ mod tests {
             })
         );
         assert!(clips.iter().skip(1).all(|c| c.transition_in.is_none()));
+    }
+
+    #[test]
+    fn migrates_a_v26_document_by_giving_it_no_scenes() {
+        let mut value: Value = serde_json::from_str(&to_json(&edited_project()).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("scenes");
+        value["schemaVersion"] = Value::from(26);
+        let project = from_json(&value.to_string()).expect("a v26 document should migrate");
+        assert!(project.scenes.is_empty());
+        assert_eq!(project.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_scene_and_a_clip_that_plays_it_round_trip_through_a_file() {
+        let mut project = edited_project();
+        let scene = crate::scene::Scene::new("Scene 1");
+        let scene_id = scene.id;
+        project.scenes.push(scene);
+        project.first_sequence_mut().tracks[0]
+            .clips
+            .push(crate::model::Clip::placed(
+                "3D",
+                1000,
+                24,
+                None,
+                crate::model::ClipSource::Scene {
+                    scene_id,
+                    source_start: 0,
+                },
+            ));
+        let read = from_json(&to_json(&project).unwrap()).expect("a scene document loads");
+        assert_eq!(read, project);
     }
 
     #[test]

@@ -174,7 +174,7 @@ fn sole_picture<'a>(
     let (Some(clip), None) = (showing.next(), showing.next()) else {
         return None;
     };
-    Some((clip, project.media(clip.source.media_id())?))
+    Some((clip, project.media_for(&clip.source)?))
 }
 
 /// Where the picture at a frame comes from, for reading it back small: the clip, the
@@ -224,7 +224,7 @@ pub fn prepare_tables(project: &crate::Project, sequence: &crate::Sequence) -> i
         .flat_map(|track| &track.clips)
         .filter(|clip| clip.enabled)
         .filter_map(|clip| {
-            let media = project.media(clip.source.media_id())?;
+            let media = project.media_for(&clip.source)?;
             bake_for(media, clip, timeline, Encoding::Video)
                 .ok()?
                 .map(|(bake, _)| bake)

@@ -16,6 +16,7 @@ pub mod model;
 pub mod persist;
 pub mod probe;
 pub mod query;
+pub mod scene;
 pub mod scopes;
 pub mod select;
 pub mod time;
@@ -33,6 +34,10 @@ pub use effect::{Effect, EffectKind, Grade, MaskShape, Point, Rgb, SourceSpace, 
 pub use history::{Editor, HistoryState};
 pub use ids::*;
 pub use model::*;
+pub use scene::{
+    LightKind, NodeKeyframe, NodeKind, Scene, SceneNode, Transform3, Vec3, MAX_NODES,
+    MAX_NODE_KEYFRAMES, MAX_SCRIPT_BYTES,
+};
 pub use time::{timecode, Frame, Micros, Rational};
 pub use units::{units, Milli, MILLI};
 pub use validate::ValidationError;

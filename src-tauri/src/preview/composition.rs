@@ -121,7 +121,7 @@ pub fn segments(project: &Project, sequence: &Sequence) -> Vec<Segment> {
         {
             let audio = kind == TrackKind::Audio;
             for clip in track.clips.iter().filter(|c| c.enabled) {
-                let Some(media) = project.media(clip.source.media_id()) else {
+                let Some(media) = project.media_for(&clip.source) else {
                     continue;
                 };
                 let usable = if audio {

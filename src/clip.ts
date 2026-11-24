@@ -9,12 +9,18 @@
 
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
+import type { ClipSource } from "./bindings/ClipSource";
 import type { Grade } from "./bindings/Grade";
 import type { Keyframe } from "./bindings/Keyframe";
 import type { Transform } from "./bindings/Transform";
 import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
 import { MILLI, units } from "./transform";
+
+/** The file a clip plays, or null for a clip of a 3D scene, which plays none (ADR-0011). */
+export function mediaIdOf(source: ClipSource): string | null {
+  return source.type === "media" ? source.mediaId : null;
+}
 
 /** A clip as it is first placed: its own speed and level, no fades, no effects. */
 export const PLAIN = {

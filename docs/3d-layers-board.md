@@ -10,10 +10,10 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| `scene.rs`: `Scene`, `SceneNode`, `NodeKind`, `Transform3`, `NodeKeyframe`, `SceneId`, `NodeId` | todo |
-| `Project.scenes`, `ClipSource::Scene`, `media_id()` answers an `Option` everywhere | todo |
-| Validation: unique ids, limits, a scene clip names a scene and sits on a video track | todo |
-| Schema 27, migration, `docs/schema.md`, bindings | todo |
+| `scene.rs`: `Scene`, `SceneNode`, `NodeKind`, `Transform3`, `NodeKeyframe`, `SceneId`, `NodeId` | done |
+| `Project.scenes`, `ClipSource::Scene`, `media_id()` answers an `Option` everywhere | done |
+| Validation: unique ids, limits, a scene clip names a scene and sits on a video track | done |
+| Schema 27, migration, `docs/schema.md`, bindings | done |
 
 ## L2 Core: commands and the bake seam
 

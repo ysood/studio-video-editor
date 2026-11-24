@@ -145,6 +145,7 @@ export function sampleSnapshot(): Snapshot {
       id: id(),
       name: "Sydney tour recap",
       media,
+      scenes: [],
       sequences: [{
         id: id(),
         name: "Sequence 1",

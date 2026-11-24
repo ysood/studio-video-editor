@@ -199,7 +199,7 @@ fn tail_of(p: &Project, clip: &Clip) -> Frame {
     let Some(rate) = p.sequence_of_clip(clip.id).map(|s| s.format.frame_rate) else {
         return 0;
     };
-    p.media(clip.source.media_id())
+    p.media_for(&clip.source)
         .and_then(|media| media.frames_at(rate))
         // A still has no end to run out at.
         .map_or(Frame::MAX, |total| {
@@ -208,6 +208,6 @@ fn tail_of(p: &Project, clip: &Clip) -> Frame {
 }
 
 fn is_still(p: &Project, clip: &Clip) -> bool {
-    p.media(clip.source.media_id())
+    p.media_for(&clip.source)
         .is_some_and(|media| media.kind == crate::model::MediaKind::Image)
 }

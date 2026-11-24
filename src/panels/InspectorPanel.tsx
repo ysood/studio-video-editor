@@ -22,6 +22,7 @@ import {
 } from "../ui";
 import "./inspector.css";
 import type { Sequence } from "../bindings/Sequence";
+import { mediaIdOf } from "../clip";
 
 export const FRAME_RATES: Rational[] = [
   { num: 24000, den: 1001 },
@@ -127,7 +128,7 @@ function ClipDetails({
 }) {
   const edit = useDocument((s) => s.edit);
   const { clip, track } = entry;
-  const media = project.media.find((m) => m.id === clip.source.mediaId);
+  const media = project.media.find((m) => m.id === mediaIdOf(clip.source));
   const locked = track.locked;
 
   return (

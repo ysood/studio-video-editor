@@ -36,6 +36,7 @@ function project(): Project {
     schemaVersion: 1,
     id: "p",
     name: "Test",
+    scenes: [],
     media: [
       {
         id: MEDIA,

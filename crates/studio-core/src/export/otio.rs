@@ -72,6 +72,17 @@ fn track_json(project: &Project, sequence: &Sequence, track: &Track, rate: f64) 
                 "enabled": true,
                 "metadata": {},
             })],
+            // A clip with no media is a layer that was not baked. It leaves a gap its
+            // own length so the clips after it stay where they are.
+            Item::Clip(clip) if project.media_for(&clip.source).is_none() => vec![json!({
+                "OTIO_SCHEMA": "Gap.1",
+                "name": "",
+                "source_range": range(0, clip.duration, rate),
+                "effects": [],
+                "markers": [],
+                "enabled": true,
+                "metadata": {},
+            })],
             Item::Clip(clip) => {
                 let mut items = Vec::new();
                 if let Some(transition) = clip.transition_in {
@@ -118,7 +129,7 @@ fn clip_json(
 ) -> Value {
     let (source_start, source_length) = clip.source_span(lead, clip.duration - lead + trail);
     let media = project
-        .media(clip.source.media_id())
+        .media_for(&clip.source)
         .expect("validated project references existing media");
     let available = media
         .frames_at(sequence.format.frame_rate)

@@ -122,9 +122,9 @@ pub(super) fn set_speed(
             let (track, clip) = p.find_clip(*member).expect("group members exist");
             // A still has no rate of its own to change. It is left as it is, speed and
             // all, so that nothing downstream is told a still plays at twice the speed.
-            let still = p
-                .media(clip.source.media_id())
-                .is_some_and(|m| m.frames_at(crate::time::Rational::new(1, 1)).is_none());
+            let still = clip.source.scene_id().is_some()
+                || p.media_for(&clip.source)
+                    .is_some_and(|m| m.frames_at(crate::time::Rational::new(1, 1)).is_none());
             if still {
                 retime = false;
                 break;
@@ -194,8 +194,9 @@ pub(super) fn set_ramp(p: &mut Project, clip_ids: &[ClipId], ramp: Milli) -> Res
     // A still is one frame held: there is no speed for it to change.
     let still = |p: &Project, id: &ClipId| {
         p.find_clip(*id).is_some_and(|(_, c)| {
-            p.media(c.source.media_id())
-                .is_some_and(|m| m.kind == crate::model::MediaKind::Image)
+            c.source.scene_id().is_some()
+                || p.media_for(&c.source)
+                    .is_some_and(|m| m.kind == crate::model::MediaKind::Image)
         })
     };
     if ramp != 0 && ids.iter().any(|id| still(p, id)) {
@@ -314,7 +315,12 @@ pub(super) fn reset_color(p: &mut Project, clip_id: ClipId) -> Result<(), EditEr
     let (_, clip) = p
         .find_clip(clip_id)
         .ok_or_else(|| super::not_found("clip", clip_id))?;
-    let media_id = clip.source.media_id();
+    // A scene is drawn by the runtime, not decoded from a file, so it has no source
+    // colour to start a chain from.
+    let media_id = clip
+        .source
+        .media_id()
+        .ok_or_else(|| invalid("a 3D layer has no source colour to reset to"))?;
     let source = p
         .media(media_id)
         .ok_or_else(|| super::not_found("media", media_id))?

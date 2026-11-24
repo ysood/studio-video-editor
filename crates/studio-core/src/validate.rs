@@ -1,10 +1,10 @@
 //! Document invariants. Every edit and every load runs [`Project::validate`]; a document
 //! that fails is never committed or opened.
 
-use crate::ids::{ClipId, LinkId, MediaId};
+use crate::ids::{ClipId, LinkId, MediaId, SceneId};
 use crate::model::{
-    BlendMode, Clip, ClipSource, MediaKind, Milli, Project, Sequence, TrackKind, Transform,
-    MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED, SCHEMA_VERSION,
+    BlendMode, Clip, ClipSource, MediaAsset, MediaKind, Milli, Project, Sequence, TrackKind,
+    Transform, MAX_GAIN, MAX_SPEED, MILLI, MIN_GAIN, MIN_SPEED, SCHEMA_VERSION,
 };
 use crate::time::Frame;
 use serde::Serialize;
@@ -49,6 +49,10 @@ pub enum ValidationError {
     Overlap { first: ClipId, second: ClipId },
     #[error("clip {clip} references missing media {media}")]
     MissingMedia { clip: ClipId, media: MediaId },
+    #[error("clip {clip} references missing scene {scene}")]
+    MissingScene { clip: ClipId, scene: SceneId },
+    #[error("scene {scene} is invalid: {reason}")]
+    InvalidScene { scene: SceneId, reason: String },
     #[error("clip {clip} does not match its track kind")]
     KindMismatch { clip: ClipId },
     #[error("clip {clip} reads past the end of its media")]
@@ -83,6 +87,7 @@ impl Project {
         }
         self.validate_unique_ids()?;
         self.validate_media()?;
+        self.validate_scenes()?;
         for sequence in &self.sequences {
             check_name(&sequence.name)?;
             validate_format(sequence)?;
@@ -94,6 +99,7 @@ impl Project {
         let mut seen = HashSet::new();
         let ids = std::iter::once(self.id.0)
             .chain(self.media.iter().map(|m| m.id.0))
+            .chain(self.scenes.iter().map(|s| s.id.0))
             .chain(self.sequences.iter().map(|s| s.id.0))
             .chain(self.tracks().map(|t| t.id.0))
             .chain(self.all_clips().map(|(_, c)| c.id.0));
@@ -103,6 +109,61 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    fn validate_scenes(&self) -> Result<(), ValidationError> {
+        for scene in &self.scenes {
+            check_name(&scene.name)?;
+            for node in &scene.nodes {
+                check_name(&node.name)?;
+            }
+            scene
+                .check()
+                .map_err(|reason| ValidationError::InvalidScene {
+                    scene: scene.id,
+                    reason: reason.into(),
+                })?;
+        }
+        Ok(())
+    }
+
+    /// What a clip plays, checked against the bin or the scenes, and whether that can
+    /// be shown on this kind of track. A scene has no media, so it answers `None`.
+    fn validate_source(
+        &self,
+        clip: &Clip,
+        kind: TrackKind,
+    ) -> Result<Option<&MediaAsset>, ValidationError> {
+        match clip.source {
+            ClipSource::Media { media_id, .. } => {
+                let media = self.media(media_id).ok_or(ValidationError::MissingMedia {
+                    clip: clip.id,
+                    media: media_id,
+                })?;
+                let kind_ok = match kind {
+                    TrackKind::Video => media.has_video(),
+                    TrackKind::Audio => media.has_audio(),
+                };
+                if kind_ok {
+                    Ok(Some(media))
+                } else {
+                    Err(ValidationError::KindMismatch { clip: clip.id })
+                }
+            }
+            ClipSource::Scene { scene_id, .. } => {
+                if self.scene(scene_id).is_none() {
+                    return Err(ValidationError::MissingScene {
+                        clip: clip.id,
+                        scene: scene_id,
+                    });
+                }
+                // A scene has a picture and no sound.
+                if kind != TrackKind::Video {
+                    return Err(ValidationError::KindMismatch { clip: clip.id });
+                }
+                Ok(None)
+            }
+        }
     }
 
     fn validate_media(&self) -> Result<(), ValidationError> {
@@ -140,22 +201,8 @@ impl Project {
                 }
                 previous_end = Some((clip.id, clip.end()));
 
-                let ClipSource::Media {
-                    media_id,
-                    source_start,
-                } = clip.source;
-                let media = self.media(media_id).ok_or(ValidationError::MissingMedia {
-                    clip: clip.id,
-                    media: media_id,
-                })?;
-                let kind_ok = match track.kind {
-                    TrackKind::Video => media.has_video(),
-                    TrackKind::Audio => media.has_audio(),
-                };
-                if !kind_ok {
-                    return Err(ValidationError::KindMismatch { clip: clip.id });
-                }
-                if source_start < 0 {
+                let media = self.validate_source(clip, track.kind)?;
+                if clip.source.source_start() < 0 {
                     return Err(ValidationError::InvalidRange { clip: clip.id });
                 }
                 if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed)
@@ -163,7 +210,7 @@ impl Project {
                 {
                     return Err(ValidationError::InvalidTiming { clip: clip.id });
                 }
-                if let Some(available) = media.frames_at(rate) {
+                if let Some(available) = media.and_then(|m| m.frames_at(rate)) {
                     if clip.source_end() > available {
                         return Err(ValidationError::SourceOutOfRange { clip: clip.id });
                     }
@@ -375,6 +422,192 @@ mod tests {
         clips.push(clip);
         clips.sort_by_key(|c| c.start);
         id
+    }
+
+    /// A project with one scene and one clip on V1 that plays it.
+    fn project_with_scene_clip() -> (Project, ClipId) {
+        let mut p = project_with(vec![]);
+        let scene = crate::scene::Scene::new("Scene 1");
+        let clip = Clip::placed(
+            "3D",
+            0,
+            48,
+            None,
+            ClipSource::Scene {
+                scene_id: scene.id,
+                source_start: 0,
+            },
+        );
+        let id = clip.id;
+        p.scenes.push(scene);
+        p.first_sequence_mut().tracks[0].clips.push(clip);
+        (p, id)
+    }
+
+    fn invalid_scene(p: &Project) -> bool {
+        matches!(p.validate(), Err(ValidationError::InvalidScene { .. }))
+    }
+
+    #[test]
+    fn a_scene_clip_of_any_length_is_valid() {
+        let (mut p, _) = project_with_scene_clip();
+        p.validate().unwrap();
+        p.first_sequence_mut().tracks[0].clips[0].duration = 1_000_000;
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_a_scene_clip_naming_a_missing_scene() {
+        let (mut p, id) = project_with_scene_clip();
+        p.scenes.clear();
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::MissingScene { clip, .. }) if clip == id
+        ));
+    }
+
+    #[test]
+    fn rejects_a_scene_clip_on_an_audio_track() {
+        let (mut p, _) = project_with_scene_clip();
+        let clip = p.first_sequence_mut().tracks[0].clips.remove(0);
+        p.first_sequence_mut().tracks[1].clips.push(clip);
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::KindMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_a_scene_clip_with_a_negative_source_start() {
+        let (mut p, _) = project_with_scene_clip();
+        let clip = &mut p.first_sequence_mut().tracks[0].clips[0];
+        clip.source = clip.source.with_source_start(-1);
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::InvalidRange { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_two_scenes_with_one_id() {
+        let (mut p, _) = project_with_scene_clip();
+        let twin = p.scenes[0].clone();
+        p.scenes.push(twin);
+        assert!(matches!(
+            p.validate(),
+            Err(ValidationError::DuplicateId { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_two_nodes_with_one_id_in_a_scene() {
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[1].id = p.scenes[0].nodes[0].id;
+        assert!(invalid_scene(&p));
+    }
+
+    #[test]
+    fn rejects_a_scene_or_node_name_that_is_too_long() {
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[0].name = "n".repeat(MAX_NAME_LEN + 1);
+        assert!(matches!(p.validate(), Err(ValidationError::NameTooLong)));
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].name = "n".repeat(MAX_NAME_LEN + 1);
+        assert!(matches!(p.validate(), Err(ValidationError::NameTooLong)));
+    }
+
+    #[test]
+    fn rejects_too_many_nodes() {
+        use crate::scene::{NodeKind, SceneNode, Transform3, MAX_NODES};
+        let (mut p, _) = project_with_scene_clip();
+        while p.scenes[0].nodes.len() <= MAX_NODES {
+            p.scenes[0]
+                .nodes
+                .push(SceneNode::new("n", NodeKind::Empty, Transform3::IDENTITY));
+        }
+        assert!(invalid_scene(&p));
+    }
+
+    #[test]
+    fn rejects_a_script_over_the_limit_and_accepts_one_at_it() {
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].script = "x".repeat(crate::scene::MAX_SCRIPT_BYTES);
+        p.validate().unwrap();
+        p.scenes[0].script.push('x');
+        assert!(invalid_scene(&p));
+    }
+
+    #[test]
+    fn rejects_a_node_with_a_scale_of_zero() {
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[0].transform.scale.y = 0;
+        assert!(invalid_scene(&p));
+    }
+
+    #[test]
+    fn rejects_a_field_of_view_out_of_range() {
+        use crate::scene::NodeKind;
+        for fov in [0, 999, 180_000] {
+            let (mut p, _) = project_with_scene_clip();
+            p.scenes[0].nodes[1].kind = NodeKind::Camera { fov };
+            assert!(invalid_scene(&p), "{fov}");
+        }
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[1].kind = NodeKind::Camera { fov: 179_000 };
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_a_light_intensity_out_of_range() {
+        use crate::scene::{LightKind, NodeKind};
+        for intensity in [-1, 100_001] {
+            let (mut p, _) = project_with_scene_clip();
+            p.scenes[0].nodes[2].kind = NodeKind::Light {
+                light: LightKind::Point,
+                intensity,
+            };
+            assert!(invalid_scene(&p), "{intensity}");
+        }
+    }
+
+    #[test]
+    fn rejects_node_keyframes_out_of_order_twice_on_a_frame_or_before_the_start() {
+        use crate::scene::{NodeKeyframe, Transform3};
+        let key = |at| NodeKeyframe {
+            at,
+            transform: Transform3::IDENTITY,
+        };
+        for keys in [vec![key(5), key(2)], vec![key(2), key(2)], vec![key(-1)]] {
+            let (mut p, _) = project_with_scene_clip();
+            p.scenes[0].nodes[0].keyframes = keys;
+            assert!(invalid_scene(&p));
+        }
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[0].keyframes = vec![key(0), key(2)];
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_too_many_node_keyframes() {
+        use crate::scene::{NodeKeyframe, Transform3, MAX_NODE_KEYFRAMES};
+        let (mut p, _) = project_with_scene_clip();
+        p.scenes[0].nodes[0].keyframes = (0..=MAX_NODE_KEYFRAMES as i64)
+            .map(|at| NodeKeyframe {
+                at,
+                transform: Transform3::IDENTITY,
+            })
+            .collect();
+        assert!(invalid_scene(&p));
+    }
+
+    #[test]
+    fn rejects_a_node_keyframe_with_a_scale_of_zero() {
+        use crate::scene::{NodeKeyframe, Transform3};
+        let (mut p, _) = project_with_scene_clip();
+        let mut transform = Transform3::IDENTITY;
+        transform.scale.x = 0;
+        p.scenes[0].nodes[0].keyframes = vec![NodeKeyframe { at: 0, transform }];
+        assert!(invalid_scene(&p));
     }
 
     #[test]

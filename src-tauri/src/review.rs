@@ -36,7 +36,7 @@ fn key(project: &Project, sequence: &Sequence) -> CommandResult<String> {
     hash.update(serde_json::to_vec(sequence).expect("document serializes"));
     let used: std::collections::HashSet<_> = sequence
         .clips()
-        .map(|(_, clip)| clip.source.media_id())
+        .filter_map(|(_, clip)| clip.source.media_id())
         .collect();
     for media in project
         .media

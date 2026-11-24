@@ -81,7 +81,7 @@ pub(super) fn set_input_profile(
                 .tracks
                 .iter_mut()
                 .flat_map(|track| track.clips.iter_mut())
-                .filter(|clip| clip.source.media_id() == media_id)
+                .filter(|clip| clip.source.media_id() == Some(media_id))
             {
                 if let Some(relaid) = crate::color::relaid(&clip.color_nodes, was, now) {
                     grades |= crate::color::needs_timeline_color(&relaid);
@@ -104,7 +104,9 @@ pub(super) fn remove(p: &mut Project, media_id: MediaId) -> Result<(), EditError
     if p.media(media_id).is_none() {
         return Err(not_found("media", media_id));
     }
-    if p.all_clips().any(|(_, c)| c.source.media_id() == media_id) {
+    if p.all_clips()
+        .any(|(_, c)| c.source.media_id() == Some(media_id))
+    {
         return Err(EditError::MediaInUse { media: media_id });
     }
     p.media.retain(|m| m.id != media_id);

@@ -33,6 +33,7 @@ function project(tracks: Track[]): Project {
     schemaVersion: 1,
     id: "p",
     name: "p",
+    scenes: [],
     media: [
       {
         id: "m",

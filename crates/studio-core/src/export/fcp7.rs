@@ -129,6 +129,10 @@ impl<'a> Writer<'a> {
         self.text("locked", bool_text(track.locked));
         for item in sequence_items(track) {
             if let Item::Clip(clip) = item {
+                // A clip with no media is a layer that was not baked: nothing to name.
+                if self.project.media_for(&clip.source).is_none() {
+                    continue;
+                }
                 // A transition sits between the two clip items it joins, and each of
                 // them leaves the edge it covers to it.
                 let lead = clip.transition_in.filter(|_| {
@@ -207,7 +211,7 @@ impl<'a> Writer<'a> {
         let p = self.project;
         let rate = self.sequence.format.frame_rate;
         let media = p
-            .media(clip.source.media_id())
+            .media_for(&clip.source)
             .expect("validated project references existing media");
         let position = self.positions[&clip.id];
         let source_in = clip.source.source_start();

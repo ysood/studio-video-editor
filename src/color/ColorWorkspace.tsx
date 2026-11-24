@@ -17,6 +17,7 @@ import { NodeInspector } from "./NodeInspector";
 import { ShotStrip } from "./ShotStrip";
 import { useChain } from "./useChain";
 import "./color.css";
+import { mediaIdOf } from "../clip";
 
 /**
  * The colour page: a viewer and the selected node's settings above, the shots of the
@@ -50,7 +51,7 @@ export function ColorWorkspace() {
     shots.find((s) => selection.includes(s.clip.id) && covers(s.clip)) ??
     (snapshot && sequence ? videoAt(snapshot.project, sequence, playhead) : null);
   const clip = shot?.clip;
-  const media = snapshot?.project.media.find((asset) => asset.id === clip?.source.mediaId);
+  const media = snapshot?.project.media.find((asset) => asset.id === (clip && mediaIdOf(clip.source)));
   const locked = !clip || !!shot?.track.locked || playing;
   const managed = !!sequence?.timelineColor;
   const live = !isBrowserPreview && managed && playsGraded(sequence);
