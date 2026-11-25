@@ -39,7 +39,8 @@ export interface BakeShell {
 
 /** One hidden scene frame, made for one bake and thrown away after it. */
 export interface BakeRenderer {
-  load(request: BakeRequest, scene: Scene): void;
+  /** `revision` is the document's, as of the read `scene` came from. */
+  load(request: BakeRequest, scene: Scene, revision: number): void;
   renderFrame(frame: number, width: number, height: number): Promise<Uint8Array>;
   dispose(): void;
 }
@@ -48,6 +49,8 @@ export interface BakeRenderer {
 export interface Needs {
   statuses: BakeStatus[];
   scenes: ReadonlyMap<SceneId, Scene>;
+  /** The document revision `scenes` was read at. */
+  revision: number;
   /**
    * False when the document would not hold still long enough to be read: the answer
    * may name a key for one version of a scene and carry another, and drawing the one
@@ -157,7 +160,7 @@ export class BakeQueue {
         }
         const scene = needs.scenes.get(next.request.sceneId);
         if (!scene) throw new Error("a 3D layer the project needs is not in it");
-        const outcome = await this.bake(next.request, scene);
+        const outcome = await this.bake(next.request, scene, needs.revision);
         if (outcome === "done") last = next.request.key;
         else last = null;
         if (this.disposed) return;
@@ -170,7 +173,7 @@ export class BakeQueue {
     }
   }
 
-  private async bake(request: BakeRequest, scene: Scene): Promise<"done" | "stale"> {
+  private async bake(request: BakeRequest, scene: Scene, revision: number): Promise<"done" | "stale"> {
     const { host } = this;
     this.current = request;
     this.abort = false;
@@ -179,7 +182,7 @@ export class BakeQueue {
       host.progress({ key: request.key, sceneId: request.sceneId, sequenceId: request.sequenceId, fraction });
     try {
       if (request.frames < 1) throw new Error("a 3D layer was asked to be baked with no frames");
-      renderer.load(request, scene);
+      renderer.load(request, scene, revision);
       await host.shell.begin(request);
       progress(0);
       let reported = 0;

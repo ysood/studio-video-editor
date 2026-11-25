@@ -8,6 +8,7 @@ use studio_agent::{call, Area, Host, NoHost, Policy, Surface, ToolError, ToolErr
 use studio_core::export::render::RenderPlan;
 use studio_core::history::Editor;
 use studio_core::scene::bake::{BakeKey, Baked};
+use studio_core::scene::script::{ScriptKey, ScriptReport};
 use studio_core::testing::sample_edit;
 
 fn everything() -> Policy {
@@ -72,6 +73,19 @@ impl Host for Bakes {
         self.texts.borrow_mut().push(contents.to_string());
         Ok(())
     }
+}
+
+/// A host that knows what a window made of one script, and of nothing else.
+struct Ran(Option<ScriptReport>);
+
+impl Host for Ran {
+    fn script_report(&self, _: &ScriptKey) -> Option<ScriptReport> {
+        self.0.clone()
+    }
+}
+
+fn script_state(session: &mut Editor, host: &dyn Host) -> Value {
+    ok_on(session, host, "query.scene", json!({ "scene": "Logo" }))
 }
 
 // --------------------------------------------------------------------------- the tools
@@ -293,4 +307,91 @@ fn a_layer_in_another_sequence_does_not_hold_up_this_one() {
         json!({ "sequence": "Other", "path": "/out/o.mp4", "settings": { "codec": "h264" } }),
     );
     assert!(error.message.contains("not been baked"));
+}
+
+// --------------------------------------------------------------------------- script state
+
+#[test]
+fn a_script_no_window_has_run_is_not_run() {
+    let mut session = with_logo();
+    let set = ok(
+        &mut session,
+        "scene.set_script",
+        json!({ "sceneId": "Logo", "script": "return () => {};" }),
+    );
+    assert_eq!(set["next"], "query.scene says whether it ran");
+
+    let read = script_state(&mut session, &Ran(None));
+    assert_eq!(read["scriptState"], "notRun");
+    assert!(read.get("scriptError").is_none());
+}
+
+#[test]
+fn a_script_that_ran_clean_is_ok() {
+    let mut session = with_logo();
+    ok(
+        &mut session,
+        "scene.set_script",
+        json!({ "sceneId": "Logo", "script": "return () => {};" }),
+    );
+    let read = script_state(&mut session, &Ran(Some(ScriptReport { error: None })));
+    assert_eq!(read["scriptState"], "ok");
+    assert!(read.get("scriptError").is_none());
+}
+
+#[test]
+fn a_script_that_failed_says_how() {
+    let mut session = with_logo();
+    ok(
+        &mut session,
+        "scene.set_script",
+        json!({ "sceneId": "Logo", "script": "nope();" }),
+    );
+    let failed = ScriptReport {
+        error: Some("nope is not defined (line 1)".into()),
+    };
+    let read = script_state(&mut session, &Ran(Some(failed)));
+    assert_eq!(read["scriptState"], "error");
+    assert_eq!(read["scriptError"], "nope is not defined (line 1)");
+}
+
+#[test]
+fn an_empty_script_is_ok_without_asking_anyone() {
+    let mut session = with_logo();
+    let read = script_state(&mut session, &NoHost);
+    assert_eq!(read["script"], "");
+    assert_eq!(read["scriptState"], "ok");
+}
+
+#[test]
+fn the_report_is_read_from_the_folder_by_the_key_of_the_script_now() {
+    struct Folder(std::path::PathBuf);
+    impl Host for Folder {
+        fn script_report(&self, key: &ScriptKey) -> Option<ScriptReport> {
+            studio_agent::host::read_script_report(&self.0, key)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let host = Folder(dir.path().to_path_buf());
+    let mut session = with_logo();
+    let script = |session: &mut Editor, text: &str| {
+        ok(
+            session,
+            "scene.set_script",
+            json!({ "sceneId": "Logo", "script": text }),
+        );
+        let scene = session.project().scenes[0].clone();
+        studio_core::scene::script::script_key(&scene)
+    };
+
+    let key = script(&mut session, "nope();");
+    assert_eq!(script_state(&mut session, &host)["scriptState"], "notRun");
+    let report = ScriptReport {
+        error: Some("boom".into()),
+    };
+    studio_agent::host::write_script_report(dir.path(), &key, &report).unwrap();
+    assert_eq!(script_state(&mut session, &host)["scriptState"], "error");
+
+    script(&mut session, "other();");
+    assert_eq!(script_state(&mut session, &host)["scriptState"], "notRun");
 }

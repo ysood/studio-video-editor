@@ -29,6 +29,8 @@ import type { BakeRequest } from "../bindings/BakeRequest";
 import type { BakeStatus } from "../bindings/BakeStatus";
 import type { Baked } from "../bindings/Baked";
 import type { SceneBaked } from "../bindings/SceneBaked";
+import type { SceneScriptKey } from "../bindings/SceneScriptKey";
+import type { ScriptKey } from "../bindings/ScriptKey";
 import type { Filmstrip } from "../bindings/Filmstrip";
 import type { GradedThumb } from "../bindings/GradedThumb";
 import type { Encoding } from "../bindings/Encoding";
@@ -198,6 +200,14 @@ export const ipc = {
   sceneBakeFrame: (pixels: Uint8Array) => invoke<void>("scene_bake_frame", pixels),
   sceneBakeFinish: () => invoke<Baked>("scene_bake_finish"),
   sceneBakeCancel: () => invoke<void>("scene_bake_cancel"),
+  /** What each scene's script is called in the document as it is now. */
+  sceneScriptKeys: () => invoke<SceneScriptKey[]>("scene_script_keys"),
+  /**
+   * What a frame found when it ran the script named `key`: its error, or null when it ran
+   * clean. This is how an agent that wrote the script hears whether it works.
+   */
+  sceneScriptReport: (key: ScriptKey, error: string | null) =>
+    invoke<void>("scene_script_report", { key, error }),
 
   /** What can be done from inside the app, as the catalogue describes it. */
   agentListTools: () => invoke<Tool[]>("agent_list_tools"),

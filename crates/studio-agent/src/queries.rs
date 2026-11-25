@@ -280,12 +280,17 @@ pub fn overview(session: &dyn Session) -> Result<Value, ToolError> {
 
 /// One scene whole: every node and the script, which is what to read before changing
 /// either, since a change sends the half back complete.
-pub fn scene(session: &dyn Session, args: SceneArgs) -> Result<Value, ToolError> {
+pub fn scene(
+    session: &dyn Session,
+    host: &dyn crate::Host,
+    args: SceneArgs,
+) -> Result<Value, ToolError> {
     let project = session.project();
     let id = select::scene(project, &args.scene)
         .map_err(|e| ToolError::from_select(e, session.revision()))?;
     let found = project.scene(id).expect("the selector found it");
     let mut out = json(found)?;
+    script_state(&mut out, found, host);
     if args.detail == Detail::Concise {
         if let Some(object) = out.as_object_mut() {
             object.remove("id");
@@ -298,6 +303,25 @@ pub fn scene(session: &dyn Session, args: SceneArgs) -> Result<Value, ToolError>
         }
     }
     Ok(out)
+}
+
+/// Say whether the script runs, as far as any window has found out. An empty script has
+/// nothing to run, so it is fine without asking; otherwise the answer is what a window
+/// wrote down for exactly this script, or "notRun" when none has run it yet.
+fn script_state(out: &mut Value, scene: &studio_core::scene::Scene, host: &dyn crate::Host) {
+    let report = if scene.script.trim().is_empty() {
+        Some(studio_core::scene::script::ScriptReport { error: None })
+    } else {
+        host.script_report(&studio_core::scene::script::script_key(scene))
+    };
+    out["scriptState"] = match &report {
+        None => "notRun".into(),
+        Some(r) if r.error.is_none() => "ok".into(),
+        Some(_) => "error".into(),
+    };
+    if let Some(error) = report.and_then(|r| r.error) {
+        out["scriptError"] = error.into();
+    }
 }
 
 pub fn timeline(session: &dyn Session, args: TimelineArgs) -> Result<Value, ToolError> {

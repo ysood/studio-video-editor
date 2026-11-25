@@ -28,7 +28,7 @@ pub struct BakeKey(pub String);
 
 /// A hash that is the same on every machine and every Rust version, which
 /// `DefaultHasher` promises not to be. The key names a file that outlives the process.
-fn fnv1a(bytes: &[u8]) -> u64 {
+pub(super) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
     })

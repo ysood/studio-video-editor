@@ -176,6 +176,10 @@ on the provider's side (`store: false`) and nothing is written to disk here.
     that project, and a layer with no bake yet is absent from them until `scenes://baked`
     tells the window to sync again. The render, the interchange files and the package are
     given `scenes::exportable`, which refuses while a layer of that sequence is unbaked.
+  - *Script reports:* the window tells the shell what a frame found when it ran a
+    script (`scene_script_report`), under a key the shell gave it for the same document
+    revision (`scene_script_keys`). Any host, the stdio server included, reads that file
+    through `Host::script_report`, which is how `query.scene` can say a script failed.
     The resolved project is never written back: it has synthetic media the document must
     not hold, and the snapshot the window sees is built from the document.
   - *Frame:* scene scripts are untrusted and run in an iframe served by the `scene://`
@@ -221,8 +225,9 @@ copies used media next to both files plus a provenance manifest.
 
 - A 3D layer plays as a baked movie everywhere but the 3D workspace, so the edit
   workspace shows a layer a moment after an edit to it, once its bake has landed, and
-  an export waits for the same thing. A script that never returns hangs the window,
-  because the frame it runs in shares the window's thread (ADR-0011). A script's error
+  an export waits for the same thing. A script's loops are stopped after a time budget, but a
+  single call that never returns (a catastrophic regular expression) still hangs the
+  window, because the frame it runs in shares the window's thread (ADR-0011). A script's error
   is shown in the 3D workspace and is not yet reported back to an agent that set it.
   In the browser preview, and on platforms without the native viewer, a 3D layer is
   not drawn in the edit workspace's viewer.

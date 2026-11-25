@@ -10,6 +10,7 @@ import { fail, useBake, useDocument } from "../store";
 import { getTheme } from "../theme";
 import { BakeQueue, type BakeHost, type BakeRenderer, type Needs } from "./bake";
 import { SceneView } from "./SceneView";
+import { windowScriptReports } from "./scriptShell";
 import "./scene3d.css";
 
 /** How many times a read is repeated when an edit lands in the middle of it. */
@@ -22,14 +23,14 @@ const READ_ATTEMPTS = 3;
 async function read(): Promise<Needs> {
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     const before = await ipc.snapshot();
-    if (!before) return { statuses: [], scenes: new Map(), settled: true };
+    if (!before) return { statuses: [], scenes: new Map(), revision: 0, settled: true };
     const statuses = await ipc.sceneBakes();
     const after = await ipc.snapshot();
     if (after?.history.revision !== before.history.revision) continue;
     const scenes = new Map<SceneId, Scene>(before.project.scenes.map((s) => [s.id, s]));
-    return { statuses, scenes, settled: true };
+    return { statuses, scenes, revision: before.history.revision, settled: true };
   }
-  return { statuses: [], scenes: new Map(), settled: false };
+  return { statuses: [], scenes: new Map(), revision: 0, settled: false };
 }
 
 function hiddenRenderer(): BakeRenderer {
@@ -38,8 +39,13 @@ function hiddenRenderer(): BakeRenderer {
   container.setAttribute("aria-hidden", "true");
   document.body.appendChild(container);
   const view = new SceneView(container);
+  // A layer only on the timeline is never opened in the workspace, so this frame is the
+  // one that finds out whether its script runs.
+  const reports = windowScriptReports();
+  view.on("status", (error) => void reports.status(error));
   return {
-    load: (request, scene) =>
+    load: (request, scene, revision) => {
+      reports.running(scene.id, revision, scene.script);
       view.load({
         scene,
         fps: request.frameRate,
@@ -47,7 +53,8 @@ function hiddenRenderer(): BakeRenderer {
         height: request.height,
         range: { start: 0, end: request.frames - 1 },
         theme: getTheme(),
-      }),
+      });
+    },
     renderFrame: (frame, width, height) => view.renderFrame(frame, width, height),
     dispose: () => {
       view.dispose();

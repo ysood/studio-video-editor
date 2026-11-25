@@ -16,6 +16,7 @@ use std::collections::HashSet;
 use ts_rs::TS;
 
 pub mod bake;
+pub mod script;
 
 #[cfg(feature = "schema")]
 fn without_default(schema: &mut schemars::Schema) {

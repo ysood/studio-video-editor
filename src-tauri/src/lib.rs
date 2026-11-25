@@ -92,6 +92,8 @@ pub fn run() {
             scenes::scene_bake_frame,
             scenes::scene_bake_finish,
             scenes::scene_bake_cancel,
+            scenes::scene_script_keys,
+            scenes::scene_script_report,
             agent::agent_list_tools,
             agent::agent_tool_settings,
             agent::agent_set_tool_enabled,

@@ -65,6 +65,7 @@ Status: `todo`, `doing`, `review`, `done`.
 | Outliner, add menu, properties | done |
 | Time strip bound to the clip, node keyframes | done |
 | Script editor with errors | done |
+| Report a script's error back to the agent that set it | done: the frame's `status` is filed as `<key>.script.json` beside the bakes and `query.scene` reads it as `scriptState` |
 
 ## L8 Proof
 
@@ -111,7 +112,6 @@ workspace opened, and the 3D page was empty when opened from the top bar.
 
 | Task | Why it waits |
 | --- | --- |
-| Report a script's error back to the agent that set it | The error is known only to the window; it needs a seam from the frame to the tool's answer |
-| Run the script in a worker with an `OffscreenCanvas` | So an endless loop cannot hang the window |
+| Run the script in a worker with an `OffscreenCanvas` | Loops are now stopped by a time budget (`frame/guard.ts`); a worker would also cover a call that never returns, such as a catastrophic regular expression |
 | Draw a 3D layer live in the edit workspace of the browser preview | The baked movie covers the native app |
 | Parenting, imported models, materials beyond a colour | Each is a `NodeKind` or a field, and a schema version |

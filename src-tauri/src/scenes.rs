@@ -20,9 +20,13 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
-use studio_agent::host::{baked_file, find_baked, find_baked_in_cache, scene_cache_dir};
+use studio_agent::host::{
+    baked_file, find_baked, find_baked_in_cache, scene_cache_dir, write_script_report,
+};
 use studio_core::export::managed;
 use studio_core::scene::bake::{self, BakeKey, BakeRequest, Baked, Resolved};
+use studio_core::scene::script::{script_key, ScriptKey, ScriptReport};
+use studio_core::SceneId;
 use studio_core::{Project, SequenceId};
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
@@ -524,6 +528,52 @@ pub fn scene_bake_cancel(bakes: State<'_, Bakes>) {
     bakes.cancel();
 }
 
+/// One scene and the name of its script as the document has it.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SceneScriptKey {
+    pub scene_id: SceneId,
+    pub key: ScriptKey,
+}
+
+fn script_keys(project: &Project) -> Vec<SceneScriptKey> {
+    project
+        .scenes
+        .iter()
+        .map(|scene| SceneScriptKey {
+            scene_id: scene.id,
+            key: script_key(scene),
+        })
+        .collect()
+}
+
+/// What each scene's script is called right now. The window cannot work the name out
+/// itself, so it asks, and so it learns the name of exactly the script it has loaded.
+#[tauri::command]
+pub fn scene_script_keys(document: State<'_, Document>) -> CommandResult<Vec<SceneScriptKey>> {
+    let slot = document.session();
+    let session = slot.as_ref().ok_or_else(no_project)?;
+    Ok(script_keys(session.editor.project()))
+}
+
+/// Write down what the frame found when it ran a script, for `query.scene` to read.
+///
+/// The key need not belong to the open project: a report for a script that has since
+/// changed is never read. What is checked is that it is a key at all, and the message
+/// is bounded, because both come from a sandboxed frame running code nobody reviewed.
+#[tauri::command]
+pub fn scene_script_report(key: ScriptKey, error: Option<String>) -> CommandResult<()> {
+    let dir = scene_cache_dir().ok_or_else(|| {
+        CommandError::new(
+            ErrorCode::Io,
+            "there is no cache folder to write a report in",
+        )
+    })?;
+    write_script_report(&dir, &key, &ScriptReport { error })
+        .map_err(|why| CommandError::new(ErrorCode::NotFound, why))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,6 +612,21 @@ mod tests {
         let mut long = request;
         long.frames += 1;
         assert!(validate(&p, &long).is_err());
+    }
+
+    #[test]
+    fn every_scene_is_named_by_the_script_it_has() {
+        let p = project();
+        let keys = script_keys(&p);
+        assert_eq!(keys.len(), p.scenes.len());
+        assert_eq!(keys[0].scene_id, p.scenes[0].id);
+        assert_eq!(keys[0].key, script_key(&p.scenes[0]));
+    }
+
+    #[test]
+    fn a_report_for_something_that_is_not_a_key_is_refused() {
+        assert!(scene_script_report(ScriptKey("../../x".into()), None).is_err());
+        assert!(scene_script_report(ScriptKey(String::new()), None).is_err());
     }
 
     #[test]

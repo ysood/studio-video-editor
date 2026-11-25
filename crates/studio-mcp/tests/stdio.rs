@@ -465,3 +465,56 @@ fn a_window_that_closed_the_project_first_hands_the_call_back() {
     );
     window.join().unwrap();
 }
+
+/// What the window learned about a script reaches an agent that has no window: it is a
+/// file in the folder the bakes live in, named for the script that was run.
+#[test]
+fn a_report_the_app_wrote_is_what_query_scene_says_about_that_script() {
+    use studio_agent::host::write_script_report;
+    use studio_core::scene::script::{script_key, ScriptReport};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cut.studio");
+    let mut server = Server::start_with_env(
+        &path,
+        &["--enable", "scene", "--enable", "query.scene"],
+        &[("STUDIO_SCENE_CACHE", cache.path())],
+    );
+    let state = |server: &mut Server| {
+        let read = server.call("query.scene", json!({ "scene": "Logo" }));
+        assert_eq!(read["isError"], false, "{read}");
+        read["structuredContent"].clone()
+    };
+    let set = |server: &mut Server, script: &str| {
+        let done = server.call(
+            "scene.set_script",
+            json!({ "sceneId": "Logo", "script": script }),
+        );
+        assert_eq!(done["isError"], false, "{done}");
+    };
+    // The key as the app's shell would work it out, from the document on disk.
+    let key = || {
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let scene = serde_json::from_value(saved["scenes"][0].clone()).unwrap();
+        script_key(&scene)
+    };
+
+    server.call("scene.add", json!({ "name": "Logo" }));
+    set(&mut server, "nope();");
+    assert_eq!(state(&mut server)["scriptState"], "notRun");
+
+    let failed = ScriptReport {
+        error: Some("nope is not defined (line 1)".into()),
+    };
+    write_script_report(cache.path(), &key(), &failed).unwrap();
+    let read = state(&mut server);
+    assert_eq!(read["scriptState"], "error");
+    assert_eq!(read["scriptError"], "nope is not defined (line 1)");
+
+    set(&mut server, "other();");
+    assert_eq!(state(&mut server)["scriptState"], "notRun");
+
+    set(&mut server, "");
+    assert_eq!(state(&mut server)["scriptState"], "ok");
+}

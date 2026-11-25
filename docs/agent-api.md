@@ -259,6 +259,16 @@ the ids out; a node sent to `scene.set_nodes` without one is given one, and `ful
 them for a caller that wants a node to stay the same node. Positions and scales are in
 thousandths of a unit, rotations in thousandths of a degree.
 
+`query.scene` also says whether the script runs: `scriptState` is `ok`, `error` or
+`notRun`, and `scriptError` carries the message, with its line, only for `error`. Only a
+window can run a script, so `scene.set_script` answers with `next` pointing at the read,
+and the answer is whatever a window has found for exactly this script (a script is named
+by a hash of its nodes and code, `ScriptKey`, so an edit starts again). `notRun` means no
+window has run it yet: the layer is on no timeline and its workspace has not been opened,
+or no window is open. An empty script is `ok` without a lookup. The window writes
+`<key>.script.json` beside the bakes and any host reads it from there (`Host::script_report`),
+so `studio-mcp` sees what the app learned.
+
 The script is the body of a function called once with `ctx`: `ctx.THREE` is three.js,
 `ctx.scene` the `THREE.Scene`, `ctx.nodes` the nodes by name as `Object3D`s, `ctx.camera`
 the camera and `ctx.fps` the frame rate. It may add anything to the scene and may return

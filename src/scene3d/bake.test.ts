@@ -83,6 +83,7 @@ function setup(wanted: BakeRequest[]) {
       return {
         statuses: statuses(),
         scenes: new Map(state.wanted.map((r) => [r.sceneId, scene(r.sceneId)])),
+        revision: 1,
         settled: state.settled,
       };
     },

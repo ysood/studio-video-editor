@@ -65,9 +65,20 @@ workspace viewport and the baker.
 - A caller with no window (`studio-mcp` on a file) can edit scenes but cannot bake one.
   It renders with whatever bakes the app left in the cache, and says which layers it
   had to leave out.
-- A script that never returns hangs the frame it runs in, and the frame shares the
-  window's thread. Errors are caught and shown; an endless loop is not. Moving the
-  script to a worker with an `OffscreenCanvas` is the fix when it matters.
+- A script's loops are guarded with a time budget. Before the script is compiled it is
+  parsed and every loop body (`for`, `for-in`, `for-of`, `while`, `do-while`, at any
+  depth) is made to call a guard that throws once the deadline set for the current entry
+  into the script has passed: 3 s for setup, 1 s per frame. A stopped script is reported
+  like one that threw, and a script that does not parse is reported and not run. What
+  remains uncovered is a single call that never returns without a loop in the script's
+  own code (a catastrophic regular expression, a huge `repeat` or `fill`), and a loop
+  whose body is itself one very slow call. Those still hang the frame, which shares the
+  window's thread. Running the script in a worker with an `OffscreenCanvas` is still the
+  complete answer, and the guard does not replace it.
+- Whether a script runs is known only to the window, so what each frame says about it is
+  written beside the bakes as `<ScriptKey>.script.json`, named by a hash of the scene's
+  nodes and script, and `query.scene` reads it back as `scriptState`. `notRun` means no
+  window has run that exact script yet.
 - Nodes are a flat list. Parenting, imported models and materials beyond a colour are
   further `NodeKind`s and fields, each a schema version.
 - The scene has no sound.

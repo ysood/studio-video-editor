@@ -25,6 +25,7 @@ use studio_core::export::package::PackagePlan;
 use studio_core::export::render::RenderPlan;
 use studio_core::model::{MediaAsset, Project};
 use studio_core::scene::bake::{BakeKey, Baked};
+use studio_core::scene::script::{ScriptKey, ScriptReport};
 
 /// Why one file could not be brought in, so a caller is told which of several failed
 /// rather than only that something did.
@@ -85,6 +86,13 @@ pub trait Host {
     /// export then says which layers it had to refuse.
     fn baked_scene(&self, _key: &BakeKey) -> Option<Baked> {
         None
+    }
+
+    /// What a window found when it ran this script, when one has. By default read from
+    /// the folder every host shares, so a process with no window still hears what the
+    /// app learned.
+    fn script_report(&self, key: &ScriptKey) -> Option<ScriptReport> {
+        read_script_report(&scene_cache_dir()?, key)
     }
 
     /// Whether a caller may have a file written here, and why not when it may not.
@@ -224,6 +232,45 @@ pub fn find_baked(dir: &Path, key: &BakeKey) -> Option<Baked> {
 /// [`find_baked`] in the folder every host shares.
 pub fn find_baked_in_cache(key: &BakeKey) -> Option<Baked> {
     find_baked(&scene_cache_dir()?, key)
+}
+
+/// The most of an error message that is kept. It is written by a script, which is
+/// untrusted, and it ends up in a model's context.
+pub const SCRIPT_ERROR_LIMIT: usize = 2000;
+
+fn script_file(dir: &Path, key: &ScriptKey) -> Option<PathBuf> {
+    let plain = !key.0.is_empty() && key.0.bytes().all(|b| b.is_ascii_hexdigit());
+    plain.then(|| dir.join(format!("{}.script.json", key.0)))
+}
+
+/// Write down what running a script found. The error is cut to
+/// [`SCRIPT_ERROR_LIMIT`] characters, and a key that is not plain hex is refused so it
+/// cannot name a file outside the folder. The file is written beside its name and
+/// renamed into place, so a reader sees all of it or none.
+pub fn write_script_report(
+    dir: &Path,
+    key: &ScriptKey,
+    report: &ScriptReport,
+) -> Result<(), String> {
+    let file = script_file(dir, key).ok_or("not a script key")?;
+    let report = ScriptReport {
+        error: report
+            .error
+            .as_ref()
+            .map(|e| e.chars().take(SCRIPT_ERROR_LIMIT).collect()),
+    };
+    let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let partial = file.with_extension(format!("json.{}.part", std::process::id()));
+    std::fs::write(&partial, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&partial, &file).map_err(|e| e.to_string())
+}
+
+/// The report for `key` in `dir`. A file that does not parse is a file that is not
+/// there: it was not written by [`write_script_report`].
+pub fn read_script_report(dir: &Path, key: &ScriptKey) -> Option<ScriptReport> {
+    let bytes = std::fs::read(script_file(dir, key)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// How long a short FFmpeg job may run before it is stopped: an analysis pass over one
@@ -379,5 +426,68 @@ mod scene_cache_tests {
         assert_eq!(find_baked(dir.path(), &key), None);
         std::fs::write(dir.path().join("abc123.mov"), b"x").unwrap();
         assert!(find_baked(dir.path(), &key).is_some());
+    }
+}
+
+#[cfg(test)]
+mod script_report_tests {
+    use super::*;
+
+    fn key(text: &str) -> ScriptKey {
+        ScriptKey(text.into())
+    }
+
+    fn failed(error: &str) -> ScriptReport {
+        ScriptReport {
+            error: Some(error.into()),
+        }
+    }
+
+    #[test]
+    fn a_report_is_read_back_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_script_report(dir.path(), &key("00ff")), None);
+        write_script_report(dir.path(), &key("00ff"), &failed("boom (line 3)")).unwrap();
+        write_script_report(dir.path(), &key("0abc"), &ScriptReport { error: None }).unwrap();
+        assert_eq!(
+            read_script_report(dir.path(), &key("00ff")),
+            Some(failed("boom (line 3)"))
+        );
+        assert_eq!(
+            read_script_report(dir.path(), &key("0abc")),
+            Some(ScriptReport { error: None })
+        );
+    }
+
+    #[test]
+    fn a_key_that_is_not_hex_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in ["", "../x", "a/b", "zz"] {
+            assert!(write_script_report(dir.path(), &key(bad), &failed("x")).is_err());
+            assert_eq!(read_script_report(dir.path(), &key(bad)), None);
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_long_error_is_cut_and_a_broken_file_is_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        write_script_report(dir.path(), &key("01"), &failed(&"é".repeat(5000))).unwrap();
+        let kept = read_script_report(dir.path(), &key("01")).unwrap().error;
+        assert_eq!(kept.unwrap().chars().count(), SCRIPT_ERROR_LIMIT);
+
+        std::fs::write(dir.path().join("02.script.json"), "{ not json").unwrap();
+        assert_eq!(read_script_report(dir.path(), &key("02")), None);
+    }
+
+    #[test]
+    fn nothing_is_left_beside_a_finished_report() {
+        let dir = tempfile::tempdir().unwrap();
+        write_script_report(dir.path(), &key("03"), &failed("x")).unwrap();
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("03.script.json")]);
     }
 }

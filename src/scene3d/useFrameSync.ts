@@ -6,6 +6,7 @@ import { currentScene, editScene } from "./dispatch";
 import { clipRange, moveNodeAtCommand, openScene, type OpenScene } from "./edits";
 import type { Tool, ViewMode } from "./protocol";
 import type { SceneView } from "./SceneView";
+import { revisionHolding, windowScriptReports } from "./scriptShell";
 import { sceneFrameAt } from "./timing";
 
 export interface FrameState {
@@ -47,10 +48,13 @@ export function useFrameSync(
   latest.current = state;
   const callbacks = useRef(handlers);
   callbacks.current = handlers;
+  // Tells the shell whether the script ran, for an agent that wrote it to read.
+  const reports = useRef(windowScriptReports());
 
   useEffect(() => {
     if (!view) return;
     sent.current = scene;
+    reports.current.running(scene.id, revisionHolding(scene), scene.script);
     view.load({ scene, fps: frameRate, width, height, range: { start, end }, theme });
     const { frame, selectedId, tool, mode } = latest.current;
     view.seek(frame);
@@ -63,6 +67,7 @@ export function useFrameSync(
   useEffect(() => {
     if (!view || sent.current === scene) return;
     sent.current = scene;
+    reports.current.running(scene.id, revisionHolding(scene), scene.script);
     view.update(scene);
   }, [view, scene]);
 
@@ -76,7 +81,10 @@ export function useFrameSync(
     const off = [
       view.on("picked", (nodeId) => callbacks.current.picked(nodeId)),
       view.on("tool", (tool) => callbacks.current.tool(tool)),
-      view.on("status", (error) => callbacks.current.status(error)),
+      view.on("status", (error) => {
+        callbacks.current.status(error);
+        void reports.current.status(error);
+      }),
       view.on("moved", ({ nodeId, transform, final }) => {
         // A drag in progress is the frame's own picture. Only its end is an edit, so a
         // drag is one step to undo.

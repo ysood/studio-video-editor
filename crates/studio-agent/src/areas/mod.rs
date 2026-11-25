@@ -78,10 +78,15 @@ pub(crate) fn run(
         // Everything else is a command: resolve what was named, apply, report.
         _ => {
             let outcome = crate::act(ctx.session, &tool.name, arguments, None)?;
-            match ctx.detail {
-                crate::Detail::Concise => Ok(outcome.concise()),
-                crate::Detail::Full => crate::to_value(outcome),
+            let mut answer = match ctx.detail {
+                crate::Detail::Concise => outcome.concise(),
+                crate::Detail::Full => crate::to_value(outcome)?,
+            };
+            // Only a window can run a script, so the edit cannot say whether it works.
+            if tool.name == "scene.set_script" {
+                answer["next"] = "query.scene says whether it ran".into();
             }
+            Ok(answer)
         }
     }
 }
