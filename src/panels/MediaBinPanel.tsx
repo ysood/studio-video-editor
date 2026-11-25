@@ -321,17 +321,6 @@ export function MediaBinPanel() {
           onChange={(id) => setPrefs({ ...prefs, bin: id as BinId })}
           options={binOptions}
         />
-        {showingTimelines && (
-          <IconButton
-            className="bin-new"
-            icon="plus"
-            label="New timeline"
-            onClick={() => setNewSequence(true)}
-          />
-        )}
-        {showingScenes && (
-          <IconButton className="bin-new" icon="plus" label="New 3D layer" onClick={() => void createScene()} />
-        )}
       </PanelToolbar>
 
       <div className="bin-content">
@@ -502,6 +491,12 @@ export function MediaBinPanel() {
           trigger={<IconButton icon="sort" label={`Sort by ${sortLabels[prefs.sort].toLowerCase()}, ${prefs.direction === "asc" ? "ascending" : "descending"}`} />}
           entries={sortEntries}
         />
+        {/* The one button that makes something, for the bins that can (a timeline, a
+            3D layer). It was at the far edge of the bar above, where it sat clear of
+            six pills and on top of the seventh: the pills fill that bar now. Here it
+            is in the row's own flow, and the search field gives up the room. */}
+        {showingTimelines && <IconButton icon="plus" label="New timeline" onClick={() => setNewSequence(true)} />}
+        {showingScenes && <IconButton icon="plus" label="New 3D layer" onClick={() => void createScene()} />}
       </PanelToolbar>
     </Panel>
   );

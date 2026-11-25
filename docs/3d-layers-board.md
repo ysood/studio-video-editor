@@ -93,7 +93,12 @@ tools that drive the app in the background (they cannot start one for footage ei
 so the drop was driven with drag events in the browser preview instead: dropped on V2
 or on V1 it sends `InsertScene` for that track at the frame under the pointer. That walk
 found that a tile placed by double click landed on the first track and overwrote the
-footage there; a layer now goes on a track above what is playing, or a new one.
+footage there; a layer now goes on a track above what is playing, or a new one. It
+also found the bin's plus sitting on top of the last pill: the seventh pill filled the
+bar the button was parked at the edge of, at any width the bin is likely to be. The
+button, and the one that makes a timeline, are now at the end of the bin's bottom bar.
+Both fixes were seen in a fresh build: the plus makes a layer, and a double click puts
+it on V2 over the footage on V1.
 
 Three defects were found there and fixed before the workspace was committed: a gizmo
 drag saved the script's motion with the node's own, the playhead moved after the

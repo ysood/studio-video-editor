@@ -1,10 +1,3 @@
-/* The bar's one creation button (a new timeline, a new 3D layer). Parked at the bar's
-   far edge, at the panel inset, so it does not shift the bins when it appears. */
-.bin-new {
-  position: absolute;
-  right: var(--space-6);
-}
-
 /* Gallery */
 .bin-content {
   flex: 1;
