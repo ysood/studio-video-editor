@@ -10,6 +10,7 @@ import type { ClipId } from "../bindings/ClipId";
 import type { Snapshot } from "../bindings/Snapshot";
 import { activeSequence } from "../sequences";
 import { useDocument } from "./document";
+import { useShell } from "./shell";
 
 export const ZOOM_MIN = 0.25; // pixels per frame
 export const ZOOM_MAX = 40;
@@ -65,6 +66,12 @@ interface ViewportState {
    * instead of grabbing the clip. View state: which tool is in the hand.
    */
   maskDrawing: boolean;
+  /**
+   * The clip of a 3D layer the 3D workspace is open on, or null. View state, like the
+   * sequence shown: it names a clip and holds nothing of the scene, which is read from
+   * the document every time it is drawn.
+   */
+  sceneClip: ClipId | null;
   /** Which sequence the window is showing. Switching is not an edit. */
   activeSequenceId: string | null;
   /** The playhead, zoom and scroll of every sequence visited this session. */
@@ -79,6 +86,8 @@ interface ViewportState {
   setScrollX: (scrollX: number) => void;
   setMaskDrawing: (on: boolean) => void;
   setActiveSequence: (id: string) => void;
+  /** Open the 3D workspace on a clip of a 3D layer. */
+  openScene: (clipId: ClipId) => void;
   /** Forget where we were looking, for a project that has just been put away. */
   reset: () => void;
 }
@@ -93,6 +102,7 @@ export const useViewport = create<ViewportState>((set) => ({
   zoom: 4,
   scrollX: 0,
   maskDrawing: false,
+  sceneClip: null,
   activeSequenceId: null,
   views: {},
 
@@ -114,7 +124,13 @@ export const useViewport = create<ViewportState>((set) => ({
   setZoom: (zoom) => set({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) }),
   setScrollX: (scrollX) => set({ scrollX: Math.max(0, scrollX) }),
   setMaskDrawing: (maskDrawing) => set({ maskDrawing }),
-  reset: () => set({ selection: [], transition: null, playhead: 0, playing: false, scrollX: 0, views: {} }),
+  reset: () =>
+    set({ selection: [], transition: null, sceneClip: null, playhead: 0, playing: false, scrollX: 0, views: {} }),
+
+  openScene: (clipId) => {
+    set({ sceneClip: clipId });
+    useShell.getState().setWorkspace("scene");
+  },
 
   // Switching timelines keeps each one's playhead, zoom and scroll where it was. A
   // single shared playhead would jump to a frame that means nothing in the sequence
@@ -155,6 +171,14 @@ function stillThere(id: ClipId | null, snapshot: Snapshot): boolean {
   );
 }
 
+/** Whether a clip of a 3D layer with this id is still on any timeline. */
+function sceneClipThere(id: ClipId | null, snapshot: Snapshot): boolean {
+  if (id === null) return false;
+  return snapshot.project.sequences.some((q) =>
+    q.tracks.some((t) => t.clips.some((c) => c.id === id && c.source.type === "scene")),
+  );
+}
+
 /** Keep only selected ids that still exist after the project changed. */
 function pruneSelection(selection: ClipId[], snapshot: Snapshot): ClipId[] {
   const live = new Set<string>();
@@ -179,7 +203,7 @@ useDocument.subscribe((state) => {
   const snapshot = state.snapshot;
   if (!snapshot) {
     const view = useViewport.getState();
-    if (view.activeSequenceId !== null || view.selection.length > 0) view.reset();
+    if (view.activeSequenceId !== null || view.selection.length > 0 || view.sceneClip !== null) view.reset();
     return;
   }
   const view = useViewport.getState();
@@ -189,11 +213,15 @@ useDocument.subscribe((state) => {
   // re-renders every panel that reads it.
   // A transition that was taken off, or whose clip has gone, is no longer selected.
   const transition = stillThere(view.transition, snapshot) ? view.transition : null;
+  // The 3D workspace is open on a clip that has been deleted (or whose project has gone):
+  // it falls back to its empty state rather than drawing a scene nobody placed.
+  const sceneClip = sceneClipThere(view.sceneClip, snapshot) ? view.sceneClip : null;
   if (
     activeSequenceId === view.activeSequenceId &&
     same(selection, view.selection) &&
-    transition === view.transition
+    transition === view.transition &&
+    sceneClip === view.sceneClip
   )
     return;
-  useViewport.setState({ selection, activeSequenceId, transition });
+  useViewport.setState({ selection, activeSequenceId, transition, sceneClip });
 });

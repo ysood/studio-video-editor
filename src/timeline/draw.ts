@@ -23,6 +23,8 @@ export interface Ghost {
   duration: number;
   name: string;
   kind: "video" | "audio";
+  /** A 3D layer being dropped, drawn in the colour it will have. */
+  scene?: boolean;
 }
 
 export interface Scene {
@@ -40,6 +42,8 @@ export interface Scene {
   /** The clips whose transition is what is selected, rather than the clips themselves. */
   transitions: Set<ClipId>;
   offline: Set<string>;
+  /** The 3D layers whose movie is not drawn yet, each with the share of it that is. */
+  bakes: ReadonlyMap<string, number>;
   /** Clips hidden because a ghost stands in for them. */
   lifted: Set<ClipId>;
   /** One entry per asset with sound; null for an asset that has none. */
@@ -117,7 +121,9 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene) {
       link: null,
       transform: IDENTITY,
       ...PLAIN,
-      source: { type: "media", mediaId: "", sourceStart: 0 },
+      source: ghost.scene
+        ? { type: "scene", sceneId: "", sourceStart: 0 }
+        : { type: "media", mediaId: "", sourceStart: 0 },
     };
     drawClip(ctx, scene, row, fake, { ghost: true });
   }
@@ -167,8 +173,19 @@ function drawClip(
     ? row.track.kind
     : (scene.project.media.find((media) => media.id === mediaIdOf(clip.source))?.kind ?? row.track.kind);
   const isAudioTrack = row.track.kind === "audio";
-  const fill = isAudioTrack ? c.media.audio : kind === "image" ? c.media.image : c.media.video;
-  const band = isAudioTrack ? c.media.audioBand : kind === "image" ? c.media.imageBand : c.media.videoBand;
+  // A 3D layer is only ever on a video track, and is told from footage by its own colour.
+  const isScene = clip.source.type === "scene";
+  const fill = isAudioTrack ? c.media.audio : isScene ? c.media.scene : kind === "image" ? c.media.image : c.media.video;
+  const band = isAudioTrack
+    ? c.media.audioBand
+    : isScene
+      ? c.media.sceneBand
+      : kind === "image"
+        ? c.media.imageBand
+        : c.media.videoBand;
+  // How much of its movie is drawn, for a layer whose movie is not yet: the viewer cannot
+  // show it until it is, and the clip says so rather than leaving a blank to be puzzled by.
+  const baked = isScene && !opts.ghost && clip.source.type === "scene" ? scene.bakes.get(clip.source.sceneId) : undefined;
   const y = row.y + m.clipInset;
   const h = row.height - 2 * m.clipInset;
   // Air between butted clips keeps every cut visible.
@@ -179,10 +196,12 @@ function drawClip(
   const baseAlpha = opts.alpha ?? (disabled ? m.alpha.disabled : 1);
 
   ctx.save();
-  ctx.globalAlpha = baseAlpha;
+  // Held back while it has no picture to show; the name and the progress stay at full.
+  ctx.globalAlpha = baked === undefined ? baseAlpha : baseAlpha * m.alpha.baking;
   ctx.fillStyle = fill;
   roundRect(ctx, x0, y, w, h, theme.radius.clip);
   ctx.fill();
+  ctx.globalAlpha = baseAlpha;
 
   if (isAudioTrack && !opts.ghost) drawWaveform(ctx, scene, clip, x0, w, y, h, origin);
   if (!opts.ghost) drawFades(ctx, scene, clip, band, x0, w, y, h, baseAlpha);
@@ -202,6 +221,8 @@ function drawClip(
     ctx.fillRect(x0, y, w, m.offlineStripe);
   }
 
+  if (baked !== undefined) drawBakeProgress(ctx, scene, baked, x0, w, y + h);
+
   const inset = m.clipLabelInset;
   if (w > inset * 5) {
     ctx.save();
@@ -211,10 +232,17 @@ function drawClip(
     ctx.fillStyle = c.text.onMedia;
     ctx.font = canvasFont(theme, "canvas");
     ctx.textBaseline = "middle";
+    let labelX = x0 + inset;
+    if (isScene) {
+      const size = theme.space[6];
+      drawCube(ctx, labelX, y + m.clipBand / 2, size, c.text.onMedia, theme.border.width);
+      labelX += size + theme.space[3];
+    }
     // A retimed clip says so beside its name, as a percentage, because nothing else
     // about how it is drawn tells a clip at half speed from one twice as long.
     const speed = clip.speed === MILLI ? "" : `  ${Math.round(units(clip.speed) * 100)}%`;
-    ctx.fillText(clip.name + speed, x0 + inset, y + m.clipBand / 2);
+    const baking = baked === undefined ? "" : baked > 0 ? `  baking ${Math.round(baked * 100)}%` : "  baking";
+    ctx.fillText(clip.name + speed + baking, labelX, y + m.clipBand / 2);
     ctx.restore();
   }
 
@@ -232,6 +260,64 @@ function drawClip(
   if (!opts.ghost && clip.transitionIn && clip.fadeIn > 0) {
     drawTransition(ctx, scene, clip, origin, clip.fadeIn * scene.view.zoom, y + m.clipBand, y + h, baseAlpha);
   }
+  ctx.restore();
+}
+
+/**
+ * How far a 3D layer's movie has got: a bar along the foot of the clip, the share that
+ * is drawn lit and the rest as a faint track, so it reads as progress and not as a stripe.
+ */
+function drawBakeProgress(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  fraction: number,
+  x0: number,
+  w: number,
+  bottom: number,
+) {
+  const { theme } = scene;
+  const m = theme.timeline;
+  const top = bottom - m.bakeBar;
+  ctx.save();
+  ctx.fillStyle = scene.colors.text.onMedia;
+  ctx.globalAlpha = m.alpha.fade * m.alpha.baking;
+  ctx.fillRect(x0, top, w, m.bakeBar);
+  ctx.globalAlpha = 1;
+  ctx.fillRect(x0, top, w * Math.min(1, Math.max(0, fraction)), m.bakeBar);
+  ctx.restore();
+}
+
+/**
+ * The cube the 3D layer has everywhere else (`Icon` `cube`), drawn on the canvas: a
+ * hexagon with the three edges that meet at its near corner. `size` is its width and
+ * height, and `x` its left edge.
+ */
+function drawCube(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  cy: number,
+  size: number,
+  colour: string,
+  lineWidth: number,
+) {
+  // The icon's own 16 unit grid, from (2.5, 2) to (13.5, 14), scaled to `size`.
+  const unit = size / 12;
+  const at = (gx: number, gy: number) => [x + (gx - 2.5) * unit, cy + (gy - 8) * unit] as const;
+  ctx.save();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  const outline = [at(8, 2), at(13.5, 5), at(13.5, 11), at(8, 14), at(2.5, 11), at(2.5, 5)] as const;
+  ctx.moveTo(...outline[0]);
+  for (const point of outline.slice(1)) ctx.lineTo(...point);
+  ctx.closePath();
+  ctx.moveTo(...at(2.5, 5));
+  ctx.lineTo(...at(8, 8));
+  ctx.lineTo(...at(13.5, 5));
+  ctx.moveTo(...at(8, 8));
+  ctx.lineTo(...at(8, 14));
+  ctx.stroke();
   ctx.restore();
 }
 

@@ -6,10 +6,12 @@
 // subscribed to everything, and that nothing recorded which parts of the state belong
 // to the document and which are this window's own view of it.
 //
-// The dependencies run one way: `status` is a leaf, `document` reports to it, `viewport`
-// follows `document` through a subscription, and `shell` knows about none of them.
+// The dependencies run one way: `status` and `bake` are leaves, `document` reports to
+// `status`, `viewport` follows `document` through a subscription and asks `shell` to
+// change page when a 3D layer is opened, and `shell` knows about none of them.
 
 export { useActiveSequence } from "./active";
+export { useBake, unbaked, type BakeProgress } from "./bake";
 export { useDocument } from "./document";
 export { useShell, type PendingInsert } from "./shell";
 export { useStatus, fail, notify, type JobState, type StatusMessage } from "./status";

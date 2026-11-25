@@ -52,9 +52,9 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| Bin: new 3D layer, scene tiles, drag to the timeline | todo |
-| Timeline: drawing a scene clip, double click opens the 3D workspace | todo |
-| Baker: bake what the document needs, show progress | todo |
+| Bin: new 3D layer, scene tiles, drag to the timeline | done |
+| Timeline: drawing a scene clip, double click opens the 3D workspace | done |
+| Baker: bake what the document needs, show progress | done |
 
 ## L7 UI: the 3D workspace
 

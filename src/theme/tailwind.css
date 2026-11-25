@@ -76,6 +76,8 @@
   --color-media-audio-wave: var(--color-media-audio-wave);
   --color-media-image: var(--color-media-image);
   --color-media-image-band: var(--color-media-image-band);
+  --color-media-scene: var(--color-media-scene);
+  --color-media-scene-band: var(--color-media-scene-band);
 
   /* The channels, for a drawing of them. The colour controls read the variables. */
   --color-grade-red: var(--color-grade-red);

@@ -4,6 +4,8 @@
 import { PLAIN } from "../clip";
 import type { Clip } from "../bindings/Clip";
 import type { MediaAsset } from "../bindings/MediaAsset";
+import type { Scene } from "../bindings/Scene";
+import type { SceneNode } from "../bindings/SceneNode";
 import type { Snapshot } from "../bindings/Snapshot";
 import type { Track } from "../bindings/Track";
 import { IDENTITY } from "../transform";
@@ -107,6 +109,47 @@ function clip(m: MediaAsset, start: number, duration: number, sourceStart: numbe
   };
 }
 
+const still = { x: 0, y: 0, z: 0 };
+const unit = { x: 1000, y: 1000, z: 1000 };
+
+function node(name: string, kind: SceneNode["kind"], position: SceneNode["transform"]["position"], color: SceneNode["color"]): SceneNode {
+  return {
+    id: id(),
+    name,
+    kind,
+    visible: true,
+    transform: { position, rotation: still, scale: unit },
+    color,
+    keyframes: [],
+  };
+}
+
+/** A 3D layer for the bin, the timeline and the 3D page to show: a cube, a light, a camera. */
+const logo: Scene = {
+  id: id(),
+  name: "Spinning logo",
+  nodes: [
+    node("Cube", { type: "cube" }, still, { r: 90, g: 140, b: 230 }),
+    node("Sun", { type: "light", light: "sun", intensity: 3000 }, { x: 3000, y: 5000, z: 4000 }, { r: 255, g: 255, b: 255 }),
+    node("Camera", { type: "camera", fov: 50_000 }, { x: 4000, y: 3000, z: 6000 }, { r: 204, g: 204, b: 204 }),
+  ],
+  script: "return (frame) => { ctx.nodes.Cube.rotation.y = frame * 0.06; };\n",
+};
+
+function sceneClip(s: Scene, start: number, duration: number): Clip {
+  return {
+    id: id(),
+    name: s.name,
+    start,
+    duration,
+    enabled: true,
+    link: null,
+    transform: IDENTITY,
+    ...PLAIN,
+    source: { type: "scene", sceneId: s.id, sourceStart: 0 },
+  };
+}
+
 function track(kind: "video" | "audio", name: string, clips: Clip[], locked = false): Track {
   return { id: id(), kind, name, enabled: true, locked, clips };
 }
@@ -130,7 +173,7 @@ export function sampleSnapshot(): Snapshot {
   const tracks = [
     track("video", "V1", shots()),
     // The title comes up and goes away, so the preview shows what a fade looks like.
-    track("video", "V2", [{ ...clip(titleMedia, 12, 72, 0), fadeIn: 12, fadeOut: 18 }]),
+    track("video", "V2", [{ ...clip(titleMedia, 12, 72, 0), fadeIn: 12, fadeOut: 18 }, sceneClip(logo, 120, 120)]),
     track("audio", "A1", shots()),
     track("audio", "A2", [clip(mixMedia, 0, 360, 48)], true),
   ];
@@ -145,7 +188,7 @@ export function sampleSnapshot(): Snapshot {
       id: id(),
       name: "Sydney tour recap",
       media,
-      scenes: [],
+      scenes: [logo],
       sequences: [{
         id: id(),
         name: "Sequence 1",

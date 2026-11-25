@@ -4,6 +4,7 @@ import { onDocumentChanged, onJobFinished } from "./documentEvents";
 import { events, ipc } from "./ipc";
 import { useGlobalShortcuts } from "./keyboard";
 import { useDocument, useShell, useStatus } from "./store";
+import { useBaker } from "./scene3d/useBaker";
 import { ChatDialogs } from "./panels/ChatPanel";
 import { ExportDialog } from "./workspace/ExportDialog";
 import { HomeScreen } from "./workspace/HomeScreen";
@@ -57,6 +58,7 @@ export function App() {
   }, []);
 
   useGlobalShortcuts();
+  useBaker();
 
   // Nothing until the first snapshot has been asked for, so the home screen does not
   // appear for a frame on the way into a project.

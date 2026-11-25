@@ -2,7 +2,7 @@ import { useState } from "react";
 import { runAction } from "../actions";
 import { chord } from "../keyboard";
 import { isBrowserPreview } from "../preview/mode";
-import { useDocument, useShell, useStatus, useActiveSequence } from "../store";
+import { useBake, useDocument, useShell, useStatus, useActiveSequence } from "../store";
 import { Button, IconButton, Menu, type MenuEntry, ProgressBar, Segmented, TextInput } from "../ui";
 import type { WorkspaceName } from "./layout";
 
@@ -12,6 +12,7 @@ export function TopBar() {
   const edit = useDocument((s) => s.edit);
   const status = useStatus((s) => s.message);
   const job = useStatus((s) => s.job);
+  const baking = useBake((s) => s.active);
   const workspace = useShell((s) => s.workspace);
   const setWorkspace = useShell((s) => s.setWorkspace);
   const sequence = useActiveSequence();
@@ -56,6 +57,7 @@ export function TopBar() {
             { value: "edit", label: "Edit", icon: "timeline", iconOnly: true },
             { value: "color", label: "Color", icon: "grade", iconOnly: true },
             { value: "assistant", label: "Assistant", icon: "assistant", iconOnly: true },
+            { value: "scene", label: "3D", icon: "cube", iconOnly: true },
           ]}
         />
       </div>
@@ -89,7 +91,16 @@ export function TopBar() {
               <span className="numeric">{Math.round(job.fraction * 100)}%</span>
             </>
           )}
-          {isBrowserPreview && !status && !job && <span>Browser preview</span>}
+          {/* A 3D layer being drawn is a job like a render, shown the same way. It has
+              no Cancel because an edit that makes it pointless is what stops it. */}
+          {baking && !job && (
+            <>
+              <span>Baking {snapshot?.project.scenes.find((s) => s.id === baking.sceneId)?.name ?? "3D layer"}</span>
+              <ProgressBar fraction={baking.fraction} />
+              <span className="numeric">{Math.round(baking.fraction * 100)}%</span>
+            </>
+          )}
+          {isBrowserPreview && !status && !job && !baking && <span>Browser preview</span>}
         </div>
         <div className="topbar-group">
         <IconButton

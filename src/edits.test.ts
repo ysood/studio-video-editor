@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaAsset } from "./bindings/MediaAsset";
 import type { Project } from "./bindings/Project";
-import { formatMismatch, trackChoice } from "./edits";
+import { binItemData, formatMismatch, parseBinItem, trackChoice } from "./edits";
 import { sampleSnapshot } from "./preview/sampleProject";
 
 /** The sample project with every clip removed, which is when the question is asked. */
@@ -96,5 +96,22 @@ describe("trackChoice", () => {
     // This is the case that used to lose the sound: no track to name, and "no track" read
     // as "there is no sound".
     expect(trackChoice(locked, "audio", true)).toEqual({ type: "new" });
+  });
+});
+
+describe("what the bin hands the timeline", () => {
+  it("round trips a file and a 3D layer, which are told apart by what the text begins with", () => {
+    expect(parseBinItem(binItemData({ kind: "media", id: "m-1" }))).toEqual({ kind: "media", id: "m-1" });
+    expect(parseBinItem(binItemData({ kind: "scene", id: "s-1" }))).toEqual({ kind: "scene", id: "s-1" });
+  });
+
+  it("keeps an id that has a colon in it whole", () => {
+    expect(parseBinItem("scene:a:b")).toEqual({ kind: "scene", id: "a:b" });
+  });
+
+  it("is nothing for text that is not a bin item, such as a drag from another app", () => {
+    for (const text of ["", "scene", "scene:", ":id", "transition:dip", "https://example.com"]) {
+      expect(parseBinItem(text)).toBeNull();
+    }
   });
 });

@@ -22,6 +22,19 @@ export function mediaIdOf(source: ClipSource): string | null {
   return source.type === "media" ? source.mediaId : null;
 }
 
+/** The scene a clip plays, or null for a clip of a file. */
+export function sceneIdOf(source: ClipSource): string | null {
+  return source.type === "scene" ? source.sceneId : null;
+}
+
+/**
+ * How long a still, and a 3D layer, is when nothing says: five seconds, as
+ * `still_frames` in the core.
+ */
+export function stillFrames(rate: { num: number; den: number }): number {
+  return Math.floor((5 * rate.num) / rate.den);
+}
+
 /** A clip as it is first placed: its own speed and level, no fades, no effects. */
 export const PLAIN = {
   blend: "normal",
@@ -48,6 +61,16 @@ export function sourceFrames(timeline: number, speed: number): number {
 /** Frames of timeline a stretch of media fills. Mirrors `timeline_frames`: rounds down. */
 export function timelineFrames(source: number, speed: number): number {
   return Math.floor((source * MILLI) / Math.max(1, speed));
+}
+
+/** How many frames of its source a clip reads, as `Clip::source_duration`. */
+export function sourceDuration(clip: Clip): number {
+  return sourceFrames(clip.duration, clip.speed);
+}
+
+/** The first frame of its source a clip does not read, as `Clip::source_end`. */
+export function sourceEnd(clip: Clip): number {
+  return clip.source.sourceStart + sourceDuration(clip);
 }
 
 /** Which frame of its media shows `offset` frames into the clip. Mirrors `source_frame_at`. */

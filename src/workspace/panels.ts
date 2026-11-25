@@ -22,6 +22,7 @@ export const PANELS = {
   inspector: "Inspector",
   chat: "Assistant",
   color: "Color",
+  scene: "3D",
 } as const;
 
 export type PanelId = keyof typeof PANELS;
@@ -37,10 +38,12 @@ export type PanelId = keyof typeof PANELS;
  *   assistant  the conversation down the left, and beside it only what the assistant
  *              is changing, the picture and the timeline. The controls are put away
  *              because in this mode they are not what is doing the work.
+ *   scene      one 3D layer, opened from its clip on the timeline, which is built in
+ *              the one panel that fills the window
  */
-export type WorkspaceName = "edit" | "assistant" | "color";
+export type WorkspaceName = "edit" | "assistant" | "color" | "scene";
 
-export const WORKSPACES: WorkspaceName[] = ["edit", "color", "assistant"];
+export const WORKSPACES: WorkspaceName[] = ["edit", "color", "assistant", "scene"];
 
 /**
  * Both side panels of the edit workspace, so the viewer sits in the middle of the
@@ -121,6 +124,7 @@ export const LAYOUTS: Record<WorkspaceName, Placement[]> = {
     },
   ],
   color: [{ id: "color" }],
+  scene: [{ id: "scene" }],
   assistant: [
     { id: "viewer" },
     {

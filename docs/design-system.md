@@ -136,7 +136,7 @@ taken out again, and sizes, radii and type stay an editor's. The whole idea is t
 | `ohm` | 11 | the chrome's greys, the white accent, and danger |
 | `neutral` | 12 steps | the greys ohm does not name: tertiary text, the wordmark |
 | `red` | 1 | the playhead |
-| `mediaBlue`, `mediaGreen`, `mediaViolet` | 2 each | video, audio, stills |
+| `mediaBlue`, `mediaGreen`, `mediaViolet`, `mediaAmber` | 2 each | video, audio, stills, 3D layers |
 
 **The greys** have a chroma of exactly zero, ohm's and Tailwind's `neutral` alike, and
 that is the important thing about them. An earlier ramp here carried
@@ -169,7 +169,8 @@ constant in `viewer.rs`, and `check:design` fails when the two differ.
 
 Three things have a hue, and nothing else gets one:
 
-1. **Blue, green and violet mean media kind**, on clips, bin swatches and tiles, never on
+1. **Blue, green, violet and amber mean media kind** (amber is a 3D layer, which is drawn
+   rather than filmed and has no counterpart in either reference editor), on clips, bin swatches and tiles, never on
    chrome. The assignment follows Premiere and Resolve rather than taste: video is blue
    (Premiere's Iris), audio is green (Caribbean, and Resolve's audio green), stills are
    violet (Lavender). An editor arriving from either already knows what a green bar is.

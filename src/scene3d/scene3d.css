@@ -1,0 +1,18 @@
+/* The scene frame the baker draws in. It has no size on purpose: a frame is drawn at the
+   size the bake asks for whatever size the page it sits in is, so there is nothing to show
+   and nothing to take room. */
+.scene-bake-host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The 3D page: the frame fills what the panel has left. */
+.scene-stage {
+  flex: 1;
+  min-height: 0;
+}

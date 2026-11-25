@@ -2,8 +2,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useRef } from "react";
 import type { MediaAsset } from "../bindings/MediaAsset";
 import { formatDuration } from "../format";
+import { BinTile } from "./BinTile";
 import { useFilmstrip } from "./filmstrip";
-import { ContextMenu, Icon, type MenuEntry, Row } from "../ui";
+import { Icon, type MenuEntry } from "../ui";
 
 /** Poster frame position, a little in so fades from black still show picture. */
 const POSTER_SECONDS = 0.5;
@@ -21,24 +22,12 @@ interface MediaTileProps {
 }
 
 /**
- * A gallery tile: the picture and nothing else. Video tiles scrub as the pointer moves
- * across them, with a line marking where in the clip the frame on show comes from.
- * A video's picture is a strip of its frames drawn by FFmpeg, which reads every file
- * the editor can; the webview's video element is the fallback where there is none.
- *
- * The name is the tile's `aria-label` rather than text under it, so dropping the caption
- * costs the picture nothing and still leaves the tile something to be called.
+ * A file in the bin. Video tiles scrub as the pointer moves across them, with a line
+ * marking where in the clip the frame on show comes from. A video's picture is a strip
+ * of its frames drawn by FFmpeg, which reads every file the editor can; the webview's
+ * video element is the fallback where there is none.
  */
-export function MediaTile({
-  media,
-  selected,
-  offline,
-  onSelect,
-  onPlace,
-  onDragStart,
-  onDragEnd,
-  menu,
-}: MediaTileProps) {
+export function MediaTile({ media, offline, ...tile }: MediaTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const url = offline ? "" : convertFileSrc(media.path);
   const strip = useFilmstrip(media, offline);
@@ -65,26 +54,15 @@ export function MediaTile({
   };
 
   return (
-    <ContextMenu entries={menu}>
-      <Row
-        className="bin-tile"
-        marker="outline"
-        selected={selected}
-        draggable
-        aria-label={media.name}
-        title={media.path}
-        onClick={onSelect}
-        onContextMenu={onSelect}
-        onDoubleClick={onPlace}
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-      >
-        <div
-          className="bin-tile-picture"
-          data-kind={media.kind}
-          onMouseMove={media.kind === "video" ? scrub : undefined}
-          onMouseLeave={media.kind === "video" ? resetScrub : undefined}
-        >
+    <BinTile
+      {...tile}
+      label={media.name}
+      title={media.path}
+      kind={media.kind}
+      detail={formatDuration(media.durationUs)}
+      scrub={media.kind === "video" ? { onMouseMove: scrub, onMouseLeave: resetScrub } : undefined}
+      picture={
+        <>
           {!offline && media.kind === "video" && strip && (
             <img
               className="bin-tile-strip"
@@ -105,16 +83,8 @@ export function MediaTile({
           )}
           {offline && <span className="bin-tile-badge">Offline</span>}
           {!offline && media.kind === "video" && <span className="bin-tile-scrub" aria-hidden />}
-        </div>
-        {/* A thumbnail does not say which clip it is: two takes of one setup are the same
-            picture. The name is what a person reads a bin for, so it is on the tile and
-            not only in a tooltip, with the duration beside it as both reference editors
-            have it. */}
-        <div className="bin-tile-caption">
-          <span className="bin-tile-name">{media.name}</span>
-          <span className="bin-tile-duration">{formatDuration(media.durationUs)}</span>
-        </div>
-      </Row>
-    </ContextMenu>
+        </>
+      }
+    />
   );
 }

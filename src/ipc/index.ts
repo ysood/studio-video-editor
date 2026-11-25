@@ -25,6 +25,10 @@ import type { JobFinished } from "../bindings/JobFinished";
 import type { JobProgress } from "../bindings/JobProgress";
 import type { Lut } from "../bindings/Lut";
 import type { MenuAction } from "../bindings/MenuAction";
+import type { BakeRequest } from "../bindings/BakeRequest";
+import type { BakeStatus } from "../bindings/BakeStatus";
+import type { Baked } from "../bindings/Baked";
+import type { SceneBaked } from "../bindings/SceneBaked";
 import type { Filmstrip } from "../bindings/Filmstrip";
 import type { GradedThumb } from "../bindings/GradedThumb";
 import type { Encoding } from "../bindings/Encoding";
@@ -179,6 +183,22 @@ export const ipc = {
   viewerSeek: (sequenceId: string, frame: number) =>
     invoke<void>("viewer_seek", { sequenceId, frame }),
 
+  // Baking a 3D layer to a movie (ADR-0011). The window draws each frame and the shell
+  // pipes them to FFmpeg: one bake is open at a time, and it is begun, fed and finished
+  // in that order.
+  /** The movies the open project needs, and whether each is already in the cache. */
+  sceneBakes: () => invoke<BakeStatus[]>("scene_bakes"),
+  /** Open the movie for one request that `sceneBakes` returned, exactly as returned. */
+  sceneBakeBegin: (request: BakeRequest) => invoke<void>("scene_bake_begin", { request }),
+  /**
+   * One frame of the open bake: `width * height * 4` bytes of RGBA, top row first,
+   * straight alpha. Sent as the raw body, because pixels as JSON are digits. Resolves
+   * when FFmpeg has taken the frame.
+   */
+  sceneBakeFrame: (pixels: Uint8Array) => invoke<void>("scene_bake_frame", pixels),
+  sceneBakeFinish: () => invoke<Baked>("scene_bake_finish"),
+  sceneBakeCancel: () => invoke<void>("scene_bake_cancel"),
+
   /** What can be done from inside the app, as the catalogue describes it. */
   agentListTools: () => invoke<Tool[]>("agent_list_tools"),
   /** Every tool there is, and whether each is switched on for the assistant. */
@@ -263,6 +283,9 @@ export const events = {
    */
   onDocumentChanged: (handler: (change: DocumentChanged) => void): Promise<UnlistenFn> =>
     listen<DocumentChanged>("document://changed", (e) => handler(e.payload)),
+  /** That a baked movie has landed in the cache, which a preview built without it lacks. */
+  onSceneBaked: (handler: (baked: SceneBaked) => void): Promise<UnlistenFn> =>
+    listen<SceneBaked>("scenes://baked", (e) => handler(e.payload)),
   /** More of an answer, while it is being written. */
   onChatDelta: (handler: (delta: ChatDelta) => void): Promise<UnlistenFn> =>
     listen<ChatDelta>("chat://delta", (e) => handler(e.payload)),

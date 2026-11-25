@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { importMedia } from "../actions";
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { MediaId } from "../bindings/MediaId";
-import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag } from "../edits";
+import { addScene, BIN_DRAG_TYPE, binDrag, binItemData, insertMedia } from "../edits";
 import { chord } from "../keyboard";
 import { formatDuration, formatRate } from "../format";
 import { ipc } from "../ipc";
@@ -15,6 +15,8 @@ import {
   defaultDirection,
   filterByName,
   nextSort,
+  SCENES_BIN,
+  sceneUses,
   smartBins,
   sortLabels,
   TIMELINES_BIN,
@@ -24,6 +26,7 @@ import {
   type SortKey,
 } from "./bins";
 import { MediaTile } from "./MediaTile";
+import { SceneBin } from "./SceneBin";
 import { TransitionList } from "./TransitionList";
 import "./media-bin.css";
 import type { Sequence } from "../bindings/Sequence";
@@ -174,6 +177,9 @@ export function MediaBinPanel() {
   const openSequenceId = snapshot ? activeSequence(snapshot.project, activeId).id : null;
   const showingTimelines = prefs.bin === TIMELINES_BIN;
   const showingTransitions = prefs.bin === TRANSITIONS_BIN;
+  const showingScenes = prefs.bin === SCENES_BIN;
+  const scenes = snapshot?.project.scenes ?? [];
+  const uses = useMemo(() => (snapshot ? sceneUses(snapshot.project) : new Map()), [snapshot]);
   const bin = bins.find((b) => b.id === prefs.bin) ?? bins[0]!;
   const usedIds = new Set(
     snapshot ? snapshot.project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips.flatMap((c) => mediaIdOf(c.source) ?? []))) : [],
@@ -197,7 +203,18 @@ export function MediaBinPanel() {
     // By its mark alone: a sixth name is wider than the panel has room for, and the
     // mark is the one the timeline draws on a clip that has one.
     { value: TRANSITIONS_BIN, label: "Transitions", icon: "dissolve" as const, iconOnly: true },
+    // A mark alone for the same reason, and the one the timeline and the page switch use.
+    { value: SCENES_BIN, label: "3D layers", icon: "cube" as const, iconOnly: true },
   ];
+
+  // The new layer is named in place straight away: "3D layer 1" is a placeholder, and the
+  // field is where the person was always going to go next.
+  const createScene = async () => {
+    const id = await addScene();
+    if (!id) return;
+    setSelected(id);
+    setRenaming(id);
+  };
 
   const removeMedia = (id: MediaId) =>
     void edit({ type: "RemoveMedia", mediaId: id }).then(() => setSelected((s) => (s === id ? null : s)));
@@ -259,13 +276,14 @@ export function MediaBinPanel() {
 
   const dragProps = (m: MediaAsset) => ({
     onDragStart: (e: React.DragEvent) => {
-      e.dataTransfer.setData(MEDIA_DRAG_TYPE, m.id);
+      const item = { kind: "media", id: m.id } as const;
+      e.dataTransfer.setData(BIN_DRAG_TYPE, binItemData(item));
       e.dataTransfer.effectAllowed = "copy";
-      mediaDrag.current = m.id;
+      binDrag.current = item;
       setSelected(m.id);
     },
     onDragEnd: () => {
-      mediaDrag.current = null;
+      binDrag.current = null;
     },
   });
 
@@ -283,17 +301,37 @@ export function MediaBinPanel() {
         />
         {showingTimelines && (
           <IconButton
-            className="bin-new-timeline"
+            className="bin-new"
             icon="plus"
             label="New timeline"
             onClick={() => setNewSequence(true)}
           />
+        )}
+        {showingScenes && (
+          <IconButton className="bin-new" icon="plus" label="New 3D layer" onClick={() => void createScene()} />
         )}
       </PanelToolbar>
 
       <div className="bin-content">
             {showingTransitions ? (
               <TransitionList query={query} />
+            ) : showingScenes ? (
+              <SceneBin
+                scenes={scenes}
+                uses={uses}
+                query={query}
+                view={prefs.view}
+                grid={{
+                  columns: `repeat(auto-fill, minmax(${Math.round((thumbnail * tileSize) / 100)}px, 1fr))`,
+                  compact: tileSize < COMPACT_BELOW,
+                }}
+                selected={selected}
+                onSelect={setSelected}
+                renaming={renaming}
+                onRename={setRenaming}
+                playhead={playhead}
+                onCreate={() => void createScene()}
+              />
             ) : media.length === 0 && !showingTimelines ? (
               <EmptyState
                 action={<IconButton icon="plus" shape="round" label="Import media" shortcut={chord("I")} onClick={importMedia} />}

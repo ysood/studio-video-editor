@@ -160,6 +160,8 @@ export function installMockBackend() {
     media_peaks: (args) => samplePeaks(snapshot.project, String(args.mediaId ?? "")),
     // No FFmpeg in a browser: the tiles fall back to the video element.
     media_filmstrip: () => null,
+    // Nothing bakes in a browser: there is no shell to encode the movie.
+    scene_bakes: () => [],
     media_source_encoding: () => ({ space: "rec709", gamma: "rec709A" }),
     tools_status: () => tools,
     undo: () => snapshot,

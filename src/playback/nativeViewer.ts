@@ -12,7 +12,7 @@ import { microsToFrames } from "../format";
 import { events, ipc } from "../ipc";
 import { isBrowserPreview } from "../preview/mode";
 import { useOverlaysOpen } from "../ui/overlay";
-import { useDocument, useViewport, useStatus, useActiveSequence } from "../store";
+import { useBake, useDocument, useViewport, useStatus, useActiveSequence } from "../store";
 import { sequenceEnd } from "./resolve";
 
 /**
@@ -59,11 +59,28 @@ const REVIEW_AFTER_A_FAILURE_MS = 5000;
 let reviewToken = 0;
 const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
 
+/**
+ * Takes the native picture out of the way while a page with no viewer of its own is on
+ * screen, and puts it back after. The surface is a view above the webview and stays
+ * where the last viewer left it, so without this a page like the 3D workspace is drawn
+ * under a stale picture.
+ */
+export function useNativeViewerAway() {
+  useEffect(() => {
+    if (isBrowserPreview) return;
+    void ipc.viewerSetHidden(true);
+    return () => void ipc.viewerSetHidden(false);
+  }, []);
+}
+
 export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
   const snapshot = useDocument((s) => s.snapshot);
   const reviewState = useViewport(s => s.reviewState);
   const playing = useViewport((s) => s.playing);
   const playhead = useViewport((s) => s.playhead);
+  // A 3D layer's movie arriving is a reason to build the composition again, the same as
+  // an edit: what was built before it landed has no picture for the layer.
+  const bakeRevision = useBake((s) => s.revision);
   const lastRect = useRef("");
   // Whether the surface is currently out of the way. Held in a ref so the effect that
   // puts it back knows there is something to put back.
@@ -184,7 +201,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
       window.clearTimeout(timer);
       if (managed) void ipc.viewerReview(null, nextReview());
     };
-  }, [snapshot?.project, sequenceId, sequence, end]);
+  }, [snapshot?.project, sequenceId, sequence, end, bakeRevision]);
 
   // Follow the player's clock while it runs, and stop when it reaches the end.
   useEffect(() => {

@@ -13,10 +13,12 @@ import type { Effect } from "./bindings/Effect";
 import type { EffectKind } from "./bindings/EffectKind";
 import type { MediaAsset } from "./bindings/MediaAsset";
 import type { MediaId } from "./bindings/MediaId";
+import type { SceneId } from "./bindings/SceneId";
 import type { SequenceFormat } from "./bindings/SequenceFormat";
 import type { TrackChoice } from "./bindings/TrackChoice";
 import type { TrackId } from "./bindings/TrackId";
 import type { TrackKind } from "./bindings/TrackKind";
+import { nextSceneName } from "./scene3d/edits";
 import { activeSequence } from "./sequences";
 import type { Sequence } from "./bindings/Sequence";
 import { useDocument, useViewport, useShell } from "./store";
@@ -45,13 +47,30 @@ export function trackChoice(
   return track ? { type: "track", trackId: track } : { type: "new" };
 }
 
-export const MEDIA_DRAG_TYPE = "application/x-studio-media";
+/** What the bin hands the timeline: a file, or a 3D layer. */
+export type BinItem = { kind: "media"; id: MediaId } | { kind: "scene"; id: SceneId };
+
+export const BIN_DRAG_TYPE = "application/x-studio-bin";
 
 /**
- * The media being dragged from the bin. Browsers hide drag data until drop, but the
- * timeline needs the media's length to draw a drop preview while hovering.
+ * What is being dragged from the bin. Browsers hide drag data until drop, but the
+ * timeline needs the item's length to draw a drop preview while hovering.
  */
-export const mediaDrag: { current: MediaId | null } = { current: null };
+export const binDrag: { current: BinItem | null } = { current: null };
+
+/** A bin item as the drag carries it, which can only be text. */
+export function binItemData(item: BinItem): string {
+  return `${item.kind}:${item.id}`;
+}
+
+/** The item a drag's text names, or null for text that is not one (a drag from elsewhere). */
+export function parseBinItem(data: string): BinItem | null {
+  const split = data.indexOf(":");
+  const kind = data.slice(0, split);
+  const id = data.slice(split + 1);
+  if (split < 1 || id === "" || (kind !== "media" && kind !== "scene")) return null;
+  return { kind, id };
+}
 
 /**
  * The format this clip would want, or null if the sequence already suits it.
@@ -127,6 +146,46 @@ export async function insertMedia(
     return;
   }
   await placeMedia(mediaId, frame, targets);
+}
+
+/**
+ * Place a 3D layer at `frame`, five seconds long, on the track the caller named or the
+ * first free video track. A layer has no picture size of its own to disagree with the
+ * sequence's, so there is no question to settle first as there is for footage.
+ */
+export async function placeScene(sceneId: SceneId, frame: number, video?: TrackChoice) {
+  const view = useViewport.getState();
+  const doc = useDocument.getState();
+  const project = doc.snapshot?.project;
+  if (!project) return;
+  const sequence = activeSequence(project, view.activeSequenceId);
+  const report = await doc.edit({
+    type: "InsertScene",
+    sequenceId: sequence.id,
+    sceneId,
+    start: Math.max(0, Math.round(frame)),
+    duration: null,
+    track: video ?? trackChoice(sequence, "video", true),
+  });
+  if (report && report.createdClips.length > 0) view.select(report.createdClips);
+}
+
+/** Place whatever the bin offered: footage pauses to ask about the format, a layer does not. */
+export function insertBinItem(
+  item: BinItem,
+  frame: number,
+  targets: { video?: TrackChoice; audio?: TrackChoice } = {},
+) {
+  return item.kind === "media" ? insertMedia(item.id, frame, targets) : placeScene(item.id, frame, targets.video);
+}
+
+/** Make a 3D layer in the bin under a name nobody is using. Answers its id. */
+export async function addScene(): Promise<SceneId | null> {
+  const doc = useDocument.getState();
+  const project = doc.snapshot?.project;
+  if (!project) return null;
+  const report = await doc.edit({ type: "AddScene", name: nextSceneName(project.scenes) });
+  return report?.createdScene ?? null;
 }
 
 /** Everything `SetClipsTransform` can change, with anything left out meaning "as it was". */

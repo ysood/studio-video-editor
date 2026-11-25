@@ -94,6 +94,12 @@ export const red = { now: "#ff4538" } as const;
 export const mediaBlue = { base: "#2f6bff", band: "#1b3da8" } as const;
 export const mediaGreen = { base: "#0fa97f", band: "#075f48" } as const;
 export const mediaViolet = { base: "#a855f7", band: "#5f2b91" } as const;
+/**
+ * A 3D layer: the fourth media kind, and the one hue left. Red is the playhead and
+ * danger, so amber is what sits furthest from blue, green and violet without borrowing
+ * from red. The band is taken down as far as the others are, for the same white type.
+ */
+export const mediaAmber = { base: "#e0891a", band: "#7a4608" } as const;
 
 /**
  * The system's own interface face: San Francisco on a Mac, Segoe on Windows. Geist was

@@ -77,3 +77,55 @@ describe("switching sequences", () => {
     expect(useViewport.getState().activeSequenceId).toBeNull();
   });
 });
+
+describe("the clip the 3D workspace is open on", () => {
+  const sceneClipId = (snapshot: Snapshot) =>
+    snapshot.project.sequences[0]!.tracks.flatMap((t) => t.clips).find((c) => c.source.type === "scene")!.id;
+
+  beforeEach(() => {
+    useViewport.setState({ sceneClip: null, selection: [] });
+  });
+
+  it("is opened by clip", () => {
+    const snapshot = sampleSnapshot();
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().openScene(sceneClipId(snapshot));
+    expect(useViewport.getState().sceneClip).toBe(sceneClipId(snapshot));
+  });
+
+  it("is let go when the clip is deleted", () => {
+    const snapshot = sampleSnapshot();
+    useDocument.getState().setSnapshot(snapshot);
+    const id = sceneClipId(snapshot);
+    useViewport.getState().openScene(id);
+    const without = {
+      ...snapshot,
+      project: {
+        ...snapshot.project,
+        sequences: snapshot.project.sequences.map((q) => ({
+          ...q,
+          tracks: q.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => c.id !== id) })),
+        })),
+      },
+    };
+    useDocument.getState().setSnapshot(without);
+    expect(useViewport.getState().sceneClip).toBeNull();
+  });
+
+  it("is kept through an edit that leaves the clip where it was", () => {
+    const snapshot = sampleSnapshot();
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().openScene(sceneClipId(snapshot));
+    useDocument.getState().setSnapshot({ ...snapshot, project: { ...snapshot.project } });
+    expect(useViewport.getState().sceneClip).toBe(sceneClipId(snapshot));
+  });
+
+  it("is let go when the project is closed", () => {
+    const snapshot = sampleSnapshot();
+    useDocument.getState().setSnapshot(snapshot);
+    useViewport.getState().openScene(sceneClipId(snapshot));
+    useViewport.setState({ activeSequenceId: snapshot.project.sequences[0]!.id });
+    useDocument.setState({ snapshot: null });
+    expect(useViewport.getState().sceneClip).toBeNull();
+  });
+});

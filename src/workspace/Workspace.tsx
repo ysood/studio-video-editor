@@ -12,6 +12,7 @@ import { MediaBinPanel } from "../panels/MediaBinPanel";
 import { TimelinePanel } from "../panels/TimelinePanel";
 import { PropertiesPanel } from "../panels/PropertiesPanel";
 import { ViewerPanel } from "../panels/ViewerPanel";
+import { SceneWorkspace } from "../scene3d/SceneWorkspace";
 import { useShell } from "../store";
 import { holdDock, resetLayout } from "./layout";
 import type { PanelId } from "./panels";
@@ -28,6 +29,7 @@ const components: Record<PanelId, FunctionComponent<IDockviewPanelProps>> = {
   inspector: PropertiesPanel,
   timeline: TimelinePanel,
   chat: ChatPanel,
+  scene: SceneWorkspace,
 };
 
 function onReady(event: DockviewReadyEvent) {

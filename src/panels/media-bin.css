@@ -1,6 +1,6 @@
-/* Parked at the bar's far edge, at the panel inset, so it does not shift the bins when
-   it appears. */
-.bin-new-timeline {
+/* The bar's one creation button (a new timeline, a new 3D layer). Parked at the bar's
+   far edge, at the panel inset, so it does not shift the bins when it appears. */
+.bin-new {
   position: absolute;
   right: var(--space-6);
 }
@@ -79,6 +79,10 @@
 
 .bin-tile-picture[data-kind="audio"] {
   background: var(--color-media-audio);
+}
+
+.bin-tile-picture[data-kind="scene"] {
+  background: var(--color-media-scene);
 }
 
 .bin-tile-glyph {
@@ -212,6 +216,10 @@
 
 .bin-swatch[data-kind="audio"] {
   background: var(--color-media-audio);
+}
+
+.bin-swatch[data-kind="scene"] {
+  background: var(--color-media-scene);
 }
 
 .bin-name {

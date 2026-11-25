@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "./bindings/Clip";
-import { PLAIN, colorAt, fadeLevel, rateAt, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceFrameAt, sourceFrames, timelineFrames } from "./clip";
+import { PLAIN, colorAt, fadeLevel, rateAt, frameInClip, transformAt, gainFactor, isPlain, previewFilter, sourceDuration, sourceEnd, sourceFrameAt, sourceFrames, stillFrames, timelineFrames } from "./clip";
 import { moveClips } from "./edits";
 import { IDENTITY, MILLI } from "./transform";
 
@@ -199,5 +199,35 @@ describe("moveClips", () => {
   it("is the one command it always was when nothing selected has keyframes", () => {
     const commands = moveClips([still, clip({ id: "other" })], 0, { opacity: 500 });
     expect(commands).toEqual([expect.objectContaining({ type: "SetClipsTransform", clipIds: ["still", "other"] })]);
+  });
+});
+
+describe("where a clip ends in its source", () => {
+  const clip: Clip = {
+    id: "c",
+    name: "c",
+    start: 0,
+    duration: 24,
+    enabled: true,
+    link: null,
+    transform: IDENTITY,
+    ...PLAIN,
+    source: { type: "scene", sceneId: "s", sourceStart: 10 },
+  };
+
+  it("is the first frame it does not read, as the core has it", () => {
+    expect(sourceDuration(clip)).toBe(24);
+    expect(sourceEnd(clip)).toBe(34);
+    // At double speed it reads twice as much of its source in the same time.
+    expect(sourceEnd({ ...clip, speed: 2 * MILLI })).toBe(58);
+  });
+
+  it("rounds a fractional read up, so the last frame it touches is inside the range", () => {
+    expect(sourceDuration({ ...clip, duration: 5, speed: 1500 })).toBe(8);
+  });
+
+  it("gives a still, and a 3D layer, five seconds", () => {
+    expect(stillFrames({ num: 24, den: 1 })).toBe(120);
+    expect(stillFrames({ num: 30000, den: 1001 })).toBe(149);
   });
 });

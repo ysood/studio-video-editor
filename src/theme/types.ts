@@ -138,6 +138,9 @@ export interface ColorRoles {
     audioWave: string;
     image: string;
     imageBand: string;
+    /** A 3D layer, which is drawn rather than filmed. */
+    scene: string;
+    sceneBand: string;
   };
   status: {
     danger: string;
@@ -331,6 +334,10 @@ export interface Theme {
       fade: number;
       /** The plate a transition is drawn on, over the clip it leads into. */
       transition: number;
+      /** A 3D layer whose movie is not yet drawn: the clip is held back until it is. */
+      baking: number;
     };
+    /** Height of the progress bar along the foot of a clip that is being baked. */
+    bakeBar: number;
   };
 }

@@ -32,6 +32,7 @@ export const COLOR_TOKENS = [
   "media-video", "media-video-band",
   "media-audio", "media-audio-band", "media-audio-wave",
   "media-image", "media-image-band",
+  "media-scene", "media-scene-band",
   // The channels
   "grade-red", "grade-green", "grade-blue",
   // shadcn/ui's own names, pointed at the roles above so a pasted component lands

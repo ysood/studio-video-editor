@@ -347,6 +347,8 @@ function TimelineSample() {
       playhead: 132,
       selection: new Set(sequence.tracks.flatMap((t) => t.clips.filter((c) => c.link === selected.link).map((c) => c.id))),
       offline: new Set(),
+      // One layer is shown part way through its bake, which a project at rest never is.
+      bakes: new Map(project.scenes.map((s) => [s.id, 0.4])),
       lifted: new Set(),
       peaks: sampleWaveforms(project),
       transitions: new Set(),

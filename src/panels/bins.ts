@@ -3,9 +3,12 @@
 // on Project) and will appear here alongside these.
 
 import type { MediaAsset } from "../bindings/MediaAsset";
+import type { Project } from "../bindings/Project";
+import type { SceneId } from "../bindings/SceneId";
+import { sceneIdOf } from "../clip";
 import type { IconName } from "../ui";
 
-export type BinId = "all" | "footage" | "audio" | "stills" | "offline" | "timelines" | "transitions";
+export type BinId = "all" | "footage" | "audio" | "stills" | "offline" | "timelines" | "transitions" | "scenes";
 
 /**
  * Sequences live in the bin beside the footage, the way timelines do in Resolve's
@@ -16,6 +19,30 @@ export const TIMELINES_BIN: BinId = "timelines";
 
 /** The transitions, which like the timelines are not media but are found in the same place. */
 export const TRANSITIONS_BIN: BinId = "transitions";
+
+/**
+ * The 3D layers, which like the timelines are not media but are found in the same place.
+ * A layer has no format or duration of its own (the clip decides how long it is), so the
+ * media's sorts mean nothing for it and it is listed in the order the project holds them.
+ */
+export const SCENES_BIN: BinId = "scenes";
+
+/**
+ * How many clips on any timeline play each 3D layer. What the bin says a layer is used
+ * for, and why removing one is refused: the core will not let a clip lose its scene.
+ */
+export function sceneUses(project: Project): Map<SceneId, number> {
+  const uses = new Map<SceneId, number>(project.scenes.map((s) => [s.id, 0]));
+  for (const sequence of project.sequences) {
+    for (const track of sequence.tracks) {
+      for (const clip of track.clips) {
+        const id = sceneIdOf(clip.source);
+        if (id !== null) uses.set(id, (uses.get(id) ?? 0) + 1);
+      }
+    }
+  }
+  return uses;
+}
 
 export type SortKey = "name" | "format" | "duration" | "modified";
 

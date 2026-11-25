@@ -8,11 +8,12 @@ import type { TrackKind } from "../bindings/TrackKind";
 import type { TrackChoice } from "../bindings/TrackChoice";
 import type { TrackId } from "../bindings/TrackId";
 import type { TransitionKind } from "../bindings/TransitionKind";
-import { insertMedia, MEDIA_DRAG_TYPE, mediaDrag, setTransition, trackChoice } from "../edits";
+import { BIN_DRAG_TYPE, binDrag, insertBinItem, parseBinItem, setTransition, trackChoice, type BinItem } from "../edits";
 import { cutNear, cutOf, TRANSITION_DRAG_TYPE, transitionDrag, transitionTitle } from "../transitions";
 import { microsToFrames } from "../format";
 import { chord, useShortcut } from "../keyboard";
-import { useDocument, useViewport, useActiveSequence, ZOOM_MIN, ZOOM_MAX } from "../store";
+import { useBake, useDocument, useViewport, useActiveSequence, unbaked, ZOOM_MIN, ZOOM_MAX } from "../store";
+import { stillFrames } from "../clip";
 import { surfaceColors, useTheme, useThemeRevision } from "../theme";
 import { draw, type Ghost } from "../timeline/draw";
 import { usePeaks } from "../timeline/peaks";
@@ -55,11 +56,14 @@ interface DropPreview {
   audio: TrackChoice;
 }
 
-function mediaLength(project: Project, sequence: Sequence, mediaId: string): number {
-  const media = project.media.find((m) => m.id === mediaId);
+/** How long a thing from the bin is on the timeline when dropped, and what the ghost is called. */
+function binItemLength(project: Project, sequence: Sequence, item: BinItem): number {
   const rate = sequence.format.frameRate;
+  // A 3D layer has no length of its own, like a still: the clip decides.
+  if (item.kind === "scene") return stillFrames(rate);
+  const media = project.media.find((m) => m.id === item.id);
   if (!media) return 0;
-  if (media.durationUs === null) return Math.floor((5 * rate.num) / rate.den);
+  if (media.durationUs === null) return stillFrames(rate);
   return microsToFrames(media.durationUs, rate);
 }
 
@@ -70,7 +74,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   const zoom = useViewport((s) => s.zoom);
   const scrollX = useViewport((s) => s.scrollX);
   const { edit } = useDocument.getState();
-  const { select, setPlayhead, setZoom, setScrollX } = useViewport.getState();
+  const { select, setPlayhead, setZoom, setScrollX, openScene } = useViewport.getState();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -102,6 +106,13 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   const view: View = useMemo(() => ({ zoom, scrollX }), [zoom, scrollX]);
   const rate = sequence?.format.frameRate ?? { num: 24, den: 1 };
   const selectionSet = useMemo(() => new Set(selection), [selection]);
+  // The 3D layers on this timeline whose movie is not drawn yet, and how far along each is.
+  const needed = useBake((s) => s.needed);
+  const baking = useBake((s) => s.active);
+  const bakes = useMemo(
+    () => (sequence ? unbaked(needed, baking, sequence.id) : new Map<string, number>()),
+    [needed, baking, sequence],
+  );
   const pickedTransition = useViewport((s) => s.transition);
   const selectTransition = useViewport((s) => s.selectTransition);
   // The picked transition and its linked half: a picture and its sound share one.
@@ -206,11 +217,12 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
       selection: selectionSet,
       transitions: pickedTransitions,
       offline: new Set(snapshot?.offlineMedia ?? []),
+      bakes,
       peaks,
       lifted,
       ghosts: [...ghosts, ...(drop?.ghosts ?? [])],
     });
-  }, [theme, themeRevision, project, rows, view, width, height, playhead, selectionSet, pickedTransitions, ghosts, lifted, drop, snapshot, peaks, peaksRevision]);
+  }, [theme, themeRevision, project, rows, view, width, height, playhead, selectionSet, pickedTransitions, ghosts, lifted, drop, snapshot, bakes, peaks, peaksRevision]);
 
   const pointer = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -276,6 +288,16 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     const hit = hitTest(rows, view, x, y, metrics);
     setMenuOnClip(hit.type === "clip");
     if (hit.type === "clip" && !selectionSet.has(hit.clip.id)) select(linkGroup(sequence, hit.clip.id));
+  };
+
+  // A 3D layer opens in the 3D workspace. Nothing else on the timeline answered a double
+  // click before, so nothing is taken over: the first click of the pair has already
+  // selected the clip, which is what the workspace will be showing.
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!project || !sequence || e.button !== 0) return;
+    const { x, y } = pointer(e);
+    const hit = hitTest(rows, view, x, y, metrics);
+    if (hit.type === "clip" && hit.clip.source.type === "scene") openScene(hit.clip.id);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -356,18 +378,26 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
   };
 
   // Bin drops.
-  const dropTargets = (y: number, mediaId: string) => {
+  const dropTargets = (y: number, item: BinItem) => {
     if (!project || !sequence) return null;
-    const media = project.media.find((m) => m.id === mediaId);
-    if (!media) return null;
     const over = rowAt(rows, y)?.track;
     // The track under the cursor claims its own kind; the other stream, and a locked
     // track under the cursor, fall back to the first free track of that kind.
     const usable = (t: Track | undefined) => (t && !t.locked ? t.id : null);
     const named = (kind: TrackKind) => (over?.kind === kind ? usable(over) : null);
-    const video = trackChoice(sequence, "video", media.video !== null, named("video"));
-    const audio = trackChoice(sequence, "audio", media.audio !== null, named("audio"));
-    return { media, video, audio };
+    if (item.kind === "scene") {
+      // Picture only: a 3D layer has no sound, so it never lands on an audio track.
+      const scene = project.scenes.find((s) => s.id === item.id);
+      if (!scene) return null;
+      return { name: scene.name, video: trackChoice(sequence, "video", true, named("video")), audio: { type: "skip" } as TrackChoice };
+    }
+    const media = project.media.find((m) => m.id === item.id);
+    if (!media) return null;
+    return {
+      name: media.name,
+      video: trackChoice(sequence, "video", media.video !== null, named("video")),
+      audio: trackChoice(sequence, "audio", media.audio !== null, named("audio")),
+    };
   };
 
   // A transition from its panel, onto the cut nearest the pointer on the track under
@@ -409,13 +439,14 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
       });
       return;
     }
-    if (!project || !sequence || !e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || !mediaDrag.current) return;
+    const item = binDrag.current;
+    if (!project || !sequence || !e.dataTransfer.types.includes(BIN_DRAG_TYPE) || !item) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     const { x, y } = pointer(e);
-    const targets = dropTargets(y, mediaDrag.current);
+    const targets = dropTargets(y, item);
     if (!targets) return;
-    const duration = mediaLength(project, sequence, targets.media.id);
+    const duration = binItemLength(project, sequence, item);
     let start = Math.max(0, Math.round(xToFrame(x, view)));
     if (snap) {
       const near = [0, playhead, ...sequence.tracks.flatMap((t) => t.clips.flatMap((c) => [c.start, clipEnd(c)]))];
@@ -428,7 +459,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
     for (const [kind, choice] of [["video", targets.video], ["audio", targets.audio]] as const) {
       if (choice.type === "skip") continue;
       const trackId = choice.type === "track" ? choice.trackId : null;
-      ghosts.push({ trackId, start, duration, name: targets.media.name, kind });
+      ghosts.push({ trackId, start, duration, name: targets.name, kind, scene: item.kind === "scene" });
     }
     setDrop({ ghosts, start, video: targets.video, audio: targets.audio });
   };
@@ -447,14 +478,14 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
       }
       return;
     }
-    const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
+    const item = parseBinItem(e.dataTransfer.getData(BIN_DRAG_TYPE));
     e.preventDefault();
     const pending = drop;
     setDrop(null);
-    mediaDrag.current = null;
-    if (!mediaId || !pending) return;
+    binDrag.current = null;
+    if (!item || !pending) return;
     if (pending.video.type === "skip" && pending.audio.type === "skip") return;
-    void insertMedia(mediaId, pending.start, { video: pending.video, audio: pending.audio });
+    void insertBinItem(item, pending.start, { video: pending.video, audio: pending.audio });
   };
 
   // Commands
@@ -549,6 +580,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
           remove: deleteSelection,
           setEnabled: (enabled) => void edit({ type: "SetClipsEnabled", clipIds: selection, enabled }),
           unlink: () => void edit({ type: "UnlinkClips", clipIds: selection }),
+          openScene: () => openScene(selectedClips[0]!.id),
         })
       : [
           { type: "label", label: "Add" },
@@ -632,6 +664,7 @@ export function TimelinePanel({ api }: IDockviewPanelProps) {
               <canvas
                 ref={canvasRef}
                 onContextMenu={onContextMenu}
+                onDoubleClick={onDoubleClick}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
@@ -652,11 +685,20 @@ type Clip = Project["sequences"][number]["tracks"][number]["clips"][number];
 function clipMenu(
   clips: Clip[],
   playhead: number,
-  actions: { split: () => void; remove: () => void; setEnabled: (enabled: boolean) => void; unlink: () => void },
+  actions: {
+    split: () => void;
+    remove: () => void;
+    setEnabled: (enabled: boolean) => void;
+    unlink: () => void;
+    openScene: () => void;
+  },
 ): MenuEntry[] {
   const allEnabled = clips.every((c) => c.enabled);
   const plural = clips.length > 1 ? "clips" : "clip";
+  // One 3D layer picked: the double click's twin, for whoever does not know the double click.
+  const scene = clips.length === 1 && clips[0]!.source.type === "scene";
   return [
+    ...(scene ? ([{ label: "Open in 3D", icon: "cube", onSelect: actions.openScene }, { type: "separator" }] as MenuEntry[]) : []),
     {
       label: "Split at playhead",
       icon: "scissors",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleSnapshot } from "../preview/sampleProject";
 import type { MediaAsset } from "../bindings/MediaAsset";
-import { defaultDirection, filterByName, matchesQuery, nextSort, smartBins, sortMedia } from "./bins";
+import { defaultDirection, filterByName, matchesQuery, nextSort, sceneUses, smartBins, sortMedia } from "./bins";
 
 describe("smartBins", () => {
   const media = sampleSnapshot().project.media;
@@ -132,5 +132,23 @@ describe("filtering by name", () => {
   it("returns nothing when nothing matches, and keeps order otherwise", () => {
     expect(filterByName(media, "zzz")).toEqual([]);
     expect(filterByName(media, ".mov").map((m) => m.name)).toEqual(["Beach.mov", "BEACH-drone.mov"]);
+  });
+});
+
+describe("sceneUses", () => {
+  it("counts the clips that play each 3D layer, on every timeline", () => {
+    const project = sampleSnapshot().project;
+    const scene = project.scenes[0]!;
+    const uses = sceneUses(project);
+    const clips = project.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips));
+    expect(uses.get(scene.id)).toBe(clips.filter((c) => c.source.type === "scene").length);
+    expect(uses.get(scene.id)).toBeGreaterThan(0);
+  });
+
+  it("answers zero for a layer nothing plays", () => {
+    const project = sampleSnapshot().project;
+    const spare = { ...project.scenes[0]!, id: "spare", name: "Spare" };
+    const uses = sceneUses({ ...project, scenes: [...project.scenes, spare] });
+    expect(uses.get("spare")).toBe(0);
   });
 });
