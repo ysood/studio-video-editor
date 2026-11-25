@@ -98,7 +98,10 @@ also found the bin's plus sitting on top of the last pill: the seventh pill fill
 bar the button was parked at the edge of, at any width the bin is likely to be. The
 button, and the one that makes a timeline, are now at the end of the bin's bottom bar.
 Both fixes were seen in a fresh build: the plus makes a layer, and a double click puts
-it on V2 over the footage on V1.
+it on V2 over the footage on V1. With the real mouse, the last two were then done in that
+build: a tile dragged from the bin shows its ghost on the track under the pointer and
+drops there as a clip, which starts to bake, and a right click on a node in the
+outliner opens Rename, Duplicate and Delete, where Duplicate made "Cube 2".
 
 Three defects were found there and fixed before the workspace was committed: a gizmo
 drag saved the script's motion with the node's own, the playhead moved after the
