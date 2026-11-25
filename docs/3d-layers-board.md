@@ -60,17 +60,39 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| The fourth page, its layout, opened on a clip | todo |
-| Viewport: orbit, select, move, turn and scale gizmos | todo |
-| Outliner, add menu, properties | todo |
-| Time strip bound to the clip, node keyframes | todo |
-| Script editor with errors | todo |
+| The fourth page, its layout, opened on a clip | done |
+| Viewport: orbit, select, move, turn and scale gizmos | done |
+| Outliner, add menu, properties | done |
+| Time strip bound to the clip, node keyframes | done |
+| Script editor with errors | done |
 
 ## L8 Proof
 
 | Task | Status |
 | --- | --- |
-| Every check in `AGENTS.md` | todo |
-| The real app: make a layer, build a scene, play it, render it | todo |
-| The sandbox: no IPC, no network from inside the frame | todo |
-| `docs/architecture.md`, `docs/design-system.md`, `docs/ffmpeg-matrix.md` | todo |
+| Every check in `AGENTS.md` | done |
+| The real app: make a layer, build a scene, play it, render it | done |
+| The sandbox: no IPC, no network from inside the frame | done |
+| `docs/architecture.md`, `docs/design-system.md`, `docs/ffmpeg-matrix.md` | done |
+
+What the real app showed (debug bundle, 2026-11-25, a project built over `studio-mcp`):
+a layer bakes when the project opens and composites over the track under it with its
+alpha, in the native viewer and in an H.264 render; an edit made through the stdio
+server while the window is open bakes again and the viewer follows; a gizmo move, a
+key and an auto key write to the one scene and undo; a script's error is shown under
+the editor. A probe script found no Tauri globals, no parent window, no storage and no
+network inside the frame. WebKit's message handler is there, and useless: the shell
+drops a message without the invoke key, which only the main frame is given.
+
+Three defects were found there and fixed before the workspace was committed: a gizmo
+drag saved the script's motion with the node's own, the playhead moved after the
+workspace opened, and the 3D page was empty when opened from the top bar.
+
+## Later
+
+| Task | Why it waits |
+| --- | --- |
+| Report a script's error back to the agent that set it | The error is known only to the window; it needs a seam from the frame to the tool's answer |
+| Run the script in a worker with an `OffscreenCanvas` | So an endless loop cannot hang the window |
+| Draw a 3D layer live in the edit workspace of the browser preview | The baked movie covers the native app |
+| Parenting, imported models, materials beyond a colour | Each is a `NodeKind` or a field, and a schema version |

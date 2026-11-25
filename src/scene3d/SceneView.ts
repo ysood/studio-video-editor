@@ -47,6 +47,8 @@ export interface SceneViewEvents {
   /** A script error, or null when the last build succeeded. */
   status: (error: string | null) => void;
   picked: (nodeId: string | null) => void;
+  /** The frame changed its own tool, from the keyboard. */
+  tool: (tool: Tool) => void;
   moved: (event: MovedEvent) => void;
 }
 
@@ -72,6 +74,7 @@ export class SceneView {
   private readonly handlers: { [K in keyof SceneViewEvents]: Set<SceneViewEvents[K]> } = {
     status: new Set(),
     picked: new Set(),
+    tool: new Set(),
     moved: new Set(),
   };
   private readonly pending = new Map<string, PendingRender>();
@@ -94,6 +97,8 @@ export class SceneView {
         return this.emit("status", message.error);
       case "picked":
         return this.emit("picked", message.nodeId);
+      case "tool":
+        return this.emit("tool", message.tool);
       case "moved":
         return this.emit("moved", { nodeId: message.nodeId, transform: message.transform, final: message.final });
       case "rendered":

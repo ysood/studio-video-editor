@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleSnapshot } from "../preview/sampleProject";
 import type { MediaAsset } from "../bindings/MediaAsset";
-import { defaultDirection, filterByName, matchesQuery, nextSort, sceneUses, smartBins, sortMedia } from "./bins";
+import { defaultDirection, filterByName, matchesQuery, nextSort, sceneUses, scenesInAll, smartBins, sortMedia } from "./bins";
 
 describe("smartBins", () => {
   const media = sampleSnapshot().project.media;
@@ -150,5 +150,21 @@ describe("sceneUses", () => {
     const spare = { ...project.scenes[0]!, id: "spare", name: "Spare" };
     const uses = sceneUses({ ...project, scenes: [...project.scenes, spare] });
     expect(uses.get("spare")).toBe(0);
+  });
+});
+
+describe("scenesInAll", () => {
+  const scenes = sampleSnapshot().project.scenes;
+
+  it("lists the 3D layers in All and in no other bin", () => {
+    expect(scenesInAll("all", scenes, "")).toEqual(scenes);
+    for (const bin of ["footage", "audio", "stills", "offline", "timelines", "transitions", "scenes"] as const) {
+      expect(scenesInAll(bin, scenes, "")).toEqual([]);
+    }
+  });
+
+  it("follows the search", () => {
+    expect(scenesInAll("all", scenes, scenes[0]!.name.slice(0, 3))).toEqual(scenes);
+    expect(scenesInAll("all", scenes, "zzzz")).toEqual([]);
   });
 });

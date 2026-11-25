@@ -31,6 +31,7 @@ export function toCssVars(theme: Theme): Record<string, string> {
   vars["--font-ui"] = theme.font.ui;
   vars["--font-display"] = theme.font.display;
   vars["--font-numeric"] = theme.font.numeric;
+  vars["--font-mono"] = theme.font.mono;
   vars["--font-wordmark"] = theme.font.wordmark;
   vars["--font-numeric-variant"] = theme.font.numericVariant;
 

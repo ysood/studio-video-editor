@@ -66,5 +66,5 @@ export const RADIUS_TOKENS = [
   "control", "button", "panel", "dialog", "clip", "round", "sm", "md", "lg",
 ] as const;
 
-export const FONT_TOKENS = ["ui", "display", "numeric"] as const;
+export const FONT_TOKENS = ["ui", "display", "numeric", "mono"] as const;
 export const SHADOW_TOKENS = ["popover", "dialog"] as const;

@@ -11,8 +11,224 @@
   pointer-events: none;
 }
 
-/* The 3D page: the frame fills what the panel has left. */
+/* The viewport: the frame fills the cell the page's grid gives it. */
 .scene-stage {
+  min-height: 0;
+}
+
+/* The page: the viewport and a side column in one row, and the clip's time strip under
+   them. The side column is the width the edit workspace's side panels use (the page sets
+   --scene-side from the one constant), so the two pages' panels line up. The regions are
+   told apart by the panel's hairline and not by gaps, since they are one panel. */
+.scene-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--scene-side);
   flex: 1;
   min-height: 0;
+  border-top: var(--border-width) solid var(--color-border-subtle);
+}
+.scene-body > .scene-stage {
+  min-width: 0;
+}
+.scene-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: var(--border-width) solid var(--color-border-subtle);
+}
+.scene-outliner {
+  display: flex;
+  flex: 0 1 40%;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: var(--border-width) solid var(--color-border-subtle);
+}
+.scene-inspector {
+  display: flex;
+  flex: 1 1 60%;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Both tabs stay mounted (the script's unapplied text lives in its editor), so the one
+   that is not shown is taken out of the layout rather than unmounted. */
+.scene-tabpane {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.scene-tabpane[data-shown] {
+  display: flex;
+}
+
+/* The layer's name in the bar, renamed in place as the project is in the top bar: the
+   text itself becomes the field and keeps its size, so nothing shifts. */
+.scene-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.scene-name-text {
+  overflow: hidden;
+  font: var(--type-heading);
+  letter-spacing: var(--type-heading-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.scene-name input {
+  width: auto;
+  min-width: 0;
+  field-sizing: content;
+  font: var(--type-heading);
+  letter-spacing: var(--type-heading-tracking);
+}
+
+/* The outliner: one line a node, an icon, its name, an eye. The leading inset is the
+   panel's, so the icons start where the bar's heading does. */
+.scene-outliner-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.scene-node {
+  display: grid;
+  grid-template-columns: var(--size-icon) minmax(0, 1fr) var(--size-control-small);
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-control);
+  padding-inline: var(--space-6);
+}
+.scene-node svg {
+  color: var(--color-text-secondary);
+}
+.scene-node-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A hidden node reads as one: dimmed, since it is not in the picture. */
+.scene-node[data-hidden] .scene-node-name,
+.scene-node[data-hidden] svg {
+  opacity: var(--opacity-disabled);
+}
+.scene-node input {
+  width: 100%;
+}
+
+/* Three numbers that make one value, as the clip's pair of them: they end where a
+   parameter row's number ends, leaving the reset column clear, so the right edge of
+   every field in the panel is one line. */
+.scene-triple {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-right: calc(var(--size-control-small) + var(--space-4));
+}
+
+/* The script tab: help, the editor taking the height there is, its error, a bar. */
+.scene-script {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 100%;
+  padding: var(--space-6);
+}
+.scene-script-help {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font: var(--type-caption);
+}
+.scene-script-help code {
+  font-family: var(--font-mono);
+  color: var(--color-text-primary);
+}
+.scene-script-editor {
+  flex: 1;
+  min-height: calc(var(--size-control) * 8);
+}
+.scene-script-error {
+  margin: 0;
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scene-script-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.scene-script-state {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font: var(--type-caption);
+}
+.scene-script-state[data-over] {
+  color: var(--color-status-danger);
+}
+
+/* The time strip: the bar over the clip's range, then the transport bar. */
+.scene-strip {
+  flex: none;
+  border-top: var(--border-width) solid var(--color-border-subtle);
+}
+.scene-scrub {
+  position: relative;
+  height: var(--size-control);
+  margin-inline: var(--space-6);
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+.scene-scrub:focus-visible {
+  outline: var(--border-focus-width) solid var(--color-focus);
+}
+.scene-scrub-rail {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: var(--size-slider-track);
+  transform: translateY(-50%);
+  border-radius: var(--radius-round);
+  background: var(--color-border-strong);
+}
+.scene-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--timeline-playhead-width);
+  transform: translateX(-50%);
+  background: var(--color-playhead);
+  pointer-events: none;
+}
+/* A key is a diamond on the rail, the shape every editor marks one with. */
+.scene-key {
+  position: absolute;
+  top: 50%;
+  width: var(--size-slider-thumb);
+  height: var(--size-slider-thumb);
+  padding: 0;
+  border: 0;
+  background: var(--color-text-secondary);
+  transform: translate(-50%, -50%) rotate(45deg);
+  cursor: default;
+}
+.scene-key:hover,
+.scene-key[data-on] {
+  background: var(--color-selection);
+}
+.scene-key:focus-visible {
+  outline: var(--border-focus-width) solid var(--color-focus);
+}
+.scene-readout {
+  min-width: var(--size-timecode-min);
+  font: var(--type-timecode);
+  color: var(--color-accent-mark);
+}
+.scene-readout-faint,
+.scene-length {
+  color: var(--color-text-tertiary);
+}
+.scene-length {
+  white-space: nowrap;
 }

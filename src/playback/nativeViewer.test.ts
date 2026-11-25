@@ -3,7 +3,7 @@ import type { Clip } from "../bindings/Clip";
 import type { Sequence } from "../bindings/Sequence";
 import { PLAIN } from "../clip";
 import { IDENTITY } from "../transform";
-import { playsGraded } from "./nativeViewer";
+import { followsPlayer, playsGraded } from "./nativeViewer";
 
 const clip = (id: string, enabled = true): Clip => ({
   id,
@@ -47,5 +47,17 @@ describe("playsGraded", () => {
   it("is false for a sequence that is not managed, which has no table to wear", () => {
     expect(playsGraded(sequence([[clip("a")]], false))).toBe(false);
     expect(playsGraded(null)).toBe(false);
+  });
+});
+
+describe("followsPlayer", () => {
+  it("follows the player's clock while playing on a page that has the viewer", () => {
+    expect(followsPlayer(true, 0)).toBe(true);
+    expect(followsPlayer(false, 0)).toBe(false);
+  });
+
+  it("never follows it while a page without a viewer holds the picture away", () => {
+    expect(followsPlayer(true, 1)).toBe(false);
+    expect(followsPlayer(false, 1)).toBe(false);
   });
 });

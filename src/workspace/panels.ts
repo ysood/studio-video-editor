@@ -52,7 +52,7 @@ export const WORKSPACES: WorkspaceName[] = ["edit", "color", "assistant", "scene
  * the properties panel to show a label and its value side by side without the value
  * wrapping.
  */
-const SIDE_PANEL = 400;
+export const SIDE_PANEL = 400;
 
 /**
  * The timeline takes the bottom of the workspace and the panels above it share the top.

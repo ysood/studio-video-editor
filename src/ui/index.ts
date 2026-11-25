@@ -8,6 +8,8 @@
 export { Button, IconButton, PlainButton, type ButtonVariant } from "./Button";
 export {
   Checkbox,
+  CodeArea,
+  ColorInput,
   Composer,
   Field,
   NumberInput,

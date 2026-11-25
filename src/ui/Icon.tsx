@@ -159,6 +159,26 @@ const paths = {
   // A cube seen corner on: the mark of a 3D layer in the bin, the timeline and the page switch.
   cube: <path d="M8 2l5.5 3v6L8 14l-5.5-3V5zM2.5 5L8 8l5.5-3M8 8v6" />,
   stack: <path d="M8 2.5l5.5 3L8 8.5l-5.5-3zM2.5 8.5L8 11.5l5.5-3M2.5 11L8 14l5.5-3" />,
+  // What a 3D node is: a shape, a light, a camera, or nothing to draw.
+  mesh: <path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c-2.2 2-2.2 9 0 11M8 2.5c2.2 2 2.2 9 0 11" />,
+  light: <path d="M8 2.5a4 4 0 0 0-2 7.4V11h4V9.9A4 4 0 0 0 8 2.5zM6.5 13.5h3" />,
+  camera: (
+    <>
+      <path d="M2.5 5.5h2l1-1.5h5l1 1.5h2v7h-11z" />
+      <circle cx="8" cy="8.7" r="2.2" />
+    </>
+  ),
+  empty: (
+    <>
+      <path d="M8 2.5v11M2.5 8h11" />
+      <circle cx="8" cy="8" r="1.6" />
+    </>
+  ),
+  // The four things the gizmo can be set to do.
+  toolSelect: <path d="M4 2.5l8 5.5-3.5.8L11 13l-1.5.8-2.5-4.2L4.5 12z" />,
+  toolMove: <path d="M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6L2 8l2 2M12 6l2 2-2 2" />,
+  toolRotate: <path d="M12.5 8a4.5 4.5 0 1 1-1.5-3.4M13 3v2.8h-2.8" />,
+  toolScale: <path d="M2.5 6.5h7v7h-7zM9 7l4.5-4.5M10 2.5h3.5V6" />,
   warning: <path d="M8 2.5l6 11H2zM8 6.5v3.5M8 12h0" />,
   // Three sparks, for the assistant: something made rather than something said.
   assistant: (

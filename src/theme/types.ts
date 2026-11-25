@@ -6,6 +6,8 @@ export type FontRole =
   | "ui"
   | "display"
   | "numeric"
+  /** Code: the script editor, where columns of characters have to line up. */
+  | "mono"
   /** The wordmark alone. Kept apart from `display` because a face chosen to carry a
    *  name at 60px is rarely the one you want on a 17px panel title. */
   | "wordmark";

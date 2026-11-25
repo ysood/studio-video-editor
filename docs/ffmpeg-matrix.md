@@ -1,6 +1,6 @@
 # FFmpeg feature matrix
 
-Last verified: 2026-11-20
+Last verified: 2026-11-25
 
 What FFmpeg can do, whether Studio does it, and whether an agent can reach it. "Agent"
 means a tool in `crates/studio-agent`, callable through `studio_agent::call`. Kept in
@@ -23,6 +23,7 @@ output resolution override, and other containers, audio-only and image-sequence 
 | Loudness measurement (`loudnorm` analysis, EBU R128) | Yes | `media.measure_loudness` |
 | Thumbnails and contact sheets of a clip (`fps`, `scale`, `tile`) | Yes. The bin's own tiles are drawn by the webview from the file and need no FFmpeg | `media.contact_sheet` |
 | Proxy workflow: a 540 line H.264 copy made of a file, played by the viewer in its place, with every export still reading the original | Yes. Made one file at a time, on request, not on import | `media.make_proxy`, `media.set_proxy` |
+| Encoding raw RGBA frames from a pipe to ProRes 4444 with alpha (`rawvideo`, `prores_ks`), for the movie a 3D layer is baked to (ADR-0011) | Yes. The window draws the frames, so a caller with no window cannot bake | None, on purpose: the window bakes what the document needs by itself. An agent changes the scene (`scene.set_script`, `scene.set_nodes`) and the bake follows |
 
 The four analysis tools take a **clip** and answer in **timeline frames**, mapped
 through the clip's position and speed, so an answer can be acted on as it stands.

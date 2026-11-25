@@ -200,9 +200,14 @@ export class Runtime {
         this.selected = nodeId;
         this.post({ type: "picked", nodeId });
       },
+      toolKey: (tool) => this.post({ type: "tool", tool }),
       moved: (nodeId, transform, final) => {
         this.post({ type: "moved", nodeId, transform, final });
         if (final) queueMicrotask(() => this.flush());
+      },
+      pose: (nodeId) => {
+        const node = this.graph?.node(nodeId);
+        return node ? transformAt(node, this.frame) : undefined;
       },
       changed: () => this.invalidate(),
     });

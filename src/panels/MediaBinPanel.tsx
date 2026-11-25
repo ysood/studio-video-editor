@@ -17,6 +17,7 @@ import {
   nextSort,
   SCENES_BIN,
   sceneUses,
+  scenesInAll,
   smartBins,
   sortLabels,
   TIMELINES_BIN,
@@ -287,6 +288,27 @@ export function MediaBinPanel() {
     },
   });
 
+  const sceneBin = (
+    <SceneBin
+      scenes={scenes}
+      uses={uses}
+      query={query}
+      view={prefs.view}
+      grid={{
+        columns: `repeat(auto-fill, minmax(${Math.round((thumbnail * tileSize) / 100)}px, 1fr))`,
+        compact: tileSize < COMPACT_BELOW,
+      }}
+      selected={selected}
+      onSelect={setSelected}
+      renaming={renaming}
+      onRename={setRenaming}
+      playhead={playhead}
+      onCreate={() => void createScene()}
+    />
+  );
+  // The layers listed after the media in All, which is the place to find everything.
+  const allScenes = scenesInAll(prefs.bin, scenes, query);
+
   return (
     <Panel>
       {/* How the media is shown on the left, which media on the right: the view is a
@@ -316,22 +338,11 @@ export function MediaBinPanel() {
             {showingTransitions ? (
               <TransitionList query={query} />
             ) : showingScenes ? (
-              <SceneBin
-                scenes={scenes}
-                uses={uses}
-                query={query}
-                view={prefs.view}
-                grid={{
-                  columns: `repeat(auto-fill, minmax(${Math.round((thumbnail * tileSize) / 100)}px, 1fr))`,
-                  compact: tileSize < COMPACT_BELOW,
-                }}
-                selected={selected}
-                onSelect={setSelected}
-                renaming={renaming}
-                onRename={setRenaming}
-                playhead={playhead}
-                onCreate={() => void createScene()}
-              />
+              sceneBin
+            ) : allScenes.length > 0 && (bin.media.length === 0 || shownMedia.length === 0) ? (
+              // The All bin with nothing of its own to show, or nothing matching: the
+              // layers are what there is, and the import prompt would be wrong about it.
+              sceneBin
             ) : media.length === 0 && !showingTimelines ? (
               <EmptyState
                 action={<IconButton icon="plus" shape="round" label="Import media" shortcut={chord("I")} onClick={importMedia} />}
@@ -449,6 +460,7 @@ export function MediaBinPanel() {
               </List>
               </>
             )}
+            {allScenes.length > 0 && bin.media.length > 0 && shownMedia.length > 0 && sceneBin}
       </div>
 
       <NewSequenceDialog open={newSequence} onClose={() => setNewSequence(false)} />

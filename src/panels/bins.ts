@@ -44,6 +44,16 @@ export function sceneUses(project: Project): Map<SceneId, number> {
   return uses;
 }
 
+/**
+ * The 3D layers the "All" bin lists beside the media, and nothing in any other bin: a
+ * layer is not footage, so "Footage" and "Audio" stay what they say, but "All" is the
+ * place to find everything the project holds. Filtered by the search the same way the
+ * layers' own bin is.
+ */
+export function scenesInAll<T extends { name: string }>(bin: BinId, scenes: readonly T[], query: string): T[] {
+  return bin === "all" ? filterByName(scenes, query) : [];
+}
+
 export type SortKey = "name" | "format" | "duration" | "modified";
 
 export type SortDirection = "asc" | "desc";

@@ -109,6 +109,9 @@ export const mediaAmber = { base: "#e0891a", band: "#7a4608" } as const;
  */
 export const systemSans = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
+/** For code, where the columns of a line have to line up. */
+export const systemMono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+
 /** Kept for the wordmark, which is a drawing of the name and not interface text. */
 export const geistSans = '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 

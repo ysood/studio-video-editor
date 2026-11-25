@@ -1,4 +1,5 @@
 import "./slider-ramps.css";
+import "./swatch.css";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import * as SelectPrimitive from "@radix-ui/react-select";
@@ -166,6 +167,89 @@ export function TextArea({ value, onCommit, disabled, ariaLabel, rows = 2, place
           e.currentTarget.blur();
         }
       }}
+    />
+  );
+}
+
+/**
+ * Code being written: the same field as `TextArea`, but controlled and in the code face,
+ * because a script's text is held by whoever applies it and not committed on blur.
+ * Cmd/Ctrl+Enter reports `onSubmit`. No Escape-to-revert: that belongs to the person
+ * holding the draft, who has a button for it, and an Escape that throws away a page of
+ * code is how it gets lost.
+ *
+ * shadcn's textarea is a styled `<textarea>`; this is that, wearing `inputBase`.
+ */
+export function CodeArea({ value, onChange, onSubmit, disabled, ariaLabel, className }: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit?: () => void;
+  disabled?: boolean;
+  ariaLabel: string;
+  className?: string;
+}) {
+  return (
+    <textarea
+      className={cn(
+        inputBase,
+        "h-auto cursor-text resize-none justify-start py-4 font-mono whitespace-pre select-text",
+        "overflow-auto",
+        className,
+      )}
+      value={value}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      wrap="off"
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          onSubmit?.();
+        }
+      }}
+    />
+  );
+}
+
+/**
+ * A colour, as the system's own well. The platform's picker has an eyedropper, which is
+ * how a colour is actually chosen, and nothing in the component library picks one.
+ *
+ * `onChange` hears the colour once, when the picker settles (the DOM's `change`), and
+ * not on every position of a drag through it: each report is an edit to the document,
+ * and a drag through a hundred colours is one thing to undo. While picking, the well
+ * shows what is being picked from a draft kept here.
+ */
+export function ColorInput({ value, onChange, disabled, ariaLabel }: {
+  value: string;
+  onChange: (hex: string) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  const input = useRef<HTMLInputElement>(null);
+  const report = useRef(onChange);
+  report.current = onChange;
+  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    const well = input.current;
+    if (!well) return;
+    const settled = () => report.current(well.value);
+    well.addEventListener("change", settled);
+    return () => well.removeEventListener("change", settled);
+  }, []);
+  return (
+    <input
+      ref={input}
+      className="ui-swatch"
+      type="color"
+      value={draft}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onChange={(e) => setDraft(e.target.value)}
     />
   );
 }

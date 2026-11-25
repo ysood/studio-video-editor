@@ -67,10 +67,27 @@ const nextReview = () => (reviewToken = Math.max(reviewToken + 1, Date.now()));
  */
 export function useNativeViewerAway() {
   useEffect(() => {
-    if (isBrowserPreview) return;
+    awayCount += 1;
+    if (isBrowserPreview) return () => void (awayCount -= 1);
     void ipc.viewerSetHidden(true);
-    return () => void ipc.viewerSetHidden(false);
+    return () => {
+      awayCount -= 1;
+      void ipc.viewerSetHidden(false);
+    };
   }, []);
+}
+
+/**
+ * How many pages are holding the picture away. While one is, the page owns the playhead
+ * and the hidden player's clock is not allowed to write it: the player still runs and
+ * still reports its time (it was seeked to the page's frame and settles near it, not on
+ * it), and a report that is believed moves the playhead out from under the page.
+ */
+let awayCount = 0;
+
+/** Whether a time the player reported is the playhead's to follow. */
+export function followsPlayer(playing: boolean, away: number): boolean {
+  return playing && away === 0;
 }
 
 export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
@@ -211,7 +228,7 @@ export function useNativeViewer(stage: RefObject<HTMLElement | null>) {
     let cancelled = false;
     void events
       .onViewerTime((micros: number) => {
-        if (!useViewport.getState().playing) return;
+        if (!followsPlayer(useViewport.getState().playing, awayCount)) return;
         const frame = Math.min(microsToFrames(micros, { num, den }), end);
         fromPlayer.current = frame;
         setPlayhead(frame);

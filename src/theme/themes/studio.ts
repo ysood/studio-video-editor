@@ -30,6 +30,7 @@ import {
   neutral,
   ohm,
   red,
+  systemMono,
   systemSans,
 } from "../primitives";
 import type { Theme } from "../types";
@@ -155,6 +156,7 @@ export const studioTheme: Theme = {
     ui: systemSans,
     display: systemSans,
     numeric: systemSans,
+    mono: systemMono,
     wordmark: geistSans,
     faces: [...geistFaces],
     numericVariant: "tabular-nums",

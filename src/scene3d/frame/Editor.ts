@@ -23,6 +23,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { Transform3 } from "../../bindings/Transform3";
 import type { FrameTheme, Tool, ViewMode } from "../protocol";
+import { dragged } from "../drag";
 import { transformOf } from "../units";
 import { Markers } from "./Markers";
 import { Picker } from "./Picker";
@@ -30,7 +31,11 @@ import type { SceneGraph } from "./SceneGraph";
 
 export interface EditorHooks {
   picked(nodeId: string | null): void;
+  /** A key changed the tool, which the host's toolbar has to follow. */
+  toolKey(tool: Tool): void;
   moved(nodeId: string, transform: Transform3, final: boolean): void;
+  /** The document's own transform for a node at the frame on screen, or undefined. */
+  pose(nodeId: string): Transform3 | undefined;
   /** Something the viewport shows has changed, so it should be drawn again. */
   changed(): void;
 }
@@ -40,6 +45,8 @@ interface Stance {
   position: Vector3;
   quaternion: Quaternion;
   scale: Vector3;
+  /** The object's transform in document units, which the drag's change is measured from. */
+  start: Transform3;
 }
 
 const TOOL_KEYS: Record<string, Tool> = { g: "translate", r: "rotate", s: "scale" };
@@ -81,7 +88,9 @@ export class Editor {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     if (e.key === "Escape") return this.cancel();
     const tool = TOOL_KEYS[e.key.toLowerCase()];
-    if (tool) this.setTool(tool);
+    if (!tool) return;
+    this.setTool(tool);
+    this.hooks.toolKey(tool);
   };
 
   constructor(
@@ -218,6 +227,7 @@ export class Editor {
       position: object.position.clone(),
       quaternion: object.quaternion.clone(),
       scale: object.scale.clone(),
+      start: transformOf(object),
     };
   }
 
@@ -225,8 +235,14 @@ export class Editor {
     const object = this.selected ? this.graph.object(this.selected) : undefined;
     if (!this.selected || !object) return;
     // The gizmo turns the quaternion, and the object's XYZ Euler angles (which the
-    // document keeps) follow it, so there is nothing to convert.
-    this.hooks.moved(this.selected, transformOf(object), final);
+    // document keeps) follow it, so there is nothing to convert. What is reported is
+    // not the object's transform, which carries whatever the script did to it this
+    // frame: see `dragged` for what is saved instead.
+    const now = transformOf(object);
+    const pose = this.hooks.pose(this.selected);
+    const tool = this.tool;
+    const transform = pose && this.stance && tool !== "select" ? dragged(tool, pose, this.stance.start, now) : now;
+    this.hooks.moved(this.selected, transform, final);
   }
 
   /** Meshes get an outline; the markers of other nodes are tinted instead. */

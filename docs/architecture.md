@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-20
+Last verified: 2026-11-25
 
 ## Layers
 
@@ -219,6 +219,13 @@ copies used media next to both files plus a provenance manifest.
 
 ## Known limits (milestone 1)
 
+- A 3D layer plays as a baked movie everywhere but the 3D workspace, so the edit
+  workspace shows a layer a moment after an edit to it, once its bake has landed, and
+  an export waits for the same thing. A script that never returns hangs the window,
+  because the frame it runs in shares the window's thread (ADR-0011). A script's error
+  is shown in the 3D workspace and is not yet reported back to an agent that set it.
+  In the browser preview, and on platforms without the native viewer, a 3D layer is
+  not drawn in the edit workspace's viewer.
 - Clips carry a transform (position, scale, rotation, anchor, opacity) and the stack
   composites, in the renderer and both previews. On macOS the picture comes
   from AVFoundation and plays 60 Mbps H.264 smoothly; the element path used everywhere

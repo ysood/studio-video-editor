@@ -211,6 +211,7 @@
   --font-ui: var(--font-ui);
   --font-display: var(--font-display);
   --font-numeric: var(--font-numeric);
+  --font-mono: var(--font-mono);
 
   /* ------------------------------------------------------- motion and depth --*/
   --ease-standard: var(--motion-easing);

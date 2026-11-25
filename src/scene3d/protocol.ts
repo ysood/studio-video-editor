@@ -61,6 +61,8 @@ export type FrameMessage =
   /** Null when a build succeeded; otherwise the script's error, with its line if known. */
   | { type: "status"; error: string | null }
   | { type: "picked"; nodeId: string | null }
+  /** A key in the frame (G, R or S) changed the gizmo, so the toolbar can show it. */
+  | { type: "tool"; tool: Tool }
   /** `final` is false while a gizmo drag is under way and true on release (or cancel). */
   | { type: "moved"; nodeId: string; transform: Transform3; final: boolean }
   /** RGBA, rows top to bottom, straight alpha, sRGB encoded. Transferred, not copied. */
@@ -160,6 +162,10 @@ export function parseFrameMessage(data: unknown): FrameMessage | null {
       const nodeId = nodeIdOrNull(data.nodeId);
       return nodeId === undefined ? null : { type: "picked", nodeId };
     }
+    case "tool":
+      return typeof data.tool === "string" && TOOLS.includes(data.tool)
+        ? { type: "tool", tool: data.tool as Tool }
+        : null;
     case "moved": {
       const transform = transform3(data.transform);
       if (!isLabel(data.nodeId) || !transform || typeof data.final !== "boolean") return null;

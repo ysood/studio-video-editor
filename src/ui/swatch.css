@@ -1,0 +1,21 @@
+/* The system colour well, cut down to a swatch the size of the product's others. It is
+   the platform's own picker, which has an eyedropper, so only its frame is restyled. */
+.ui-swatch {
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: default;
+}
+.ui-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.ui-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: inherit;
+}
+.ui-swatch:disabled {
+  opacity: var(--opacity-disabled);
+}
