@@ -193,7 +193,8 @@ on the provider's side (`store: false`) and nothing is written to disk here.
     not hold, and the snapshot the window sees is built from the document.
   - *Frame:* scene scripts are untrusted and run in an iframe served by the `scene://`
     protocol (`scene_protocol.rs`), which serves `scene-frame.html` and `assets/` from the
-    bundle and nothing else, with its own CSP (no network, `sandbox allow-scripts`) and
+    bundle and nothing else, with its own CSP (no network, `sandbox allow-scripts`,
+    workers from blobs only) and
     `Access-Control-Allow-Origin: *`. The app's CSP gains only `frame-src scene:`. What
     keeps the frame away from IPC is not a capability: Tauri treats a page on a scheme
     the app registered as local, and this app declares no app manifest, so the ACL does
@@ -237,10 +238,11 @@ copies used media next to both files plus a provenance manifest.
   also why the bake-only mode keeps a one point window on screen instead of none.
 - A 3D layer plays as a baked movie everywhere but the 3D workspace, so the edit
   workspace shows a layer a moment after an edit to it, once its bake has landed, and
-  an export waits for the same thing. A script's loops are stopped after a time budget, but a
-  single call that never returns (a catastrophic regular expression) still hangs the
-  window, because the frame it runs in shares the window's thread (ADR-0011). A script's error
-  is shown in the 3D workspace and is not yet reported back to an agent that set it.
+  an export waits for the same thing. A script runs in a worker inside the scene frame
+  (ADR-0011), so one that never returns cannot hang the window: its loops are stopped
+  after a time budget, and a call that still does not come back gets the worker
+  replaced after six seconds, with the script held back and the reason reported like
+  any other script error. The editor's orbit camera starts over when that happens.
   In the browser preview, and on platforms without the native viewer, a 3D layer is
   not drawn in the edit workspace's viewer.
 - Clips carry a transform (position, scale, rotation, anchor, opacity) and the stack

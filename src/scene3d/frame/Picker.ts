@@ -3,6 +3,7 @@
 // the gizmo; neither picks anything.
 
 import { Raycaster, Vector2, type Camera, type Object3D } from "three";
+import type { ElementProxy } from "./ElementProxy";
 import { shownBranch } from "./Markers";
 
 export interface PickerHooks {
@@ -38,7 +39,7 @@ export class Picker {
   };
 
   constructor(
-    private readonly dom: HTMLElement,
+    private readonly dom: ElementProxy,
     private readonly slop: number,
     private readonly hooks: PickerHooks,
   ) {

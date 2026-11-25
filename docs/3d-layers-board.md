@@ -112,7 +112,7 @@ workspace opened, and the 3D page was empty when opened from the top bar.
 
 | Task | Why it waits |
 | --- | --- |
-| Run the script in a worker with an `OffscreenCanvas` | Loops are now stopped by a time budget (`frame/guard.ts`); a worker would also cover a call that never returns, such as a catastrophic regular expression |
+| Run the script in a worker with an `OffscreenCanvas` | done: the whole runtime is in a worker the frame's page supervises (`frame/Supervisor.ts`), and one that stops answering is replaced with the script held back |
 | Draw a 3D layer live in the edit workspace of the browser preview | The baked movie covers the native app |
 | Bake without a window, for `studio-mcp` | done: `studio-app --bake <project>` is a bake-only worker (no claim, no socket, no recents, a one point window under the menu bar) and an export from the stdio server starts it when a layer has no bake |
 | Parenting, imported models, materials beyond a colour | Each is a `NodeKind` or a field, and a schema version |
@@ -125,3 +125,15 @@ the movie, with `scriptState` `ok`; a throwing script was baked again and answer
 after about two seconds (WebKit suspends the page), which is why the worker's window is
 on the screen and one point square. `while (true) {}` was stopped by the loop guard and
 the bake still finished with the error recorded, and no process was left behind.
+
+The worker was run in the debug bundle (2026-11-25). Headless, a script whose setup is one
+call that never returns (`Array.prototype.forEach.call({ length: 2 ** 53 - 1 }, () => {})`,
+no loop for the guard) baked the nodes alone in about eight seconds and answered
+`scriptState` `error` with "did not return"; the same call at frame 20 failed the bake
+with that reason and recorded it; `while (true)` was still stopped by the guard with
+its own message; a clean script baked and rendered. In the window, the viewport drew
+through the worker, a drag orbited, a click selected the cube, the move gizmo wrote a
+new height to the document, and the camera view fitted. With the workspace open, the
+never-returning script was set over `studio-mcp`: the app stayed usable, the error
+appeared under the editor, and the new viewport kept the view, the tool and the
+selection and took a drag.

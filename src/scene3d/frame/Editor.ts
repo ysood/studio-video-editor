@@ -1,6 +1,6 @@
 // What makes the viewport an editor and not just a picture: an orbit camera, a ground
 // grid, markers for nodes with nothing to draw, a selection outline, a transform gizmo
-// and click picking. Every object here lives in `overlay`, a scene of its own that is
+// and click picking, driven by the pointer events the shell forwards. Every object here lives in `overlay`, a scene of its own that is
 // drawn after the document's, so a bake (which draws only the document's scene) can
 // never show any of it.
 
@@ -25,6 +25,7 @@ import type { Transform3 } from "../../bindings/Transform3";
 import type { FrameTheme, Tool, ViewMode } from "../protocol";
 import { dragged } from "../drag";
 import { transformOf } from "../units";
+import type { ElementProxy } from "./ElementProxy";
 import { Markers } from "./Markers";
 import { Picker } from "./Picker";
 import type { SceneGraph } from "./SceneGraph";
@@ -94,24 +95,26 @@ export class Editor {
   };
 
   constructor(
-    dom: HTMLCanvasElement,
+    private readonly dom: ElementProxy,
     private readonly theme: FrameTheme,
     private graph: SceneGraph,
     private readonly hooks: EditorHooks,
   ) {
     const { orbit } = theme;
+    // The controls are typed against a DOM element and use only what the proxy provides.
+    const element = dom as unknown as HTMLElement;
     this.orbitCamera = new PerspectiveCamera(orbit.fov, 1, 0.1, 1000);
     this.orbitCamera.position.set(orbit.x, orbit.y, orbit.z);
 
     // Damping would keep the camera drifting after the pointer stops, which feels like
     // lag when you are lining a shot up.
-    this.orbit = new OrbitControls(this.orbitCamera, dom);
+    this.orbit = new OrbitControls(this.orbitCamera, element);
     this.orbit.enableDamping = false;
     this.orbit.minDistance = orbit.minDistance;
     this.orbit.maxDistance = orbit.maxDistance;
     this.orbit.addEventListener("change", hooks.changed);
 
-    this.gizmo = new TransformControls(this.orbitCamera, dom);
+    this.gizmo = new TransformControls(this.orbitCamera, element);
     this.gizmo.setSize(theme.gizmo.size);
     this.gizmo.setColors(theme.axis.x, theme.axis.y, theme.axis.z, theme.selection);
     this.gizmo.addEventListener("change", hooks.changed);
@@ -139,7 +142,7 @@ export class Editor {
         hooks.picked(id);
       },
     });
-    window.addEventListener("keydown", this.onKey);
+    dom.document.addEventListener("keydown", this.onKey);
     this.bind(graph);
   }
 
@@ -208,11 +211,12 @@ export class Editor {
     object.position.copy(this.stance.position);
     object.quaternion.copy(this.stance.quaternion);
     object.scale.copy(this.stance.scale);
-    this.gizmo.pointerUp(new PointerEvent("pointerup", { button: 0 }));
+    // A worker has no PointerEvent, and the gizmo reads only the button.
+    this.gizmo.pointerUp({ button: 0 } as PointerEvent);
   }
 
   dispose(): void {
-    window.removeEventListener("keydown", this.onKey);
+    this.dom.document.removeEventListener("keydown", this.onKey);
     this.picker.dispose();
     this.gizmo.dispose();
     this.orbit.dispose();

@@ -20,8 +20,9 @@ pub const SCHEME: &str = "scene";
 /// The page's own content security policy. Scripts only from this scheme (plus
 /// `unsafe-eval`, which a scene's script needs and which is the whole reason this page
 /// is boxed in), no `connect-src` so no request can leave, and `sandbox allow-scripts`
-/// so the origin is opaque.
-pub const POLICY: &str = "default-src 'none'; script-src scene: http://scene.localhost 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; sandbox allow-scripts";
+/// so the origin is opaque. `worker-src blob:` is for the worker the scene runs in: the
+/// page's origin is opaque, so a blob is the only worker it can start.
+pub const POLICY: &str = "default-src 'none'; script-src scene: http://scene.localhost 'unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; sandbox allow-scripts";
 
 const PAGE: &str = "scene-frame.html";
 const ASSETS: &str = "assets/";

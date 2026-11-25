@@ -1,5 +1,7 @@
-// The scene frame's brain: it takes each message from the host and keeps the world (a
-// graph and the script that ran against it), the viewport and the editor in step.
+// The scene runtime's brain, which runs in a worker: it takes each message from the host
+// (relayed by the shell) and keeps the world (a graph and the script that ran against
+// it), the surface and the editor in step. It touches no DOM, so a script that never
+// returns can be stopped by terminating the worker instead of hanging the app.
 //
 // When the script runs again
 // --------------------------
@@ -14,12 +16,15 @@
 
 import type { Scene } from "../../bindings/Scene";
 import { transformAt } from "../keyframes";
-import type { FrameMessage, FrameRate, FrameTheme, HostMessage, ViewMode } from "../protocol";
+import type { FrameMessage, FrameRate, FrameTheme, ViewMode } from "../protocol";
 import { Baker } from "./Baker";
+import { blockedReason, type Block } from "./block";
 import { Editor } from "./Editor";
+import { ElementProxy } from "./ElementProxy";
 import { SceneGraph } from "./SceneGraph";
 import { ScriptHost } from "./ScriptHost";
-import { Viewport } from "./Viewport";
+import { Surface } from "./Surface";
+import type { CanvasSize, WorkerBody } from "./wire";
 
 export type Post = (message: FrameMessage, transfer?: Transferable[]) => void;
 
@@ -44,7 +49,11 @@ export class Runtime {
   private setup = "";
   private graph: SceneGraph | null = null;
   private script: ScriptHost | null = null;
-  private viewport: Viewport | null = null;
+  private surface: Surface | null = null;
+  private canvas: OffscreenCanvas | null = null;
+  private size: CanvasSize | null = null;
+  private readonly proxy = new ElementProxy();
+  private block: Block | null = null;
   private editor: Editor | null = null;
   private readonly baker = new Baker();
   private frame = 0;
@@ -54,14 +63,9 @@ export class Runtime {
   private waiting: Scene | null = null;
   private scheduled = false;
 
-  constructor(
-    private readonly host: HTMLElement,
-    private readonly post: Post,
-  ) {
-    new ResizeObserver(() => this.resize()).observe(host);
-  }
+  constructor(private readonly post: Post) {}
 
-  handle(message: HostMessage): void {
+  handle(message: WorkerBody): void {
     try {
       this.dispatch(message);
     } catch (error) {
@@ -70,8 +74,23 @@ export class Runtime {
     }
   }
 
-  private dispatch(message: HostMessage): void {
-    if (message.type === "load") return this.load(message);
+  private dispatch(message: WorkerBody): void {
+    switch (message.type) {
+      case "load":
+        return this.load(message);
+      case "surface":
+        this.canvas = message.canvas;
+        return this.showViewport();
+      case "resize":
+        return this.resize(message);
+      case "input":
+        return this.proxy.dispatch(message.event);
+      case "block":
+        this.block = { script: message.script, reason: message.reason };
+        return;
+      case "ping":
+        return;
+    }
     if (!this.loaded) return;
     switch (message.type) {
       case "scene":
@@ -95,11 +114,10 @@ export class Runtime {
     }
   }
 
-  private load(message: Extract<HostMessage, { type: "load" }>): void {
+  private load(message: Extract<WorkerBody, { type: "load" }>): void {
     this.editor?.dispose();
-    this.viewport?.dispose();
     this.editor = null;
-    this.viewport = null;
+    this.surface?.applyTheme(message.theme);
     this.loaded = {
       theme: message.theme,
       fps: message.fps,
@@ -139,7 +157,8 @@ export class Runtime {
     // first, so that a bake of frame 90 and a bake of frame 0 begin from one scene.
     graph.pose(0);
     const script = new ScriptHost(graph, loaded.fps.num / loaded.fps.den);
-    const buildError = script.run(doc.script);
+    // A script that hung a worker before is not run again; any other text runs normally.
+    const buildError = blockedReason(this.block, doc.script) ?? script.run(doc.script);
     this.graph = graph;
     this.script = script;
     this.doc = doc;
@@ -189,13 +208,14 @@ export class Runtime {
     }
   }
 
-  /** The canvas and editor exist only once the frame has a size to draw at. */
+  /** The surface and editor exist only once there is a canvas and a size to draw at. */
   private showViewport(): void {
-    const { loaded, graph } = this;
-    if (this.viewport || !loaded || !graph || this.host.clientWidth === 0 || this.host.clientHeight === 0) return;
-    this.viewport = new Viewport(this.host, loaded.theme);
-    this.viewport.setPicture(loaded.aspect);
-    this.editor = new Editor(this.viewport.canvas, loaded.theme, graph, {
+    const { loaded, graph, canvas, size } = this;
+    if (this.editor || !loaded || !graph || !canvas || !size) return;
+    if (!this.surface) this.surface = new Surface(canvas, loaded.theme);
+    this.surface.resize(size);
+    this.proxy.resize(size.width, size.height);
+    this.editor = new Editor(this.proxy, loaded.theme, graph, {
       picked: (nodeId) => {
         this.selected = nodeId;
         this.post({ type: "picked", nodeId });
@@ -213,25 +233,25 @@ export class Runtime {
     });
     this.editor.select(this.selected);
     this.showView();
-    this.resize();
   }
 
   private showView(): void {
-    this.viewport?.setView(this.view);
     this.editor?.setView(this.view);
     this.fitEditor();
     this.invalidate();
   }
 
-  private resize(): void {
-    if (!this.viewport) return this.showViewport();
-    this.viewport.resize(this.host.clientWidth, this.host.clientHeight);
+  private resize(size: CanvasSize): void {
+    this.size = size;
+    if (!this.surface || !this.editor) return this.showViewport();
+    this.surface.resize(size);
+    this.proxy.resize(size.width, size.height);
     this.fitEditor();
     this.invalidate();
   }
 
   private fitEditor(): void {
-    if (this.viewport) this.editor?.resize(this.viewport.aspect);
+    if (this.surface) this.editor?.resize(this.surface.aspect);
   }
 
   private flush(): void {
@@ -242,14 +262,19 @@ export class Runtime {
 
   /** Draws on the next animation frame, once however many things changed before it. */
   private invalidate(): void {
-    if (this.scheduled || !this.viewport) return;
+    if (this.scheduled || !this.surface) return;
     this.scheduled = true;
-    requestAnimationFrame(() => {
+    // Not every worker has requestAnimationFrame, and drawing never needed one to be seen.
+    const later = (self as { requestAnimationFrame?: (callback: () => void) => number }).requestAnimationFrame;
+    const draw = () => {
       this.scheduled = false;
-      const { viewport, editor, graph } = this;
-      if (!viewport || !editor || !graph) return;
+      const { surface, editor, graph } = this;
+      if (!surface || !editor || !graph) return;
       editor.prepare();
-      viewport.render(graph.scene, editor.overlay, editor.camera);
-    });
+      surface.render(graph.scene, editor.overlay, editor.camera);
+    };
+    if (later) later.call(self, draw);
+    else setTimeout(draw, 16); // design-allow
+
   }
 }

@@ -1,20 +1,21 @@
-// A loop guard for a scene's script, which is untrusted code that shares the window's
-// thread. The script is parsed and every loop body (for, for-in, for-of, while,
-// do-while, at any depth, inside functions, arrows, methods and classes too) is made to
-// call a guard first. The host gives the guard a deadline before it enters the script,
+// A loop guard for a scene's script, which is untrusted code. The script is parsed and
+// every loop body (for, for-in, for-of, while, do-while, at any depth, inside functions,
+// arrows, methods and classes too) is made to call a guard first. The host gives the guard a deadline before it enters the script,
 // and the guard throws once the deadline has passed, so `while (true) {}` ends in an
-// error that is reported like any other, instead of freezing the app every time the
-// project is opened or the layer is baked.
+// error that is reported like any other, with the script's own line number, instead of
+// costing a worker restart every time the project is opened or the layer is baked.
 //
 // What this does NOT cover, and nothing in this module can: a single call that never
 // returns without looping in the script's own code. A catastrophic regular expression,
 // `"x".repeat(2 ** 30)`, a huge `new Array(n).fill()`, or a loop whose body is itself
-// one very slow call all run to the end before a guard gets a turn. Unbounded recursion
-// is not covered either, but it is not a hang: it ends in a stack overflow error, which
-// the host already catches. The guard also looks at the clock only every few hundred
+// one very slow call all run to the end before a guard gets a turn. Those are the
+// worker's to catch: the runtime lives in one, and the shell terminates it when it stops
+// answering (see Supervisor.ts), which is slower and has no line number. Unbounded
+// recursion is not covered either, but it is not a hang: it ends in a stack overflow
+// error, which the host already catches. The guard also looks at the clock only every few hundred
 // iterations (see the host), so a loop whose body is slow is stopped late, not never.
 // The sandbox is what protects the user's machine; the guard keeps a mistake, the
-// common case, from hanging the window. A worker is still the complete answer.
+// common case, cheap and precise. The worker is the backstop for what it cannot stop.
 //
 // Text is only ever inserted, never removed or reflowed, and no insertion contains a
 // newline, so every line of the guarded code is the same line of the original and the

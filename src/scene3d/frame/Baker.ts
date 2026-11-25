@@ -1,5 +1,5 @@
 // Draws one frame at an exact size and answers its pixels, for the movie a scene is
-// baked into. It has its own renderer and canvas, so the viewport is never resized,
+// baked into. It has its own renderer and canvas, so the surface is never resized,
 // never loses its camera, and looks the same after a bake as before.
 //
 // Getting the pixels right is three decisions.
@@ -58,7 +58,9 @@ export class Baker {
 
   private rendererOf(): WebGLRenderer {
     if (!this.renderer) {
+      // A worker has no canvas element to ask for, and this one is never shown.
       this.renderer = new WebGLRenderer({
+        canvas: new OffscreenCanvas(1, 1),
         antialias: true,
         alpha: true,
         premultipliedAlpha: true,

@@ -20,6 +20,9 @@ export default defineConfig({
     cors: true,
     watch: { ignored: ["**/src-tauri/**", "**/target/**"] },
   },
+  // The scene runtime's worker is started as a module worker (see src/scene3d/frame/spawn.ts),
+  // so the chunk it imports must be an ES module; the default `iife` cannot be imported.
+  worker: { format: "es" },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "safari16",

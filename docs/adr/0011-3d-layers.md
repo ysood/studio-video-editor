@@ -75,6 +75,20 @@ workspace viewport and the baker.
   window keeps the old behaviour: it bakes by itself, and an export that arrives first
   says the layers are not ready. With no app to be found, an export says where it looked
   and that `STUDIO_APP` points at one.
+- The runtime is in a worker, and the frame's page is a shell around it. Everything
+  that touches the scene (three.js, the nodes, the script, the baker, the viewport's
+  renderer on an `OffscreenCanvas`, the gizmos) runs in a dedicated worker; the page
+  keeps the canvas element, forwards the pointer and keys as plain data, and counts the
+  messages the worker has not answered (`frame/Supervisor.ts`). When one goes
+  unanswered for longer than any script may run, the worker is terminated and a new one
+  is started that is told not to run that script text: it draws the nodes alone and
+  reports why, and a render that was the message that hung is failed, the way a script
+  error in a frame fails one. A script therefore has no `window` and no `document`
+  (a canvas of its own is an `OffscreenCanvas`). The worker is a blob that imports the
+  real chunk with a dynamic `import()`: the frame's origin is opaque, so the chunk's
+  own URL cannot be a worker, and WebKit holds a static import to `worker-src`, which
+  allows blobs only. A script can still spend the worker's time (a timer of its own),
+  which costs a core and nothing else.
 - A script's loops are guarded with a time budget. Before the script is compiled it is
   parsed and every loop body (`for`, `for-in`, `for-of`, `while`, `do-while`, at any
   depth) is made to call a guard that throws once the deadline set for the current entry
@@ -82,9 +96,9 @@ workspace viewport and the baker.
   like one that threw, and a script that does not parse is reported and not run. What
   remains uncovered is a single call that never returns without a loop in the script's
   own code (a catastrophic regular expression, a huge `repeat` or `fill`), and a loop
-  whose body is itself one very slow call. Those still hang the frame, which shares the
-  window's thread. Running the script in a worker with an `OffscreenCanvas` is still the
-  complete answer, and the guard does not replace it.
+  whose body is itself one very slow call. Those are what the worker's supervisor is
+  for. The guard stays because it is the better answer when it applies: it names a
+  line, and nothing has to be started again.
 - Whether a script runs is known only to the window, so what each frame says about it is
   written beside the bakes as `<ScriptKey>.script.json`, named by a hash of the scene's
   nodes and script, and `query.scene` reads it back as `scriptState`. `notRun` means no

@@ -8,6 +8,7 @@
 // live in a graph the runtime replaces whole, instead of being found and swept out.
 
 import * as THREE from "three";
+import { FRAME_BUDGET_MS, SETUP_BUDGET_MS } from "./budgets";
 import { guarded } from "./guard";
 import type { SceneGraph } from "./SceneGraph";
 
@@ -19,14 +20,8 @@ type FrameFunction = (frame: number) => void;
  */
 const HEADER_LINES = 3;
 
-/**
- * How long one entry into the script may run before its loops are stopped. Setup builds
- * geometry, so it gets room for a heavy script on a slow machine. A frame is drawn up to
- * sixty times a second: one that takes a second has already made the layer unusable and
- * impossible to bake, so it is stopped much sooner.
- */
-export const SETUP_BUDGET_MS = 3000;
-export const FRAME_BUDGET_MS = 1000;
+// Where the budgets are defined is budgets.ts, so the shell can read them without three.js.
+export { FRAME_BUDGET_MS, SETUP_BUDGET_MS };
 
 /**
  * The clock is read once per this many loop iterations. `performance.now()` costs tens

@@ -274,7 +274,9 @@ The script is the body of a function called once with `ctx`: `ctx.THREE` is thre
 the camera and `ctx.fps` the frame rate. It may add anything to the scene and may return
 `(frame) => void`, called before each frame is drawn with the scene's frame number. The
 scene must depend only on `frame` because it is baked to a movie, and it runs in a
-sandbox with no network.
+sandbox with no network, inside a worker: there is no `window` or `document` (a canvas
+for a texture is an `OffscreenCanvas`). A loop that runs too long is stopped, and so is
+a call that never returns; either way `scriptState` is `error` and says which.
 
 Exports never see a scene. `export.render`, `export.still`, `export.interchange`,
 `export.package` and `export.copy` run the project through `scene::bake::baked`, which
