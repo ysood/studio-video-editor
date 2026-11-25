@@ -5,7 +5,7 @@ import type { TransitionAlign } from "./bindings/TransitionAlign";
 import type { TransitionKind } from "./bindings/TransitionKind";
 import type { BlendMode } from "./bindings/BlendMode";
 import type { Clip } from "./bindings/Clip";
-import { frameInClip } from "./clip";
+import { frameInClip, stillFrames } from "./clip";
 import type { Ease } from "./bindings/Ease";
 import type { Grade } from "./bindings/Grade";
 import type { EditCommand } from "./bindings/EditCommand";
@@ -45,6 +45,27 @@ export function trackChoice(
   if (!present) return { type: "skip" };
   const track = named ?? firstTrack(sequence, kind);
   return track ? { type: "track", trackId: track } : { type: "new" };
+}
+
+/**
+ * Where a 3D layer goes when nobody has said: over whatever is already playing there.
+ *
+ * A layer is drawn on top of footage, so placing it the way footage is placed, on the
+ * first track, would overwrite the very shot it was made to sit over. It takes the
+ * track above the highest one with a clip in the stretch it will cover, or a new track
+ * when there is none above or the one above is locked. With nothing in the way it
+ * takes the first track, like anything else.
+ */
+export function layerTrack(sequence: Sequence, start: number, duration: number): TrackChoice {
+  const videos = sequence.tracks.filter((t) => t.kind === "video");
+  const end = start + duration;
+  const busy = (index: number) =>
+    videos[index]!.clips.some((c) => c.start < end && c.start + c.duration > start);
+  let highest = -1;
+  for (let index = 0; index < videos.length; index += 1) if (busy(index)) highest = index;
+  const free = videos.slice(highest + 1).find((t) => !t.locked);
+  // Any unlocked track above will do, not only the next one up: it is still above.
+  return free ? { type: "track", trackId: free.id } : { type: "new" };
 }
 
 /** What the bin hands the timeline: a file, or a 3D layer. */
@@ -159,13 +180,14 @@ export async function placeScene(sceneId: SceneId, frame: number, video?: TrackC
   const project = doc.snapshot?.project;
   if (!project) return;
   const sequence = activeSequence(project, view.activeSequenceId);
+  const start = Math.max(0, Math.round(frame));
   const report = await doc.edit({
     type: "InsertScene",
     sequenceId: sequence.id,
     sceneId,
-    start: Math.max(0, Math.round(frame)),
+    start,
     duration: null,
-    track: video ?? trackChoice(sequence, "video", true),
+    track: video ?? layerTrack(sequence, start, stillFrames(sequence.format.frameRate)),
   });
   if (report && report.createdClips.length > 0) view.select(report.createdClips);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaAsset } from "./bindings/MediaAsset";
 import type { Project } from "./bindings/Project";
-import { binItemData, formatMismatch, parseBinItem, trackChoice } from "./edits";
+import { binItemData, formatMismatch, layerTrack, parseBinItem, trackChoice } from "./edits";
 import { sampleSnapshot } from "./preview/sampleProject";
 
 /** The sample project with every clip removed, which is when the question is asked. */
@@ -113,5 +113,37 @@ describe("what the bin hands the timeline", () => {
     for (const text of ["", "scene", "scene:", ":id", "transition:dip", "https://example.com"]) {
       expect(parseBinItem(text)).toBeNull();
     }
+  });
+});
+
+describe("layerTrack", () => {
+  const base = emptyProject().sequences[0]!;
+  const videos = base.tracks.filter((t) => t.kind === "video");
+  const clip = (start: number, duration: number) => ({ start, duration }) as never;
+  const withClips = (index: number, clips: never[], locked = false) => ({
+    ...base,
+    tracks: base.tracks.map((t) => (t.id === videos[index]!.id ? { ...t, clips, locked } : t)),
+  });
+
+  it("takes the first track when nothing is in the way", () => {
+    expect(layerTrack(base, 0, 120)).toEqual({ type: "track", trackId: videos[0]!.id });
+  });
+
+  it("goes over footage instead of onto it", () => {
+    const sequence = withClips(0, [clip(0, 144)]);
+    const above = videos[1];
+    expect(layerTrack(sequence, 48, 120)).toEqual(
+      above ? { type: "track", trackId: above.id } : { type: "new" },
+    );
+  });
+
+  it("does not count footage outside the stretch it covers", () => {
+    const sequence = withClips(0, [clip(0, 48)]);
+    expect(layerTrack(sequence, 48, 120)).toEqual({ type: "track", trackId: videos[0]!.id });
+  });
+
+  it("asks for a new track when the top one is taken", () => {
+    const top = videos.length - 1;
+    expect(layerTrack(withClips(top, [clip(0, 144)]), 0, 120)).toEqual({ type: "new" });
   });
 });

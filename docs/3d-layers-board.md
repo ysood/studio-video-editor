@@ -84,6 +84,17 @@ the editor. A probe script found no Tauri globals, no parent window, no storage 
 network inside the frame. WebKit's message handler is there, and useless: the shell
 drops a message without the invoke key, which only the main frame is given.
 
+The path a person takes was then walked by hand in the same build: the bin's plus makes
+"3D layer 1" and leaves its name ready to type over, a double click on the tile places
+it at the playhead, the clip moves to another track and along it, its tail trims
+shorter and longer, a double click opens the workspace on it, the Add menu adds a
+sphere and Delete removes a node. A drag from the bin could not be started by the
+tools that drive the app in the background (they cannot start one for footage either),
+so the drop was driven with drag events in the browser preview instead: dropped on V2
+or on V1 it sends `InsertScene` for that track at the frame under the pointer. That walk
+found that a tile placed by double click landed on the first track and overwrote the
+footage there; a layer now goes on a track above what is playing, or a new one.
+
 Three defects were found there and fixed before the workspace was committed: a gizmo
 drag saved the script's motion with the node's own, the playhead moved after the
 workspace opened, and the 3D page was empty when opened from the top bar.
