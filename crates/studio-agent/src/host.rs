@@ -177,6 +177,55 @@ pub trait Host {
     }
 }
 
+/// The bundle identifier the desktop app is installed under. Tauri names the app's
+/// cache folder after it, and a process with no Tauri has to arrive at the same folder.
+pub const BUNDLE_IDENTIFIER: &str = "com.ysood.studio";
+
+/// Where baked 3D layers are kept, the same folder for the app and for a process with
+/// no window.
+///
+/// `STUDIO_SCENE_CACHE` wins, so a test or a second install can point elsewhere. Without
+/// it this is the platform cache folder, then the bundle identifier, then `scenes`,
+/// which is what Tauri's `app_cache_dir()` joined with `scenes` gives.
+pub fn scene_cache_dir() -> Option<PathBuf> {
+    scene_cache_dir_in(
+        std::env::var_os("STUDIO_SCENE_CACHE"),
+        dirs::cache_dir().as_deref(),
+    )
+}
+
+fn scene_cache_dir_in(
+    over: Option<std::ffi::OsString>,
+    platform_cache: Option<&Path>,
+) -> Option<PathBuf> {
+    match over.filter(|path| !path.is_empty()) {
+        Some(path) => Some(PathBuf::from(path)),
+        None => platform_cache.map(|dir| dir.join(BUNDLE_IDENTIFIER).join("scenes")),
+    }
+}
+
+/// The file a bake lives in. A key is a hash the document computed, but it arrives
+/// from callers too, so anything that is not plain hex has no file at all rather than
+/// one outside the folder.
+pub fn baked_file(dir: &Path, key: &BakeKey) -> Option<PathBuf> {
+    let plain = !key.0.is_empty() && key.0.bytes().all(|b| b.is_ascii_hexdigit());
+    plain.then(|| dir.join(format!("{}.mov", key.0)))
+}
+
+/// The bake for `key` in `dir`, when its movie is there. A movie only gets its final
+/// name once it is whole, so finding the name is finding a complete file.
+pub fn find_baked(dir: &Path, key: &BakeKey) -> Option<Baked> {
+    let file = baked_file(dir, key)?;
+    file.is_file().then(|| Baked {
+        path: file.display().to_string(),
+    })
+}
+
+/// [`find_baked`] in the folder every host shares.
+pub fn find_baked_in_cache(key: &BakeKey) -> Option<Baked> {
+    find_baked(&scene_cache_dir()?, key)
+}
+
 /// How long a short FFmpeg job may run before it is stopped: an analysis pass over one
 /// clip, or one still. Generous, because listening to an hour of audio does take a
 /// while, and finite, because a job that never ends holds up everything behind it.
@@ -283,4 +332,52 @@ pub fn unsupported(tool: &str) -> ToolError {
         0,
     )
     .with_remedy("this caller cannot reach outside the document")
+}
+
+#[cfg(test)]
+mod scene_cache_tests {
+    use super::*;
+
+    #[test]
+    fn the_folder_is_the_apps_cache_folder_plus_scenes() {
+        let cache = Path::new("/Users/x/Library/Caches");
+        assert_eq!(
+            scene_cache_dir_in(None, Some(cache)),
+            Some(cache.join("com.ysood.studio").join("scenes"))
+        );
+    }
+
+    #[test]
+    fn an_override_wins_and_an_empty_one_does_not() {
+        let cache = Path::new("/c");
+        assert_eq!(
+            scene_cache_dir_in(Some("/elsewhere".into()), Some(cache)),
+            Some(PathBuf::from("/elsewhere"))
+        );
+        assert_eq!(
+            scene_cache_dir_in(Some("".into()), Some(cache)),
+            Some(cache.join("com.ysood.studio").join("scenes"))
+        );
+        assert_eq!(scene_cache_dir_in(None, None), None);
+    }
+
+    #[test]
+    fn only_a_plain_key_names_a_file() {
+        let dir = Path::new("/d");
+        assert_eq!(
+            baked_file(dir, &BakeKey("00ff".into())),
+            Some(PathBuf::from("/d/00ff.mov"))
+        );
+        assert_eq!(baked_file(dir, &BakeKey("../x".into())), None);
+        assert_eq!(baked_file(dir, &BakeKey(String::new())), None);
+    }
+
+    #[test]
+    fn a_movie_is_found_by_its_key_and_not_before_it_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = BakeKey("abc123".into());
+        assert_eq!(find_baked(dir.path(), &key), None);
+        std::fs::write(dir.path().join("abc123.mov"), b"x").unwrap();
+        assert!(find_baked(dir.path(), &key).is_some());
+    }
 }

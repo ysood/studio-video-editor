@@ -19,6 +19,7 @@ use studio_core::export::package::PackagePlan;
 use studio_core::export::render::RenderPlan;
 use studio_core::ids::MediaId;
 use studio_core::model::{MediaAsset, Project};
+use studio_core::scene::bake::{BakeKey, Baked};
 use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
@@ -163,6 +164,10 @@ fn refused(error: crate::error::CommandError) -> ToolError {
 }
 
 impl Host for Shell<'_> {
+    fn baked_scene(&self, key: &BakeKey) -> Option<Baked> {
+        crate::scenes::find(key)
+    }
+
     fn probe(&self, paths: &[String]) -> Result<(Vec<MediaAsset>, Vec<AgentFailure>), ToolError> {
         let ffprobe = self.reach.toolchain.ffprobe().ok_or_else(|| {
             ToolError::host(

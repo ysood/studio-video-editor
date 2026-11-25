@@ -124,7 +124,7 @@ pub fn viewer_review(
     let project = document
         .session()
         .as_ref()
-        .map(|s| s.editor.project().clone())
+        .map(|s| crate::scenes::resolved(s.editor.project()).project)
         .ok_or_else(|| CommandError::new(ErrorCode::NoProject, "no project is open"))?;
     let sequence = project
         .sequence(id)

@@ -13,8 +13,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 ts-rs.workspace = true
 schemars.workspace = true
+dirs = "7"
 
 [dev-dependencies]
+tempfile = "3"
 studio-core = { path = "../studio-core", features = ["schema", "testing"] }
 
 [lints]

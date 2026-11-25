@@ -15,6 +15,8 @@ mod pictures;
 mod preview;
 mod recents;
 mod review;
+mod scene_protocol;
+mod scenes;
 mod state;
 mod tools;
 #[cfg(target_os = "macos")]
@@ -24,11 +26,14 @@ use state::{Document, Jobs, ToolPolicy, Toolchain};
 
 pub fn run() {
     tauri::Builder::default()
+        // Scene scripts are untrusted: their page comes from here, with headers of ours.
+        .register_uri_scheme_protocol(scene_protocol::SCHEME, scene_protocol::handler)
         .plugin(tauri_plugin_dialog::init())
         .manage(Document::new())
         .manage(Jobs::new())
         .manage(ToolPolicy::new())
         .manage(Toolchain::new())
+        .manage(scenes::Bakes::new())
         .setup(|app| {
             use tauri::Manager;
             studio_core::export::managed::set_bundled_worker(&app.path().resource_dir()?);
@@ -82,6 +87,11 @@ pub fn run() {
             commands::viewer_play,
             commands::viewer_pause,
             commands::viewer_seek,
+            scenes::scene_bakes,
+            scenes::scene_bake_begin,
+            scenes::scene_bake_frame,
+            scenes::scene_bake_finish,
+            scenes::scene_bake_cancel,
             agent::agent_list_tools,
             agent::agent_tool_settings,
             agent::agent_set_tool_enabled,

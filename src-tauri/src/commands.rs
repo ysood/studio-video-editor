@@ -206,6 +206,7 @@ pub fn project_new(
     let project = Project::new(name.trim(), format);
     project.validate().map_err(studio_core::EditError::from)?;
     let mut slot = document.session();
+    crate::scenes::cancel_open(&app);
     *slot = Some(Session {
         editor: Editor::new(project),
         path: None,
@@ -235,6 +236,7 @@ pub fn project_open(
     )?;
     allow_media(&app, &project);
     crate::recents::record(&app, &path, &project.name);
+    crate::scenes::cancel_open(&app);
     *slot = Some(Session {
         editor: Editor::opened(project),
         path: Some(path),
@@ -298,6 +300,7 @@ pub(crate) fn save_as(
 #[tauri::command]
 pub fn project_close(app: AppHandle, document: State<'_, Document>) {
     *document.session() = None;
+    crate::scenes::cancel_open(&app);
     menu::refresh(&app, None);
 }
 
@@ -457,12 +460,17 @@ pub fn export_interchange(
     let text = {
         let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
-        let sequence = project.sequence(sequence_id).ok_or_else(|| {
+        project.sequence(sequence_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
         })?;
+        // The file names the baked movies of 3D layers, as it names any media.
+        let project = crate::scenes::exportable(project, sequence_id)?;
+        let sequence = project
+            .sequence(sequence_id)
+            .expect("baking keeps sequences");
         match format {
-            InterchangeFormat::Otio => otio::export(project, sequence),
-            InterchangeFormat::Fcp7Xml => fcp7::export(project, sequence),
+            InterchangeFormat::Otio => otio::export(&project, sequence),
+            InterchangeFormat::Fcp7Xml => fcp7::export(&project, sequence),
         }
     };
     std::fs::write(path, text)?;
@@ -485,9 +493,14 @@ pub fn export_package(
         .editor
         .project()
         .clone();
-    let sequence = project.sequence(sequence_id).ok_or_else(|| {
+    project.sequence(sequence_id).ok_or_else(|| {
         CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
     })?;
+    // The package carries the baked movies, which are the media of a 3D layer.
+    let project = crate::scenes::exportable(&project, sequence_id)?;
+    let sequence = project
+        .sequence(sequence_id)
+        .expect("baking keeps sequences");
     let plan = package::plan(&project, sequence, &root);
     jobs::start_package(&app, &job, project, plan)
 }
@@ -506,10 +519,14 @@ pub fn render_start(
     let plan = {
         let slot = document.session();
         let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
-        let sequence = project.sequence(sequence_id).ok_or_else(|| {
+        project.sequence(sequence_id).ok_or_else(|| {
             CommandError::new(ErrorCode::NotFound, "that sequence is not in the project")
         })?;
-        render::plan(project, sequence, &settings, &output)?
+        let project = crate::scenes::exportable(project, sequence_id)?;
+        let sequence = project
+            .sequence(sequence_id)
+            .expect("baking keeps sequences");
+        render::plan(&project, sequence, &settings, &output)?
     };
     jobs::start_render(&app, &job, &toolchain, plan, output)
 }
@@ -584,18 +601,22 @@ pub fn viewer_sync(
     frame: i64,
 ) {
     let app = window.app_handle().clone();
-    let Some((segments, canvas, at_us)) = ({
-        let slot = document.session();
-        slot.as_ref().and_then(|session| {
-            let project = session.editor.project();
-            project.sequence(sequence_id).map(|sequence| {
-                (
-                    preview::segments(project, sequence),
-                    preview::Canvas::of(sequence),
-                    sequence.format.frame_rate.frames_to_micros(frame),
-                )
-            })
-        })
+    // A copy, so the session is not held while the bakes are looked up. A 3D layer with
+    // no bake yet is simply not in the picture; the window syncs again when it lands.
+    let Some(project) = document
+        .session()
+        .as_ref()
+        .map(|session| session.editor.project().clone())
+    else {
+        return;
+    };
+    let project = crate::scenes::resolved(&project).project;
+    let Some((segments, canvas, at_us)) = project.sequence(sequence_id).map(|sequence| {
+        (
+            preview::segments(&project, sequence),
+            preview::Canvas::of(sequence),
+            sequence.format.frame_rate.frames_to_micros(frame),
+        )
     }) else {
         return;
     };
@@ -732,11 +753,8 @@ pub fn viewer_exact_frame(
     // A copy, so the session is not held for as long as FFmpeg takes.
     let mut project = {
         let slot = document.session();
-        slot.as_ref()
-            .ok_or_else(no_project)?
-            .editor
-            .project()
-            .clone()
+        let document = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        crate::scenes::resolved(document).project
     };
     if let Some(clip_id) = bypass_clip {
         if let Some(clip) = project
@@ -862,11 +880,8 @@ pub fn viewer_draft_table(
     let asked = preview::tables().next();
     let project = {
         let slot = document.session();
-        slot.as_ref()
-            .ok_or_else(no_project)?
-            .editor
-            .project()
-            .clone()
+        let document = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        crate::scenes::resolved(document).project
     };
     let Some(sequence) = project.sequence(sequence_id) else {
         return Ok(None);
@@ -1074,11 +1089,8 @@ pub fn viewer_node_thumbs(
 ) -> CommandResult<Option<NodeThumbs>> {
     let project = {
         let slot = document.session();
-        slot.as_ref()
-            .ok_or_else(no_project)?
-            .editor
-            .project()
-            .clone()
+        let document = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        crate::scenes::resolved(document).project
     };
     let Some(sequence) = project.sequence(sequence_id) else {
         return Ok(None);
@@ -1156,11 +1168,8 @@ pub fn viewer_table(
     let table = if live {
         let project = {
             let slot = document.session();
-            slot.as_ref()
-                .ok_or_else(no_project)?
-                .editor
-                .project()
-                .clone()
+            let document = slot.as_ref().ok_or_else(no_project)?.editor.project();
+            crate::scenes::resolved(document).project
         };
         match project.sequence(sequence_id) {
             Some(sequence) => {

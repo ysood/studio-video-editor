@@ -61,7 +61,7 @@ impl BakeKey {
 }
 
 /// One movie a project needs: a scene as one sequence plays it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BakeRequest {

@@ -35,10 +35,10 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| `scenes.rs`: bake cache, begin, frame, finish, cancel | todo |
-| Preview, render, review and handoff read `scene::baked` | todo |
-| The `scene://` protocol that serves the sandboxed frame | todo |
-| `studio-mcp` reads the same cache | todo |
+| `scenes.rs`: bake cache, begin, frame, finish, cancel | done |
+| Preview, render, review and handoff read `scene::baked` | done |
+| The `scene://` protocol that serves the sandboxed frame | done |
+| `studio-mcp` reads the same cache | done |
 
 ## L5 UI: the scene runtime
 

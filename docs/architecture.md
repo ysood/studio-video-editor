@@ -17,6 +17,7 @@ Last verified: 2026-11-20
 │  state.rs: Document, Jobs, ToolPolicy, Toolchain: four states, managed apart  │
 │  peaks.rs: audio peaks, decoded once per file and cached outside the project  │
 │  luts.rs: the lookup tables this installation has, beside its own config     │
+│  scenes.rs: 3D layer bakes (cache, pipe to FFmpeg, resolve)  scene_protocol  │
 │  agent.rs: the catalogue over IPC   chat/: sign-in, the model, the turn loop  │
 └───────────────▲──────────────────────────────────────────────┬──────────────┘
                 │                                                │
@@ -160,6 +161,33 @@ on the provider's side (`store: false`) and nothing is written to disk here.
   silent bed, one seeked input per clip, fit, transform, offset, overlay in track order,
   delayed and mixed audio). The shell spawns it, streams `-progress` to `job://progress`,
   and deletes partial output on failure or cancel.
+- **3D layers:** a scene clip is baked to a movie and every backend below the document
+  plays the movie ([ADR-0011](adr/0011-3d-layers.md)).
+  - *Bake:* the window draws each frame in a hidden scene frame and sends it to
+    `scenes.rs` as the raw body of `scene_bake_frame`. The shell pipes the RGBA frames to an
+    FFmpeg argument vector that writes ProRes 4444 with alpha, tagged Rec. 709, under a
+    temporary name, and renames it to `<key>.mov` only when whole. The key is
+    `scene::bake::BakeKey`, so an edit misses the cache. The folder is `scenes` under the
+    app cache (`studio_agent::host::scene_cache_dir`, overridable with
+    `STUDIO_SCENE_CACHE`), which `studio-mcp` reads too. A request is honoured only when
+    `bake_requests` of the open project asks for exactly it, and one bake runs at a time.
+  - *Resolve:* `scenes::resolved` calls `scene::bake::baked` with a lookup into that
+    folder. The preview, the exact frame, the colour paths and the review movie are given
+    that project, and a layer with no bake yet is absent from them until `scenes://baked`
+    tells the window to sync again. The render, the interchange files and the package are
+    given `scenes::exportable`, which refuses while a layer of that sequence is unbaked.
+    The resolved project is never written back: it has synthetic media the document must
+    not hold, and the snapshot the window sees is built from the document.
+  - *Frame:* scene scripts are untrusted and run in an iframe served by the `scene://`
+    protocol (`scene_protocol.rs`), which serves `scene-frame.html` and `assets/` from the
+    bundle and nothing else, with its own CSP (no network, `sandbox allow-scripts`) and
+    `Access-Control-Allow-Origin: *`. The app's CSP gains only `frame-src scene:`. What
+    keeps the frame away from IPC is not a capability: Tauri treats a page on a scheme
+    the app registered as local, and this app declares no app manifest, so the ACL does
+    not gate its commands for a local page. What does is the per-run invoke key, which
+    Tauri puts only in main-frame init scripts, and the frame's opaque origin, which
+    leaves it no way to read the key from the window. Declaring an app manifest would add
+    the ACL as a second lock.
 - **Compositing:** a clip is overlaid at its own size, so whatever it does not cover shows
   the layer below (ADR-0005). Each clip is fitted to the frame first and its `Transform`
   applied in that space, which keeps an identity transform rendering what it always did.
@@ -171,15 +199,23 @@ copies used media next to both files plus a provenance manifest.
 
 ## Adding a clip type (generated, 3D, motion)
 
-1. Add a `ClipSource` variant in `model.rs` with whatever it needs (provider, prompt, seed,
-   take list, active take). Bump `SCHEMA_VERSION` and add a migration in `persist.rs`.
-2. Extend `validate.rs` (for example: the active take must exist).
-3. Give it a baked media representation (the active take's file) so `export/render/`,
-   `otio.rs`, `fcp7.rs` and `package.rs` keep treating every clip as media.
-4. Add commands (`GenerateTake`, `SetActiveTake`) to the enum in `edit/mod.rs`, their
-   bodies in the area module they belong to, and their tests in `edit/tests.rs`; long
-   jobs go through the shell's job mechanism like renders.
-5. Regenerate bindings, then add UI.
+[ADR-0011](adr/0011-3d-layers.md) is the worked example (3D layers); follow it.
+
+1. Put what the clip plays in the project (`Project.scenes` beside `media`), and add a
+   `ClipSource` variant that holds a reference to it. Bump `SCHEMA_VERSION`, add a
+   migration in `persist.rs`, and extend `validate.rs`.
+2. Give it a baked media representation and a seam: `scene/bake.rs` names each movie
+   the project needs (`bake_requests`) and swaps them in (`baked`), so `export/render/`,
+   `otio.rs`, `fcp7.rs` and `package.rs` keep treating every clip as media. Code that
+   reads the document handles a clip with no media (`ClipSource::media_id()` is an
+   `Option`).
+3. Add commands to the enum in `edit/mod.rs`, their bodies in the area module they
+   belong to, and their tests in `edit/tests.rs`; then a `Spec` and any other tools in
+   the matching area of `studio-agent`, and bump `CATALOGUE_VERSION`.
+4. In the shell, fill the cache (`scenes.rs`) and route every place a project goes below
+   the document through `scenes::resolved` or `scenes::exportable`. Anything that runs
+   untrusted code gets its own origin and headers, as `scene_protocol.rs` does.
+5. Regenerate bindings (`npm run check:bindings`), then add UI.
 
 ## Known limits (milestone 1)
 

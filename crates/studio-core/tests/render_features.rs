@@ -1036,6 +1036,57 @@ fn a_chroma_key_shows_the_track_under_the_keyed_colour() {
     assert!(r > 180 && g < 90, "red shows through green: {r} {g}");
 }
 
+/// What a baked 3D layer is: ProRes 4444 with alpha, a flat green on the right half of
+/// the frame and nothing at all on the left.
+fn half_transparent_prores(dir: &Path) -> PathBuf {
+    let graph = "color=c=0x00FF00:s=320x180:r=24:d=2,format=rgba,\
+                 geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(X,160),0,255)'";
+    make(
+        dir,
+        "layer.mov",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            graph,
+            "-c:v",
+            "prores_ks",
+            "-profile:v",
+            "4444",
+            "-pix_fmt",
+            "yuva444p10le",
+        ],
+    )
+}
+
+#[test]
+fn the_alpha_of_a_prores_4444_clip_shows_the_track_under_it() {
+    require_ffmpeg!();
+    if !has_encoder("prores_ks") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let red = colour(dir.path(), "red.mp4", "red", 2);
+    let layer = half_transparent_prores(dir.path());
+    let mut s = scene();
+    let (under, over) = (s.import(&red), s.import(&layer));
+    let v2 = s.add_video_track();
+    s.picture(under, s.v1, 0, 24);
+    s.picture(over, v2, 0, 24);
+    let out = s.render_h264(dir.path(), "out.mp4");
+
+    let [r, g, _] = rgb_at(&out, 0.5, 80, 90);
+    assert!(
+        r > 180 && g < 90,
+        "red through the transparent half: {r} {g}"
+    );
+    let [r, g, _] = rgb_at(&out, 0.5, 240, 90);
+    assert!(
+        g > 150 && r < 90,
+        "green where the layer is opaque: {r} {g}"
+    );
+}
+
 #[test]
 fn a_lookup_table_is_applied() {
     require_ffmpeg!();

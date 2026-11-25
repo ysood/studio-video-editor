@@ -21,6 +21,7 @@ use studio_core::export::render::{self, RenderPlan};
 use studio_core::ids::MediaId;
 use studio_core::model::{MediaAsset, Project};
 use studio_core::probe;
+use studio_core::scene::bake::{BakeKey, Baked};
 
 /// The running job, shared with the thread that is doing it.
 struct Job {
@@ -214,6 +215,10 @@ impl FileHost {
 }
 
 impl Host for FileHost {
+    fn baked_scene(&self, key: &BakeKey) -> Option<Baked> {
+        studio_agent::host::find_baked_in_cache(key)
+    }
+
     fn probe(&self, paths: &[String]) -> Result<(Vec<MediaAsset>, Vec<ImportFailure>), ToolError> {
         let mut assets = Vec::new();
         let mut failed = Vec::new();
