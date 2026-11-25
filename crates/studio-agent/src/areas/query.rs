@@ -61,6 +61,15 @@ pub(crate) fn tools() -> Vec<Tool> {
             false,
         ),
         query(
+            "query.scene",
+            "Read a 3D scene",
+            "One 3D scene in full: its nodes, each with a kind, transform, colour and \
+             keyframes, and its script. Read it before changing either, since \
+             scene.set_nodes and scene.set_script replace theirs whole.",
+            crate::schema_of::<queries::SceneArgs>(),
+            false,
+        ),
+        query(
             "query.clips",
             "Find clips",
             "The clips matching every condition given, and all of them when none is. One \
@@ -84,6 +93,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             crate::parse(arguments, revision)?,
             &ctx.host.offline(),
         ),
+        "query.scene" => queries::scene(session, crate::parse(arguments, revision)?),
         "query.clips" => queries::clips(session, crate::parse(arguments, revision)?),
         _ => Err(ToolError::unknown_tool(name, revision)),
     }

@@ -4220,6 +4220,57 @@
         "openWorld": false,
         "readOnly": true
       },
+      "default": false,
+      "description": "One 3D scene in full: its nodes, each with a kind, transform, colour and keyframes, and its script. Read it before changing either, since scene.set_nodes and scene.set_script replace theirs whole.",
+      "inputSchema": {
+        "$defs": {
+          "Detail": {
+            "description": "How much to say.",
+            "oneOf": [
+              {
+                "const": "concise",
+                "description": "What it is called, how to name it and where it sits. Enough to decide what to\ndo next, which is nearly always what an answer is read for.",
+                "type": "string"
+              },
+              {
+                "const": "full",
+                "description": "Everything, ids included.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "Which scene to read.",
+        "properties": {
+          "detail": {
+            "$ref": "#/$defs/Detail",
+            "description": "`concise` (the default) or `full`. Full keeps the ids of the scene and its\nnodes, which a node sent back to scene.set_nodes keeps its identity by."
+          },
+          "scene": {
+            "description": "The scene, by name as it is in the bin, or by id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "type": "object"
+      },
+      "name": "query.scene",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Read a 3D scene"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": true
+      },
       "default": true,
       "description": "The tracks of one sequence and the clips on them. Each clip comes with its address (such as V1#3, which is what the editing tools take), its name, and where it starts and ends in frames and in timecode. Give from and to to read a long timeline in pieces. At most 100 clips come back unless limit says otherwise; when there are more the answer says where to read on from.",
       "inputSchema": {
@@ -4311,6 +4362,543 @@
         "external"
       ],
       "title": "Read the timeline"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Adds a 3D scene to the bin, starting as a cube, a camera and a sun. Place it on the\ntimeline with timeline.insert_scene.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Adds a 3D scene to the bin, starting as a cube, a camera and a sun. Place it on the\ntimeline with timeline.insert_scene.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "What to call it, 1 to 256 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "scene.add",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Add a 3D scene"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Removes a 3D scene from the bin. Rejected while any clip on any timeline plays it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Removes a 3D scene from the bin. Rejected while any clip on any timeline plays it.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sceneId": {
+            "description": "The scene to remove. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sceneId"
+        ],
+        "type": "object"
+      },
+      "name": "scene.remove",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Remove a 3D scene"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Renames one scene. The name is trimmed and must be 1 to 256 characters.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Renames one scene. The name is trimmed and must be 1 to 256 characters.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "The new name, 1 to 256 characters.",
+            "type": "string"
+          },
+          "sceneId": {
+            "description": "The scene to rename. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sceneId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "scene.rename",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Rename a 3D scene"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Replaces every node of a scene: the shapes, lights and camera it is built from.\nRead the scene first and send the whole list back with your changes.",
+      "inputSchema": {
+        "$defs": {
+          "LightKind": {
+            "description": "What a light is.",
+            "oneOf": [
+              {
+                "const": "sun",
+                "description": "Parallel rays from far away, shining along the node's own -Z axis.",
+                "type": "string"
+              },
+              {
+                "const": "point",
+                "description": "Rays from the node's position in every direction.",
+                "type": "string"
+              }
+            ]
+          },
+          "NodeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "NodeKeyframe": {
+            "additionalProperties": false,
+            "description": "The transform a node has at one frame of the scene.",
+            "properties": {
+              "at": {
+                "description": "A frame of the scene.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "transform": {
+                "$ref": "#/$defs/Transform3"
+              }
+            },
+            "required": [
+              "at",
+              "transform"
+            ],
+            "type": "object"
+          },
+          "NodeKind": {
+            "description": "What a node is. The primitives are the shapes three.js builds without a file.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "cube",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "sphere",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "plane",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "cylinder",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "cone",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "torus",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Nothing to draw: a place for the script to hang things from or aim at.",
+                "properties": {
+                  "type": {
+                    "const": "empty",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "fov": {
+                    "description": "Vertical field of view, in thousandths of a degree.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "camera",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "fov"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "intensity": {
+                    "description": "Strength in thousandths of a unit, from 0 to 100 units.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "light": {
+                    "$ref": "#/$defs/LightKind"
+                  },
+                  "type": {
+                    "const": "light",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "light",
+                  "intensity"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "Rgb": {
+            "additionalProperties": false,
+            "description": "A colour, as a keyer needs one.",
+            "properties": {
+              "b": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "g": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "r": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "SceneNode": {
+            "additionalProperties": false,
+            "properties": {
+              "color": {
+                "$ref": "#/$defs/Rgb"
+              },
+              "id": {
+                "$ref": "#/$defs/NodeId",
+                "description": "Left out for a new node, which is given one."
+              },
+              "keyframes": {
+                "description": "The transform at chosen frames of the scene, sorted by `at`, one to a frame.\nLinear between two, held before the first and after the last. Empty for a node\nthat sits still, which is most of them.",
+                "items": {
+                  "$ref": "#/$defs/NodeKeyframe"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/NodeKind"
+              },
+              "name": {
+                "type": "string"
+              },
+              "transform": {
+                "$ref": "#/$defs/Transform3",
+                "description": "Where the node is when it has no keyframes."
+              },
+              "visible": {
+                "description": "A hidden node is not drawn, and a hidden light does not light.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "kind",
+              "visible",
+              "transform",
+              "color",
+              "keyframes"
+            ],
+            "type": "object"
+          },
+          "Transform3": {
+            "additionalProperties": false,
+            "description": "Where a node is, how it is turned and how large it is.\n\nPosition in thousandths of a unit, rotation in thousandths of a degree as XYZ Euler\nangles (three.js's own convention), scale in thousandths of a factor.",
+            "properties": {
+              "position": {
+                "$ref": "#/$defs/Vec3"
+              },
+              "rotation": {
+                "$ref": "#/$defs/Vec3"
+              },
+              "scale": {
+                "$ref": "#/$defs/Vec3"
+              }
+            },
+            "required": [
+              "position",
+              "rotation",
+              "scale"
+            ],
+            "type": "object"
+          },
+          "Vec3": {
+            "additionalProperties": false,
+            "description": "A point or a direction in three dimensions, in thousandths of a unit.",
+            "properties": {
+              "x": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "y": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "z": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "z"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Replaces every node of a scene: the shapes, lights and camera it is built from.\nRead the scene first and send the whole list back with your changes.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "The complete list, at most 512 nodes. A node is given an id when it has\nnone.",
+            "items": {
+              "$ref": "#/$defs/SceneNode"
+            },
+            "type": "array"
+          },
+          "sceneId": {
+            "description": "The scene to change. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sceneId",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "name": "scene.set_nodes",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Replace a scene's nodes"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Replaces the code that runs after a scene's nodes are built.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Replaces the code that runs after a scene's nodes are built.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sceneId": {
+            "description": "The scene to change. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          },
+          "script": {
+            "description": "The body of a function called once with `ctx`: `ctx.THREE` is three.js,\n`ctx.scene` the THREE.Scene, `ctx.nodes` the nodes by name as Object3Ds,\n`ctx.camera` the camera and `ctx.fps` the frame rate. It may add anything to\nthe scene and may return `(frame) => void`, called before each frame is drawn\nwith the scene's frame number. The scene must depend only on `frame` (no\nclocks, no unseeded randomness): it is baked to a movie. No network. Empty\nfor none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sceneId",
+          "script"
+        ],
+        "type": "object"
+      },
+      "name": "scene.set_script",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Replace a scene's script"
     },
     {
       "annotations": {
@@ -4892,6 +5480,81 @@
     {
       "annotations": {
         "destructive": true,
+        "idempotent": false,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Places a 3D scene on a video track as a clip, overwriting what is under it as\ntimeline.insert_media does. The clip can be any length.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Places a 3D scene on a video track as a clip, overwriting what is under it as\ntimeline.insert_media does. The clip can be any length.",
+        "properties": {
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "duration": {
+            "description": "How long the clip is, in frames of the timeline. Left out, five seconds.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sceneId": {
+            "description": "The scene to place. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          },
+          "sequenceId": {
+            "description": "The sequence to place it in. A sequence, by id or by name.",
+            "type": [
+              "string"
+            ]
+          },
+          "start": {
+            "description": "Where on the timeline the clip begins. `end` appends after everything. A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two ends of the sequence.",
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "track": {
+            "description": "Where the picture goes. A track, by id or by name such as V1 or A1; or `new` to add one; or `skip` to leave this stream off the timeline.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sequenceId",
+          "sceneId",
+          "start",
+          "track"
+        ],
+        "type": "object"
+      },
+      "name": "timeline.insert_scene",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Put a 3D layer on the timeline"
+    },
+    {
+      "annotations": {
+        "destructive": true,
         "idempotent": true,
         "openWorld": false,
         "readOnly": false
@@ -5266,5 +5929,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "5.1.0"
+  "version": "5.2.0"
 }

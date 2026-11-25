@@ -26,6 +26,8 @@ pub enum Area {
     Clip,
     /// The bin.
     Media,
+    /// 3D layers: the scenes in the bin and what they are built from.
+    Scene,
     /// Reading the document. Everything here is read only.
     Query,
     /// Undo and redo.
@@ -39,13 +41,14 @@ pub enum Area {
 
 impl Area {
     /// Every area, in the order a list of them reads best.
-    pub const ALL: [Area; 10] = [
+    pub const ALL: [Area; 11] = [
         Area::Query,
         Area::Timeline,
         Area::Clip,
         Area::Track,
         Area::Sequence,
         Area::Media,
+        Area::Scene,
         Area::Project,
         Area::Edit,
         Area::History,
@@ -62,6 +65,7 @@ impl Area {
             Area::Timeline => "timeline",
             Area::Clip => "clip",
             Area::Media => "media",
+            Area::Scene => "scene",
             Area::Query => "query",
             Area::History => "history",
             Area::Export => "export",

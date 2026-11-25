@@ -47,6 +47,18 @@ pub struct SequenceSummary {
     pub clip_count: usize,
 }
 
+/// One 3D scene, without what it is made of: `query.scene` reads that.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SceneSummary {
+    pub name: String,
+    pub nodes: usize,
+    /// How many clips on any timeline play it.
+    pub clips: usize,
+}
+
 /// The project, and enough of each sequence to choose one.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -55,6 +67,7 @@ pub struct SequenceSummary {
 pub struct ProjectOverview {
     pub name: String,
     pub media_count: usize,
+    pub scenes: Vec<SceneSummary>,
     pub sequences: Vec<SequenceSummary>,
 }
 
@@ -88,6 +101,10 @@ pub struct ClipSummary {
     pub media_id: Option<MediaId>,
     /// Carried so that naming a clip does not need a second lookup in the bin.
     pub media_name: Option<String>,
+    /// The name of the 3D scene a clip plays. Absent for a clip of a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scene: Option<String>,
     #[ts(type = "number")]
     pub source_start: Frame,
     /// Every clip that moves with this one, this clip included. A clip with no link is
@@ -163,6 +180,18 @@ pub fn overview(project: &Project) -> ProjectOverview {
     ProjectOverview {
         name: project.name.clone(),
         media_count: project.media.len(),
+        scenes: project
+            .scenes
+            .iter()
+            .map(|scene| SceneSummary {
+                name: scene.name.clone(),
+                nodes: scene.nodes.len(),
+                clips: project
+                    .all_clips()
+                    .filter(|(_, c)| c.source.scene_id() == Some(scene.id))
+                    .count(),
+            })
+            .collect(),
         sequences: project.sequences.iter().map(sequence_summary).collect(),
     }
 }
@@ -216,6 +245,11 @@ pub fn clip_summary(
         enabled: clip.enabled,
         media_id: clip.source.media_id(),
         media_name: media.map(|m| m.name.clone()),
+        scene: clip
+            .source
+            .scene_id()
+            .and_then(|id| project.scene(id))
+            .map(|s| s.name.clone()),
         source_start: clip.source.source_start(),
         link_group: project.link_group(clip.id),
         has_transform: !clip.transform.is_identity(),

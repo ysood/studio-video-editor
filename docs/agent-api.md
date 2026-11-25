@@ -45,7 +45,7 @@ can skip a check another makes.
 ## Filed by kind
 
 `src/areas/` has one module per `Area`: `query`, `timeline`, `clip`, `track`,
-`sequence`, `media`, `project`, `edit`, `history`, `export`. A tool lives with the
+`sequence`, `media`, `scene`, `project`, `edit`, `history`, `export`. A tool lives with the
 others of its kind, its name begins with its area, and a whole area can be read or
 switched off in one place. Adding a tool means adding it to its area's module and
 nowhere else; the contract tests hold the filing and the naming to be the same thing.
@@ -228,13 +228,14 @@ is the list itself: a client reads all of it before it calls anything. Measured 
 
 | | bytes | about |
 |---|---:|---|
-| `tools/list`, the 22 default tools | 53,656 | 13k tokens, paid once per conversation |
-| `tools/list`, all 53 | 123,287 | 31k tokens |
+| `tools/list`, the 22 default tools | 54,399 | 13k tokens, paid once per conversation |
+| `tools/list`, all 63 | 138,484 | 35k tokens |
 | `query.timeline` | 5,921 | the usual read before an edit |
 | an edit, concise | 76 | the usual answer |
 | an edit, full | 495 | with ids and counts |
 
-`tests/contract.rs` holds the first two to a budget and fails when they grow, because
+The whole-list budget went from 127 KiB to 136 KiB for the 3D layer tools; `scene.set_nodes` alone
+is 5.4 KB, nearly all of it the schema of a node. `tests/contract.rs` holds the first two to a budget and fails when they grow, because
 they grow a sentence at a time and nobody notices. Raising a budget is a decision: the
 cheaper answers are to say a thing once in the server's instructions rather than in
 every tool's schema, or to leave a tool out of the default set.
@@ -244,6 +245,33 @@ also put the same JSON in a text block for clients that read only text. That is 
 copy of every answer, and the escaped one: `query.timeline` goes from 5,921 bytes to
 13,006 over the wire. `studio-mcp --structured-only` sends the structure alone, for a
 client known to read it, and brings the same answer back to 5,972.
+
+## 3D layers
+
+A 3D layer is a scene in the bin (ADR-0011), and an agent builds one with six command
+tools and one read, none of them default: `scene.add`, `scene.remove`, `scene.rename`,
+`scene.set_nodes`, `scene.set_script`, `timeline.insert_scene` and `query.scene`. A
+scene is named by the name it has in the bin, as a sequence is. `query.overview` lists
+the scenes with their node and clip counts, a scene clip in `query.timeline` carries a
+`scene` field where a file clip has `mediaName`, and `query.scene` answers one scene's
+nodes and script whole, which is what to read before replacing either. Concise leaves
+the ids out; a node sent to `scene.set_nodes` without one is given one, and `full` keeps
+them for a caller that wants a node to stay the same node. Positions and scales are in
+thousandths of a unit, rotations in thousandths of a degree.
+
+The script is the body of a function called once with `ctx`: `ctx.THREE` is three.js,
+`ctx.scene` the `THREE.Scene`, `ctx.nodes` the nodes by name as `Object3D`s, `ctx.camera`
+the camera and `ctx.fps` the frame rate. It may add anything to the scene and may return
+`(frame) => void`, called before each frame is drawn with the scene's frame number. The
+scene must depend only on `frame` because it is baked to a movie, and it runs in a
+sandbox with no network.
+
+Exports never see a scene. `export.render`, `export.still`, `export.interchange`,
+`export.package` and `export.copy` run the project through `scene::bake::baked`, which
+swaps each scene clip for the baked movie `Host::baked_scene` finds for it, and plan from
+that. A sequence that plays a layer with no bake is refused, naming how many, and a layer
+in another sequence does not hold it up. The default `Host::baked_scene` finds nothing, so
+a host with no cache refuses every export of a layer until it has one.
 
 ## Several edits as one
 

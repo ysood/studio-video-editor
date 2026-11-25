@@ -5,20 +5,22 @@ import type { NodeKind } from "./NodeKind";
 import type { Rgb } from "./Rgb";
 import type { Transform3 } from "./Transform3";
 
-export type SceneNode = { id: NodeId, name: string, kind: NodeKind, 
+export type SceneNode = { 
+/**
+ * Left out for a new node, which is given one.
+ */
+id: NodeId, name: string, kind: NodeKind, 
 /**
  * A hidden node is not drawn, and a hidden light does not light.
  */
 visible: boolean, 
 /**
- * Where the node is when it has no keyframes, and the first keyframe's place
- * otherwise.
+ * Where the node is when it has no keyframes.
  */
 transform: Transform3, color: Rgb, 
 /**
- * The transform at chosen frames of the scene. Empty for a node that sits still,
- * which is most of them; then `transform` is the whole story. Otherwise sorted by
- * `at` with no frame twice, linear between two keys, held before the first and
- * after the last.
+ * The transform at chosen frames of the scene, sorted by `at`, one to a frame.
+ * Linear between two, held before the first and after the last. Empty for a node
+ * that sits still, which is most of them.
  */
 keyframes: Array<NodeKeyframe>, };

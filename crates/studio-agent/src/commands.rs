@@ -29,6 +29,8 @@ pub enum Names {
     Clip,
     Clips,
     Media,
+    /// A 3D scene in the bin, by the name written there.
+    Scene,
     /// A frame, a timecode, or `start` / `end`.
     Time,
 }
@@ -90,6 +92,7 @@ fn selector_schema(names: Names) -> Value {
             "Clips, each by id, by V1@00:00:12:00 or by V1#3.",
         ),
         Names::Media => (json!(["string"]), "Media in the bin, by id."),
+        Names::Scene => (json!(["string"]), "A 3D scene, by name or id."),
         Names::Time => (
             json!(["string", "integer"]),
             "A frame number, a timecode such as 00:00:12:00, or `start` / `end` for the two \
@@ -396,6 +399,14 @@ fn resolve(
                     )
                     .with_remedy("query.media lists the bin with each asset's id")
                 })
+        }
+        Names::Scene => {
+            let text = as_text(&value).ok_or_else(|| {
+                ToolError::bad_arguments("expected a scene, written as text", revision)
+            })?;
+            Ok(json!(select::scene(session.project(), &text)
+                .map_err(fail)?
+                .to_string()))
         }
         Names::Time => {
             let text = as_text(&value)

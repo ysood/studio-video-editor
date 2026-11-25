@@ -34,7 +34,11 @@ mediaId: MediaId | null,
 /**
  * Carried so that naming a clip does not need a second lookup in the bin.
  */
-mediaName: string | null, sourceStart: number, 
+mediaName: string | null, 
+/**
+ * The name of the 3D scene a clip plays. Absent for a clip of a file.
+ */
+scene?: string, sourceStart: number, 
 /**
  * Every clip that moves with this one, this clip included. A clip with no link is
  * a group of one, so a caller never has to tell the two cases apart.

@@ -28,6 +28,7 @@ mod keyframes;
 mod media;
 mod normalize;
 mod project;
+mod scene;
 mod sequence;
 mod timeline;
 mod track;
@@ -36,11 +37,12 @@ mod transition;
 use normalize::{normalize_fades, normalize_links};
 
 use crate::effect::{Effect, EffectKind};
-use crate::ids::{ClipId, MediaId, SequenceId, TrackId};
+use crate::ids::{ClipId, MediaId, SceneId, SequenceId, TrackId};
 use crate::model::{
     BlendMode, Ease, MediaAsset, Milli, Offset, Project, Scale, SequenceFormat, TrackKind,
     TransitionAlign, TransitionKind,
 };
+use crate::scene::SceneNode;
 use crate::time::Frame;
 use crate::validate::ValidationError;
 use serde::{Deserialize, Serialize};
@@ -179,6 +181,62 @@ pub enum EditCommand {
         enabled: Option<bool>,
         /// True refuses every edit to the track's clips. Left out, unchanged.
         locked: Option<bool>,
+    },
+    /// Adds a 3D scene to the bin, starting as a cube, a camera and a sun. Place it on the
+    /// timeline with timeline.insert_scene.
+    AddScene {
+        /// What to call it, 1 to 256 characters.
+        name: String,
+    },
+    /// Removes a 3D scene from the bin. Rejected while any clip on any timeline plays it.
+    RemoveScene {
+        /// The scene to remove.
+        scene_id: SceneId,
+    },
+    /// Renames one scene. The name is trimmed and must be 1 to 256 characters.
+    RenameScene {
+        /// The scene to rename.
+        scene_id: SceneId,
+        /// The new name, 1 to 256 characters.
+        name: String,
+    },
+    /// Replaces every node of a scene: the shapes, lights and camera it is built from.
+    /// Read the scene first and send the whole list back with your changes.
+    SetSceneNodes {
+        /// The scene to change.
+        scene_id: SceneId,
+        /// The complete list, at most 512 nodes. A node is given an id when it has
+        /// none.
+        nodes: Vec<SceneNode>,
+    },
+    /// Replaces the code that runs after a scene's nodes are built.
+    SetSceneScript {
+        /// The scene to change.
+        scene_id: SceneId,
+        /// The body of a function called once with `ctx`: `ctx.THREE` is three.js,
+        /// `ctx.scene` the THREE.Scene, `ctx.nodes` the nodes by name as Object3Ds,
+        /// `ctx.camera` the camera and `ctx.fps` the frame rate. It may add anything to
+        /// the scene and may return `(frame) => void`, called before each frame is drawn
+        /// with the scene's frame number. The scene must depend only on `frame` (no
+        /// clocks, no unseeded randomness): it is baked to a movie. No network. Empty
+        /// for none.
+        script: String,
+    },
+    /// Places a 3D scene on a video track as a clip, overwriting what is under it as
+    /// timeline.insert_media does. The clip can be any length.
+    InsertScene {
+        /// The sequence to place it in.
+        sequence_id: SequenceId,
+        /// The scene to place.
+        scene_id: SceneId,
+        /// Where on the timeline the clip begins. `end` appends after everything.
+        #[ts(type = "number")]
+        start: Frame,
+        /// How long the clip is, in frames of the timeline. Left out, five seconds.
+        #[ts(type = "number | null")]
+        duration: Option<Frame>,
+        /// Where the picture goes.
+        track: TrackChoice,
     },
     /// Places media on the timeline. `videoTrack` and `audioTrack` each say where that
     /// stream goes, or that it is left out; two streams placed together are linked.
@@ -479,6 +537,12 @@ impl EditCommand {
             EditCommand::AddTrack { .. } => "AddTrack",
             EditCommand::RemoveTrack { .. } => "RemoveTrack",
             EditCommand::SetTrackState { .. } => "SetTrackState",
+            EditCommand::AddScene { .. } => "AddScene",
+            EditCommand::RemoveScene { .. } => "RemoveScene",
+            EditCommand::RenameScene { .. } => "RenameScene",
+            EditCommand::SetSceneNodes { .. } => "SetSceneNodes",
+            EditCommand::SetSceneScript { .. } => "SetSceneScript",
+            EditCommand::InsertScene { .. } => "InsertScene",
             EditCommand::InsertMedia { .. } => "InsertMedia",
             EditCommand::MoveClip { .. } => "MoveClip",
             EditCommand::TrimClip { .. } => "TrimClip",
@@ -519,6 +583,12 @@ impl EditCommand {
             EditCommand::AddTrack { .. } => "Add track",
             EditCommand::RemoveTrack { .. } => "Remove track",
             EditCommand::SetTrackState { .. } => "Change track",
+            EditCommand::AddScene { .. } => "Add 3D layer",
+            EditCommand::RemoveScene { .. } => "Remove 3D layer",
+            EditCommand::RenameScene { .. } => "Rename 3D layer",
+            EditCommand::SetSceneNodes { .. } => "Edit 3D layer",
+            EditCommand::SetSceneScript { .. } => "Edit 3D script",
+            EditCommand::InsertScene { .. } => "Insert 3D layer",
             EditCommand::InsertMedia { .. } => "Insert clip",
             EditCommand::MoveClip { .. } => "Move clip",
             EditCommand::TrimClip { .. } => "Trim clip",
@@ -554,6 +624,7 @@ pub struct EditReport {
     pub created_media: Vec<MediaId>,
     pub created_tracks: Vec<TrackId>,
     pub created_sequence: Option<SequenceId>,
+    pub created_scene: Option<SceneId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Error, Serialize, TS)]
@@ -573,6 +644,8 @@ pub enum EditError {
     WrongTrackKind,
     #[error("media {media} is used by clips on the timeline")]
     MediaInUse { media: MediaId },
+    #[error("scene {scene} is played by clips on the timeline")]
+    SceneInUse { scene: SceneId },
     #[error("{reason}")]
     InvalidArgument { reason: String },
     #[error("edit would leave the project invalid: {source}")]
@@ -655,6 +728,25 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
             locked,
         } => track::set_state(p, *track_id, *enabled, *locked)?,
 
+        EditCommand::AddScene { name } => report.created_scene = Some(scene::add(p, name)?),
+        EditCommand::RemoveScene { scene_id } => scene::remove(p, *scene_id)?,
+        EditCommand::RenameScene { scene_id, name } => scene::rename(p, *scene_id, name)?,
+        EditCommand::SetSceneNodes { scene_id, nodes } => scene::set_nodes(p, *scene_id, nodes)?,
+        EditCommand::SetSceneScript { scene_id, script } => {
+            scene::set_script(p, *scene_id, script)?
+        }
+        EditCommand::InsertScene {
+            sequence_id,
+            scene_id,
+            start,
+            duration,
+            track,
+        } => {
+            let (clip, created) =
+                timeline::insert_scene(p, *sequence_id, *scene_id, *start, *duration, *track)?;
+            report.created_clips = vec![clip];
+            report.created_tracks = created;
+        }
         EditCommand::InsertMedia {
             sequence_id,
             media_id,

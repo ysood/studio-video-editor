@@ -18,7 +18,7 @@
 //!   of the document (ADR-0004), and it means nothing to a caller in another process. A
 //!   caller that has a playhead passes the frame
 
-use crate::ids::{ClipId, SequenceId, TrackId};
+use crate::ids::{ClipId, SceneId, SequenceId, TrackId};
 use crate::model::{Project, Sequence, TrackKind};
 use crate::time::{parse_timecode, Frame};
 use serde::Serialize;
@@ -84,6 +84,27 @@ pub fn sequence(project: &Project, input: &str) -> Result<SequenceId, SelectErro
         .map(|s| s.id)
         .collect();
     one("sequence", input, matches)
+}
+
+/// A 3D scene, by id or by the name it has in the bin.
+pub fn scene(project: &Project, input: &str) -> Result<SceneId, SelectError> {
+    let input = input.trim();
+    if let Some(id) = SceneId::parse(input) {
+        return project
+            .scene(id)
+            .map(|s| s.id)
+            .ok_or_else(|| SelectError::NotFound {
+                what: "scene",
+                input: input.to_string(),
+            });
+    }
+    let matches: Vec<_> = project
+        .scenes
+        .iter()
+        .filter(|s| s.name.eq_ignore_ascii_case(input))
+        .map(|s| s.id)
+        .collect();
+    one("scene", input, matches)
 }
 
 /// A track, by id, by name (`V1`, `a2`) or by kind and position (`video:1`, one based).
@@ -293,6 +314,42 @@ mod tests {
         let project = sample_edit();
         let sequence = project.first_sequence().clone();
         (project, sequence)
+    }
+
+    #[test]
+    fn a_scene_answers_to_its_id_and_its_name() {
+        let mut project = sample_edit();
+        for name in ["Logo", "Title"] {
+            let add = EditCommand::AddScene { name: name.into() };
+            project = apply(&project, &add).unwrap().0;
+        }
+        let logo = project.scenes[0].id;
+        assert_eq!(scene(&project, &logo.to_string()).unwrap(), logo);
+        assert_eq!(scene(&project, " logo ").unwrap(), logo, "case, space");
+        assert!(matches!(
+            scene(&project, "Missing"),
+            Err(SelectError::NotFound { .. })
+        ));
+        let other = SceneId::new().to_string();
+        assert!(matches!(
+            scene(&project, &other),
+            Err(SelectError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn a_scene_name_two_scenes_share_is_refused_rather_than_guessed() {
+        let mut project = sample_edit();
+        for _ in 0..2 {
+            let add = EditCommand::AddScene {
+                name: "Logo".into(),
+            };
+            project = apply(&project, &add).unwrap().0;
+        }
+        assert!(matches!(
+            scene(&project, "Logo"),
+            Err(SelectError::Ambiguous { count: 2, .. })
+        ));
     }
 
     #[test]

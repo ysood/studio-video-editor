@@ -4,8 +4,7 @@ import type { Vec3 } from "./Vec3";
 /**
  * Where a node is, how it is turned and how large it is.
  *
- * Position is in thousandths of a unit, rotation in thousandths of a degree as XYZ
- * Euler angles, and scale in thousandths of a factor. The angles are three.js's own
- * convention, so the runtime hands them over without converting anything but units.
+ * Position in thousandths of a unit, rotation in thousandths of a degree as XYZ Euler
+ * angles (three.js's own convention), scale in thousandths of a factor.
  */
 export type Transform3 = { position: Vec3, rotation: Vec3, scale: Vec3, };

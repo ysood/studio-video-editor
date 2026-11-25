@@ -24,6 +24,7 @@ pub mod history;
 pub mod media;
 pub mod project;
 pub mod query;
+pub mod scene;
 pub mod sequence;
 pub mod timeline;
 pub mod track;
@@ -36,6 +37,7 @@ pub(crate) const COMMAND_SPECS: &[&[Spec]] = &[
     timeline::SPECS,
     clip::SPECS,
     media::SPECS,
+    scene::SPECS,
 ];
 
 /// Everything a tool may need to do its work.

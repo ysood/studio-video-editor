@@ -67,8 +67,8 @@ pub fn descriptor(tool: &Tool) -> Value {
         // a schema has one to check against, and it is one every answer meets, the
         // refusals included.
         //
-        // Said in as few bytes as say it. This schema is identical on all fifty-three
-        // tools, so a word added here is a word paid for fifty-three times, and what
+        // Said in as few bytes as say it. This schema is identical on all sixty-three
+        // tools, so a word added here is a word paid for sixty-three times, and what
         // `revision` is for is in the server's instructions already.
         "outputSchema": {
             "type": "object",

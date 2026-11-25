@@ -104,6 +104,16 @@ pub struct ClipChange {
     pub changes: Vec<Change>,
 }
 
+/// A 3D scene that is still there, and which of its parts differ.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneChange {
+    /// By the name a command can use for it, as the document stands after the edit.
+    pub scene: String,
+    /// Any of `renamed`, `nodes` and `script`.
+    pub changed: Vec<&'static str>,
+}
+
 /// What an edit did.
 ///
 /// Every field is left out when it has nothing to say. A move reports one changed clip
@@ -128,6 +138,13 @@ pub struct Delta {
     pub media_added: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub media_removed: usize,
+    /// Scenes added or removed, by name, since a scene is named that way in a command.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes_added: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes_removed: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes_changed: Vec<SceneChange>,
     #[serde(skip_serializing_if = "is_zero")]
     pub sequences_added: usize,
     #[serde(skip_serializing_if = "is_zero")]
@@ -289,12 +306,45 @@ pub fn delta(before: &Project, after: &Project) -> Delta {
         .copied()
         .collect();
 
+    scenes_between(before, after, &mut out);
+
     out.media_added = after.media.len().saturating_sub(before.media.len());
     out.media_removed = before.media.len().saturating_sub(after.media.len());
     out.sequences_added = after.sequences.len().saturating_sub(before.sequences.len());
     out.sequences_removed = before.sequences.len().saturating_sub(after.sequences.len());
 
     out
+}
+
+/// Which scenes came, went or were changed, matched by id so a rename is not a removal
+/// and an addition.
+fn scenes_between(before: &Project, after: &Project, out: &mut Delta) {
+    for scene in &after.scenes {
+        let Some(old) = before.scene(scene.id) else {
+            out.scenes_added.push(scene.name.clone());
+            continue;
+        };
+        let changed: Vec<&'static str> = [
+            (old.name != scene.name, "renamed"),
+            (old.nodes != scene.nodes, "nodes"),
+            (old.script != scene.script, "script"),
+        ]
+        .into_iter()
+        .filter_map(|(differs, word)| differs.then_some(word))
+        .collect();
+        if !changed.is_empty() {
+            out.scenes_changed.push(SceneChange {
+                scene: scene.name.clone(),
+                changed,
+            });
+        }
+    }
+    out.scenes_removed = before
+        .scenes
+        .iter()
+        .filter(|s| after.scene(s.id).is_none())
+        .map(|s| s.name.clone())
+        .collect();
 }
 
 impl Change {
@@ -346,6 +396,19 @@ impl Delta {
         for change in &self.clips_changed {
             let what: Vec<&str> = change.changes.iter().map(|c| c.word()).collect();
             out.push(format!("{} {}", change.clip.said(), what.join(", ")));
+        }
+        for name in &self.scenes_added {
+            out.push(format!("scene {name} added"));
+        }
+        for name in &self.scenes_removed {
+            out.push(format!("scene {name} removed"));
+        }
+        for change in &self.scenes_changed {
+            out.push(format!(
+                "scene {} {}",
+                change.scene,
+                change.changed.join(", ")
+            ));
         }
         for (count, what) in [
             (self.tracks_created.len(), "track added"),

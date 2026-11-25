@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use studio_core::export::package::PackagePlan;
 use studio_core::export::render::RenderPlan;
 use studio_core::model::{MediaAsset, Project};
+use studio_core::scene::bake::{BakeKey, Baked};
 
 /// Why one file could not be brought in, so a caller is told which of several failed
 /// rather than only that something did.
@@ -77,6 +78,13 @@ pub trait Host {
     /// nothing is missing rather than guessing.
     fn offline(&self) -> Vec<studio_core::ids::MediaId> {
         Vec::new()
+    }
+
+    /// The baked movie of a 3D layer, when this host has one. A host with no window to
+    /// bake in answers from whatever the app left behind, or from nothing at all, and an
+    /// export then says which layers it had to refuse.
+    fn baked_scene(&self, _key: &BakeKey) -> Option<Baked> {
+        None
     }
 
     /// Whether a caller may have a file written here, and why not when it may not.

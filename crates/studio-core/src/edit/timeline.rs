@@ -6,7 +6,7 @@
 
 use super::guards::*;
 use super::{not_found, EditError};
-use crate::ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
+use crate::ids::{ClipId, LinkId, MediaId, SceneId, SequenceId, TrackId};
 use crate::model::{timeline_frames, Clip, ClipSource, Project, Track, TrackKind};
 use crate::time::Frame;
 use std::collections::{HashMap, HashSet};
@@ -123,6 +123,89 @@ pub(super) fn clear_range(
     Ok(())
 }
 
+/// How long a still, or a scene, is when nobody says.
+fn still_frames(rate: crate::time::Rational) -> Frame {
+    rate.frames_in_seconds(DEFAULT_IMAGE_SECONDS)
+}
+
+/// The track a choice names, or `None` for a stream left off. A new track is added to
+/// the sequence and noted in `created`.
+fn resolve_track(
+    p: &mut Project,
+    sequence_id: SequenceId,
+    choice: TrackChoice,
+    kind: TrackKind,
+    created: &mut Vec<TrackId>,
+) -> Result<Option<TrackId>, EditError> {
+    match choice {
+        TrackChoice::Skip => Ok(None),
+        TrackChoice::Track(track_id) => {
+            // A track in another sequence would put the clip somewhere the command
+            // did not name, with its frames counted at the wrong rate.
+            if p.sequence_of_track(track_id).map(|s| s.id) != Some(sequence_id) {
+                return Err(not_found("track", track_id));
+            }
+            if ensure_unlocked(p, track_id)?.kind != kind {
+                return Err(EditError::WrongTrackKind);
+            }
+            Ok(Some(track_id))
+        }
+        TrackChoice::New => {
+            // Video is resolved first, so a pair of new tracks reports V before A.
+            let track_id = add_track(p, sequence_id, kind);
+            created.push(track_id);
+            Ok(Some(track_id))
+        }
+    }
+}
+
+/// Place a clip of a scene on a video track, overwriting what is under it. A scene has
+/// no length, so any is allowed; the default is a still's. It has no sound and nothing
+/// to link or grade.
+pub(super) fn insert_scene(
+    p: &mut Project,
+    sequence_id: SequenceId,
+    scene_id: SceneId,
+    start: Frame,
+    duration: Option<Frame>,
+    track: TrackChoice,
+) -> Result<(ClipId, Vec<TrackId>), EditError> {
+    let rate = p
+        .sequence(sequence_id)
+        .ok_or_else(|| not_found("sequence", sequence_id))?
+        .format
+        .frame_rate;
+    let name = p
+        .scene(scene_id)
+        .ok_or_else(|| not_found("scene", scene_id))?
+        .name
+        .clone();
+    if start < 0 {
+        return Err(invalid("start must not be negative"));
+    }
+    let duration = duration.unwrap_or_else(|| still_frames(rate));
+    if duration < 1 {
+        return Err(invalid("clip must be at least one frame long"));
+    }
+    let mut created_tracks = Vec::new();
+    let destination = resolve_track(p, sequence_id, track, TrackKind::Video, &mut created_tracks)?
+        .ok_or_else(|| invalid("no track to place the scene on"))?;
+    clear_range(p, &[destination], start, start + duration)?;
+    let clip = Clip::placed(
+        name,
+        start,
+        duration,
+        None,
+        ClipSource::Scene {
+            scene_id,
+            source_start: 0,
+        },
+    );
+    let id = clip.id;
+    insert_sorted(p.track_mut(destination).expect("checked"), clip);
+    Ok((id, created_tracks))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn insert_media(
     p: &mut Project,
@@ -148,7 +231,7 @@ pub(super) fn insert_media(
     let duration = match (duration, available) {
         (Some(d), _) => d,
         (None, Some(total)) => total - source_start,
-        (None, None) => rate.frames_in_seconds(DEFAULT_IMAGE_SECONDS),
+        (None, None) => still_frames(rate),
     };
     if duration < 1 {
         return Err(invalid("clip must be at least one frame long"));
@@ -172,26 +255,8 @@ pub(super) fn insert_media(
         if choice != TrackChoice::Skip && !present {
             return Err(invalid("media has no such stream to place"));
         }
-        match choice {
-            TrackChoice::Skip => {}
-            TrackChoice::Track(track_id) => {
-                // A track in another sequence would put the clip somewhere the command
-                // did not name, with its frames counted at the wrong rate.
-                if p.sequence_of_track(track_id).map(|s| s.id) != Some(sequence_id) {
-                    return Err(not_found("track", track_id));
-                }
-                if ensure_unlocked(p, track_id)?.kind != kind {
-                    return Err(EditError::WrongTrackKind);
-                }
-                destinations.push(track_id);
-            }
-            TrackChoice::New => {
-                // Video is resolved first, so a pair of new tracks reports V before A.
-                let track_id = add_track(p, sequence_id, kind);
-                created_tracks.push(track_id);
-                destinations.push(track_id);
-            }
-        }
+        let resolved = resolve_track(p, sequence_id, choice, kind, &mut created_tracks)?;
+        destinations.extend(resolved);
     }
     if destinations.is_empty() {
         return Err(invalid("no stream of this media is being placed"));

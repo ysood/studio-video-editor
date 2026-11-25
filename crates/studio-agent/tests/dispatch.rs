@@ -936,13 +936,12 @@ fn a_tool_can_be_switched_back_on_inside_an_area_that_was_switched_off() {
     policy.set("timeline.insert_media", true);
     assert!(policy.allows(&insert));
     assert!(!policy.allows(&trim), "the rest of the area stays off");
-    // And the whole area back on returns it to its defaults, leaving nothing stored.
+    // And the whole area back on switches on all of it, which stores only the tool
+    // that is off by default, 3D layers being something a person asks for.
     policy.set("timeline", true);
     assert!(policy.allows(&trim));
-    assert!(
-        policy.also.is_empty() && policy.except.is_empty(),
-        "{policy:?}"
-    );
+    assert!(policy.except.is_empty(), "{policy:?}");
+    assert_eq!(policy.also, ["timeline.insert_scene"], "{policy:?}");
 }
 
 // --------------------------------------------------------------------------- after an edit

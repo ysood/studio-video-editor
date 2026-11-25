@@ -19,17 +19,17 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| `AddScene`, `RemoveScene`, `RenameScene`, `SetSceneNodes`, `SetSceneScript`, `InsertScene` | todo |
-| `scene::bake`: `bake_requests`, `BakeKey`, `baked(project, bakes)` | todo |
-| Tests for each command and for the seam | todo |
+| `AddScene`, `RemoveScene`, `RenameScene`, `SetSceneNodes`, `SetSceneScript`, `InsertScene` | done |
+| `scene::bake`: `bake_requests`, `BakeKey`, `baked(project, bakes)` | done |
+| Tests for each command and for the seam | done |
 
 ## L3 Agent: the tools
 
 | Task | Status |
 | --- | --- |
-| `areas/scene.rs`: six command tools, `Names::Scene` | todo |
-| Scenes in `query.overview`, a scene clip in `query.timeline`, `query.scene` | todo |
-| Catalogue version and snapshot, `docs/agent-api.md` | todo |
+| `areas/scene.rs`: six command tools, `Names::Scene` | done |
+| Scenes in `query.overview`, a scene clip in `query.timeline`, `query.scene` | done |
+| Catalogue version and snapshot, `docs/agent-api.md` | done |
 
 ## L4 Shell: baking and resolving
 

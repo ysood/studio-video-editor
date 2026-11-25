@@ -6,6 +6,6 @@ import type { Transform3 } from "./Transform3";
  */
 export type NodeKeyframe = { 
 /**
- * A frame of the scene, which is a source frame of the clip that plays it.
+ * A frame of the scene.
  */
 at: number, transform: Transform3, };

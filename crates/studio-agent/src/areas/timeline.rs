@@ -27,6 +27,21 @@ pub(crate) const SPECS: &[Spec] = &[
         ],
     },
     Spec {
+        variant: "InsertScene",
+        name: "timeline.insert_scene",
+        area: Area::Timeline,
+        title: "Put a 3D layer on the timeline",
+        // Clears what is under the new clip, as timeline.insert_media does.
+        annotations: Annotations::REMOVES.not_idempotent(),
+        default: false,
+        names: &[
+            ("sequenceId", Names::Sequence),
+            ("sceneId", Names::Scene),
+            ("start", Names::Time),
+            ("track", Names::TrackOrWord),
+        ],
+    },
+    Spec {
         variant: "MoveClip",
         name: "timeline.move_clip",
         area: Area::Timeline,

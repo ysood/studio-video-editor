@@ -15,6 +15,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;
 
+pub mod bake;
+
+#[cfg(feature = "schema")]
+fn without_default(schema: &mut schemars::Schema) {
+    schema.remove("default");
+}
+
 /// More nodes than anybody builds by hand, and few enough that a scene stays cheap to
 /// build, bake and send to an agent.
 pub const MAX_NODES: usize = 512;
@@ -29,8 +36,7 @@ pub const MAX_FOV: Milli = 179 * MILLI;
 /// A light's strength, in thousandths of a unit.
 pub const MAX_INTENSITY: Milli = 100 * MILLI;
 
-/// A point or a direction in three dimensions, in thousandths of whatever the field
-/// using it counts.
+/// A point or a direction in three dimensions, in thousandths of a unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -65,9 +71,8 @@ impl Vec3 {
 
 /// Where a node is, how it is turned and how large it is.
 ///
-/// Position is in thousandths of a unit, rotation in thousandths of a degree as XYZ
-/// Euler angles, and scale in thousandths of a factor. The angles are three.js's own
-/// convention, so the runtime hands them over without converting anything but units.
+/// Position in thousandths of a unit, rotation in thousandths of a degree as XYZ Euler
+/// angles (three.js's own convention), scale in thousandths of a factor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -121,7 +126,8 @@ pub enum LightKind {
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase"
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
 )]
 #[ts(export)]
 pub enum NodeKind {
@@ -150,7 +156,7 @@ pub enum NodeKind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct NodeKeyframe {
-    /// A frame of the scene, which is a source frame of the clip that plays it.
+    /// A frame of the scene.
     #[ts(type = "number")]
     pub at: Frame,
     pub transform: Transform3,
@@ -161,19 +167,22 @@ pub struct NodeKeyframe {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct SceneNode {
+    /// Left out for a new node, which is given one.
+    // The default is a fresh uuid, which would otherwise be written into the schema and
+    // change it on every run.
+    #[serde(default = "NodeId::new")]
+    #[cfg_attr(feature = "schema", schemars(transform = without_default))]
     pub id: NodeId,
     pub name: String,
     pub kind: NodeKind,
     /// A hidden node is not drawn, and a hidden light does not light.
     pub visible: bool,
-    /// Where the node is when it has no keyframes, and the first keyframe's place
-    /// otherwise.
+    /// Where the node is when it has no keyframes.
     pub transform: Transform3,
     pub color: Rgb,
-    /// The transform at chosen frames of the scene. Empty for a node that sits still,
-    /// which is most of them; then `transform` is the whole story. Otherwise sorted by
-    /// `at` with no frame twice, linear between two keys, held before the first and
-    /// after the last.
+    /// The transform at chosen frames of the scene, sorted by `at`, one to a frame.
+    /// Linear between two, held before the first and after the last. Empty for a node
+    /// that sits still, which is most of them.
     pub keyframes: Vec<NodeKeyframe>,
 }
 

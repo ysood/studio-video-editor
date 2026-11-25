@@ -61,7 +61,7 @@ fn limit_of(asked: Option<usize>) -> usize {
 /// `address` rather than the id: it is what a command takes, it reads as a place on
 /// the timeline, and it is a fifth of the length. Both frames and timecodes stay,
 /// because arithmetic wants the one and a person wants the other.
-const CONCISE: [&str; 8] = [
+const CONCISE: [&str; 9] = [
     "address",
     "name",
     "start",
@@ -69,6 +69,7 @@ const CONCISE: [&str; 8] = [
     "end",
     "endTimecode",
     "mediaName",
+    "scene",
     "enabled",
 ];
 
@@ -82,7 +83,8 @@ fn shape(clip: Value, detail: Detail) -> Value {
     }
     let mut out = Map::new();
     for key in CONCISE {
-        if let Some(value) = full.get(key) {
+        // A clip plays a file or a scene, so one of the two names is always null.
+        if let Some(value) = full.get(key).filter(|v| !v.is_null()) {
             // Nearly every clip is enabled, so saying so on each one is noise. The
             // disabled ones say it, which is when it matters.
             if key == "enabled" && value == &Value::Bool(true) {
@@ -201,6 +203,18 @@ pub struct FindArgs {
     pub offset: Option<usize>,
 }
 
+/// Which scene to read.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneArgs {
+    /// The scene, by name as it is in the bin, or by id.
+    pub scene: String,
+    /// `concise` (the default) or `full`. Full keeps the ids of the scene and its
+    /// nodes, which a node sent back to scene.set_nodes keeps its identity by.
+    #[serde(default)]
+    pub detail: Detail,
+}
+
 /// Which of the bin to read. Every field left out widens the search.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -262,6 +276,28 @@ fn json<T: serde::Serialize>(value: T) -> Result<Value, ToolError> {
 
 pub fn overview(session: &dyn Session) -> Result<Value, ToolError> {
     json(query::overview(session.project()))
+}
+
+/// One scene whole: every node and the script, which is what to read before changing
+/// either, since a change sends the half back complete.
+pub fn scene(session: &dyn Session, args: SceneArgs) -> Result<Value, ToolError> {
+    let project = session.project();
+    let id = select::scene(project, &args.scene)
+        .map_err(|e| ToolError::from_select(e, session.revision()))?;
+    let found = project.scene(id).expect("the selector found it");
+    let mut out = json(found)?;
+    if args.detail == Detail::Concise {
+        if let Some(object) = out.as_object_mut() {
+            object.remove("id");
+        }
+        let nodes = out.get_mut("nodes").and_then(Value::as_array_mut);
+        for node in nodes.into_iter().flatten() {
+            if let Some(object) = node.as_object_mut() {
+                object.remove("id");
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub fn timeline(session: &dyn Session, args: TimelineArgs) -> Result<Value, ToolError> {

@@ -514,7 +514,7 @@ fn a_tool_that_takes_addresses_can_be_told_which_sequence_they_are_in() {
 /// in the server's instructions rather than in every tool, or to leave a tool out of
 /// the default set.
 const DEFAULT_LIST_BUDGET: usize = 54 * 1024;
-const WHOLE_LIST_BUDGET: usize = 127 * 1024;
+const WHOLE_LIST_BUDGET: usize = 136 * 1024;
 
 fn everything() -> Policy {
     Policy {

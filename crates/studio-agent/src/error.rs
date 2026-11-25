@@ -37,6 +37,7 @@ pub enum ToolErrorCode {
     TrackLocked,
     WrongTrackKind,
     MediaInUse,
+    SceneInUse,
     InvalidArgument,
     /// The edit would have left the document invalid.
     Invalid,
@@ -109,6 +110,7 @@ impl ToolError {
             EditError::TrackLocked { .. } => ToolErrorCode::TrackLocked,
             EditError::WrongTrackKind => ToolErrorCode::WrongTrackKind,
             EditError::MediaInUse { .. } => ToolErrorCode::MediaInUse,
+            EditError::SceneInUse { .. } => ToolErrorCode::SceneInUse,
             EditError::InvalidArgument { .. } => ToolErrorCode::InvalidArgument,
             EditError::Invalid { .. } => ToolErrorCode::Invalid,
         };
@@ -124,6 +126,9 @@ impl ToolError {
             }
             EditError::MediaInUse { .. } => {
                 Some("remove the clips using it first; query.clips { media } lists them")
+            }
+            EditError::SceneInUse { .. } => {
+                Some("delete the clips playing it first; query.timeline shows them by its name")
             }
             // The document's own reason is already specific, and anything added here
             // would be a worse guess than the one it gave.

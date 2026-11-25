@@ -21,6 +21,9 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 use studio_core::export::render::{self, RenderError, RenderSettings};
 use studio_core::export::{fcp7, otio, package};
+use studio_core::ids::SequenceId;
+use studio_core::model::Project;
+use studio_core::scene::bake;
 use studio_core::time::timecode;
 
 /// Which timeline file to write.
@@ -221,6 +224,39 @@ pub(crate) fn tools() -> Vec<Tool> {
     ]
 }
 
+/// Baking swaps clips and leaves every sequence where it was.
+const KEPT: &str = "baking keeps the sequences";
+
+/// The project as an export sees it: each 3D layer of the sequence swapped for its
+/// baked movie, so nothing below here learns what a scene is. Refused when the sequence
+/// plays a layer that has not been baked, rather than leaving it out of the file.
+fn baked(ctx: &Context<'_>, sequence: SequenceId) -> Result<Project, ToolError> {
+    let project = ctx.session.project();
+    let resolved = bake::baked(project, &|key| ctx.host.baked_scene(key));
+    let unbaked = resolved
+        .missing
+        .iter()
+        .filter(|id| {
+            project
+                .sequence_of_clip(**id)
+                .is_some_and(|s| s.id == sequence)
+        })
+        .count();
+    if unbaked == 0 {
+        return Ok(resolved.project);
+    }
+    let layers = if unbaked == 1 {
+        "1 3D layer has".to_string()
+    } else {
+        format!("{unbaked} 3D layers have")
+    };
+    Err(ToolError::host(
+        format!("{layers} not been baked, so this sequence cannot be exported yet"),
+        ctx.session.revision(),
+    )
+    .with_remedy("opening the project in Studio bakes them; then try again"))
+}
+
 /// A destination a caller wrote, checked before anything is asked of the host.
 pub(crate) fn destination(
     ctx: &Context<'_>,
@@ -399,7 +435,9 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                     }
                 }
             }
-            let plan = render::plan(session.project(), sequence, &args.settings, &output)
+            let project = baked(ctx, sequence.id)?;
+            let sequence = project.sequence(sequence.id).expect(KEPT);
+            let plan = render::plan(&project, sequence, &args.settings, &output)
                 .map_err(|e| render_refusal(e, revision))?;
             let frames = plan.duration_frames;
             let length = timecode(frames, sequence.format.frame_rate);
@@ -416,11 +454,12 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             let args: CopyArgs = crate::parse(arguments, revision)?;
             idle(ctx)?;
             let session: &dyn crate::Session = ctx.session;
-            let sequence = sequence_of(session, Some(&args.sequence))?;
-            let project = session.project();
+            let named = sequence_of(session, Some(&args.sequence))?.id;
+            let project = baked(ctx, named)?;
+            let sequence = project.sequence(named).expect(KEPT);
             // What the cut is made of is checked before any file is read: most cuts
             // that cannot be copied are ruled out here, at no cost.
-            let (track, _) = studio_core::export::copy::track_to_copy(project, sequence)
+            let (track, _) = studio_core::export::copy::track_to_copy(&project, sequence)
                 .map_err(|e| copy_refusal(e, revision))?;
             let wanted = studio_core::export::copy::media_of(track);
             let extension = wanted
@@ -476,7 +515,7 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
                     },
                 );
             }
-            let copy = studio_core::export::copy::plan(project, sequence, &timing, &output)
+            let copy = studio_core::export::copy::plan(&project, sequence, &timing, &output)
                 .map_err(|e| copy_refusal(e, revision))?;
             let frames = copy.plan.duration_frames;
             let length = timecode(frames, sequence.format.frame_rate);
@@ -546,7 +585,9 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             let sequence = sequence_of(session, Some(&args.sequence))?;
             let frame = studio_core::select::time(sequence, &args.at.as_text())
                 .map_err(|e| ToolError::from_select(e, revision))?;
-            let plan = render::still_render_plan(session.project(), sequence, frame, &output)
+            let project = baked(ctx, sequence.id)?;
+            let sequence = project.sequence(sequence.id).expect(KEPT);
+            let plan = render::still_render_plan(&project, sequence, frame, &output)
                 .map_err(|e| render_refusal(e, revision))?;
             written_whole(ctx, &output, |partial| {
                 ctx.host.render_still(&plan.retargeted(partial))
@@ -567,9 +608,11 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             )?;
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;
+            let project = baked(ctx, sequence.id)?;
+            let sequence = project.sequence(sequence.id).expect(KEPT);
             let text = match args.format {
-                Interchange::Otio => otio::export(session.project(), sequence),
-                Interchange::Fcp7Xml => fcp7::export(session.project(), sequence),
+                Interchange::Otio => otio::export(&project, sequence),
+                Interchange::Fcp7Xml => fcp7::export(&project, sequence),
             };
             written_whole(ctx, &output, |partial| ctx.host.write_text(partial, &text))?;
             Ok(json!({
@@ -583,9 +626,11 @@ pub(crate) fn run(ctx: &mut Context<'_>, name: &str, arguments: Value) -> Result
             let root = destination(ctx, &args.folder, None, false)?;
             let session: &dyn crate::Session = ctx.session;
             let sequence = sequence_of(session, Some(&args.sequence))?;
-            let plan = package::plan(session.project(), sequence, &root);
+            let project = baked(ctx, sequence.id)?;
+            let sequence = project.sequence(sequence.id).expect(KEPT);
+            let plan = package::plan(&project, sequence, &root);
             let (files, folder) = (plan.copies.len(), plan.root.display().to_string());
-            ctx.host.start_package(session.project(), plan)?;
+            ctx.host.start_package(&project, plan)?;
             Ok(json!({
                 "started": true,
                 "folder": folder,

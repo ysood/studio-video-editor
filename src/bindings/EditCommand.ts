@@ -12,6 +12,8 @@ import type { MediaAsset } from "./MediaAsset";
 import type { MediaId } from "./MediaId";
 import type { Offset } from "./Offset";
 import type { Scale } from "./Scale";
+import type { SceneId } from "./SceneId";
+import type { SceneNode } from "./SceneNode";
 import type { SequenceFormat } from "./SequenceFormat";
 import type { SequenceId } from "./SequenceId";
 import type { TimelineColor } from "./TimelineColor";
@@ -107,7 +109,66 @@ enabled: boolean | null,
 /**
  * True refuses every edit to the track's clips. Left out, unchanged.
  */
-locked: boolean | null, } | { "type": "InsertMedia", 
+locked: boolean | null, } | { "type": "AddScene", 
+/**
+ * What to call it, 1 to 256 characters.
+ */
+name: string, } | { "type": "RemoveScene", 
+/**
+ * The scene to remove.
+ */
+sceneId: SceneId, } | { "type": "RenameScene", 
+/**
+ * The scene to rename.
+ */
+sceneId: SceneId, 
+/**
+ * The new name, 1 to 256 characters.
+ */
+name: string, } | { "type": "SetSceneNodes", 
+/**
+ * The scene to change.
+ */
+sceneId: SceneId, 
+/**
+ * The complete list, at most 512 nodes. A node is given an id when it has
+ * none.
+ */
+nodes: Array<SceneNode>, } | { "type": "SetSceneScript", 
+/**
+ * The scene to change.
+ */
+sceneId: SceneId, 
+/**
+ * The body of a function called once with `ctx`: `ctx.THREE` is three.js,
+ * `ctx.scene` the THREE.Scene, `ctx.nodes` the nodes by name as Object3Ds,
+ * `ctx.camera` the camera and `ctx.fps` the frame rate. It may add anything to
+ * the scene and may return `(frame) => void`, called before each frame is drawn
+ * with the scene's frame number. The scene must depend only on `frame` (no
+ * clocks, no unseeded randomness): it is baked to a movie. No network. Empty
+ * for none.
+ */
+script: string, } | { "type": "InsertScene", 
+/**
+ * The sequence to place it in.
+ */
+sequenceId: SequenceId, 
+/**
+ * The scene to place.
+ */
+sceneId: SceneId, 
+/**
+ * Where on the timeline the clip begins. `end` appends after everything.
+ */
+start: number, 
+/**
+ * How long the clip is, in frames of the timeline. Left out, five seconds.
+ */
+duration: number | null, 
+/**
+ * Where the picture goes.
+ */
+track: TrackChoice, } | { "type": "InsertMedia", 
 /**
  * The sequence to place it in.
  */
