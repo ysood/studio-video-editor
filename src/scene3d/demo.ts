@@ -30,6 +30,18 @@ return (frame) => {
 
 const BROKEN_SCRIPT = "const torus = ;\n";
 
+// The two ways a script can hang the window. The loop guard stops both within its budget
+// (3 s in setup, 1 s per frame) and the status line says so while the page stays alive.
+const ENDLESS_SCRIPT = "// Never finishes building.\nwhile (true) {}\n";
+const SLOW_FRAME_SCRIPT = "// Builds fine, then every frame loops forever.\nreturn (frame) => {\n  for (;;) {}\n};\n";
+
+const SCRIPTS = {
+  script: SCRIPT,
+  broken: BROKEN_SCRIPT,
+  endless: ENDLESS_SCRIPT,
+  "slow frame": SLOW_FRAME_SCRIPT,
+} as const;
+
 const still = { x: 0, y: 0, z: 0 };
 const unit = { x: 1000, y: 1000, z: 1000 };
 
@@ -128,8 +140,8 @@ async function main(): Promise<void> {
 
   group<Tool>(el("tools"), ["select", "translate", "rotate", "scale"], "translate", (t) => view.setTool(t));
   group<ViewMode>(el("views"), ["editor", "camera"], "editor", (v) => view.setView(v));
-  group<"script" | "broken">(el("script"), ["script", "broken"], "script", (which) => {
-    scene = { ...scene, script: which === "script" ? SCRIPT : BROKEN_SCRIPT };
+  group<keyof typeof SCRIPTS>(el("script"), ["script", "broken", "endless", "slow frame"], "script", (which) => {
+    scene = { ...scene, script: SCRIPTS[which] };
     view.update(scene);
   });
 

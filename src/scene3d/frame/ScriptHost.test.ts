@@ -106,3 +106,54 @@ describe("errors", () => {
     expect(host.frame(1)).toBeNull();
   });
 });
+
+describe("the time budget", () => {
+  /** Budgets of a few milliseconds, so a stopped loop costs a test no real time. */
+  const tiny = { setupMs: 20, frameMs: 20 };
+  const tinyWorld = () => {
+    const graph = new SceneGraph(theme.ambient);
+    graph.update(newScene());
+    graph.pose(0);
+    return { graph, host: new ScriptHost(graph, 24, tiny) };
+  };
+
+  it("stops an endless loop in setup, reports it, and stays usable", () => {
+    const { graph, host } = tinyWorld();
+    const error = host.run("ctx.scene.add(new ctx.THREE.Mesh());\nwhile (true) {}");
+    expect(error).toMatch(/ran too long and was stopped/);
+    expect(error).toMatch(/20 ms/);
+    expect(error).toMatch(/\(line 2\)/);
+    expect(host.frame(1)).toBeNull();
+    // The next run is on a fresh graph in the app, and here on the same host it still works.
+    expect(host.run(ADDS_A_TORUS)).toBeNull();
+    expect(meshes(graph).length).toBeGreaterThan(0);
+    expect(host.frame(4)).toBeNull();
+  });
+
+  it("stops an endless loop in the per-frame function once, and disables it", () => {
+    const { graph, host } = tinyWorld();
+    expect(host.run("return (frame) => { ctx.nodes.Cube.position.x = frame; if (frame > 1) { for (;;) {} } };")).toBeNull();
+    expect(host.frame(1)).toBeNull();
+    expect(host.frame(2)).toMatch(/ran too long and was stopped/);
+    const x = graph.object("cube")?.position.x;
+    expect(host.frame(3)).toBeNull();
+    expect(graph.object("cube")?.position.x).toBe(x);
+  });
+
+  it("lets a long but finite loop under the budget finish", () => {
+    const { host } = tinyWorld();
+    expect(host.run("let n = 0; for (let i = 0; i < 100000; i++) n += i; globalThis.__sum = n;")).toBeNull();
+    expect((globalThis as { __sum?: number }).__sum).toBe(4999950000);
+  });
+
+  it("still reports an ordinary throw with its own message and line", () => {
+    const { host } = tinyWorld();
+    expect(host.run("const a = 1;\nfor (let i = 0; i < 2; i++) {\n  throw new Error('boom');\n}")).toBe("Error: boom (line 3)");
+  });
+
+  it("reports a syntax error with its line and runs nothing", () => {
+    const { graph, host } = tinyWorld();
+    expect(host.run("ctx.scene.add(new ctx.THREE.Mesh());\nconst x = ;")).toMatch(/^SyntaxError: .* \(line 2\)$/);
+    expect(meshes(graph)).toHaveLength(0);
+  });
+});
