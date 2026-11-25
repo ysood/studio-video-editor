@@ -1,0 +1,119 @@
+/* Dev-only page: it wears the app theme's variables like everything else. */
+@layer base {
+  .demo {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-4);
+    height: 100%;
+    padding: var(--space-4);
+  }
+
+  .viewport {
+    min-height: 0;
+    border: var(--border-width) solid var(--color-border-subtle);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-height: 0;
+    overflow: auto;
+  }
+
+  h1 {
+    margin: 0;
+    font: var(--type-title);
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font: var(--type-caption);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .row input[type="range"] {
+    flex: 1;
+  }
+
+  button {
+    height: var(--size-control);
+    padding: 0 var(--space-5);
+    border: 0;
+    border-radius: var(--radius-button);
+    background: var(--color-surface-raised);
+    color: var(--color-text-primary);
+    font: var(--type-label);
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"] {
+    background: var(--color-accent-base);
+    color: var(--color-text-on-accent);
+  }
+
+  .status {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-raised);
+    font: var(--type-label);
+  }
+
+  .status[data-error="true"] {
+    background: var(--color-status-danger);
+    color: var(--color-text-on-media);
+  }
+
+  .bakes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-4);
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  figcaption {
+    color: var(--color-text-secondary);
+    font: var(--type-caption);
+  }
+
+  .bake {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-control);
+  }
+
+  .bake.checker {
+    background: repeating-conic-gradient(var(--color-surface-raised) 0% 25%, var(--color-surface-base) 0% 50%) 0 0 /
+      var(--space-7) var(--space-7);
+  }
+
+  .bake.white {
+    background: var(--color-selection);
+  }
+
+  .log {
+    flex: 1;
+    min-height: var(--size-bin-pane);
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-input);
+    color: var(--color-text-secondary);
+    font: var(--type-caption);
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+}

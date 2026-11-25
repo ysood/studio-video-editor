@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scene frame demo</title>
+  </head>
+  <body>
+    <main class="demo">
+      <section class="viewport" id="viewport"></section>
+      <aside class="side">
+        <h1>Scene frame demo (dev only)</h1>
+        <p class="hint">
+          Orbit: drag. Pan: right drag. Zoom: wheel. Click a shape to select it. G, R, S switch the gizmo,
+          Escape cancels a drag. A dropped drag is written back into the scene, as the workspace will.
+        </p>
+
+        <label class="row">
+          <span>Frame <output id="frame">0</output></span>
+          <input id="seek" type="range" min="0" max="119" step="1" value="0" />
+        </label>
+
+        <div class="row" id="tools"></div>
+        <div class="row" id="views"></div>
+        <div class="row" id="script"></div>
+
+        <p class="status" id="status">waiting for the frame</p>
+
+        <div class="row">
+          <button id="bake" type="button">Bake frame</button>
+          <span class="hint" id="bake-info"></span>
+        </div>
+        <div class="bakes">
+          <figure>
+            <figcaption>over a checkerboard</figcaption>
+            <canvas class="bake checker" id="bake-checker" width="480" height="270"></canvas>
+          </figure>
+          <figure>
+            <figcaption>over white</figcaption>
+            <canvas class="bake white" id="bake-white" width="480" height="270"></canvas>
+          </figure>
+        </div>
+
+        <pre class="log" id="log"></pre>
+      </aside>
+    </main>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

@@ -44,9 +44,9 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| `three` dependency, a second Vite entry for the frame | todo |
-| `protocol.ts`, `SceneGraph`, `ScriptHost`, keyframe evaluation | todo |
-| `SceneView`: the host side of the frame | todo |
+| `three` dependency, a second Vite entry for the frame | done |
+| `protocol.ts`, `SceneGraph`, `ScriptHost`, keyframe evaluation | done |
+| `SceneView`: the host side of the frame | done |
 
 ## L6 UI: the layer in the edit workspace
 

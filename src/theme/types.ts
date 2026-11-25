@@ -150,6 +150,36 @@ export interface ColorRoles {
   shadow: string; // shadow color for elevation
 }
 
+/**
+ * What the 3D scene frame draws with. It runs in a sandboxed page that cannot read the
+ * app's CSS, so these values travel to it in a message (`FrameTheme` in
+ * `src/scene3d/protocol.ts` adds the selection colour). Colours are opaque `#rrggbb`
+ * because three.js colours carry no alpha; distances are scene units unless a name says
+ * pixels.
+ */
+export interface Scene3dTokens {
+  /** Behind the scene in the workspace viewport. */
+  background: string;
+  /** Outside the picture when looking through the scene's camera. */
+  surround: string;
+  /** The dim fill light that keeps unlit sides readable (and is part of every bake). */
+  ambient: { sky: string; ground: string; intensity: number };
+  /** The ground grid: half-width in units, lines per side, and the two line colours. */
+  grid: { extent: number; divisions: number; line: string; centre: string };
+  /** The X, Y and Z axes, on the ground and on the transform gizmo. */
+  axis: { x: string; y: string; z: string };
+  /** Camera, light and empty markers. */
+  helper: string;
+  /** Marker size in units, and the radius of the invisible sphere that makes it clickable. */
+  marker: { size: number; pick: number };
+  /** The transform gizmo's size. */
+  gizmo: { size: number };
+  /** The most a pointer may travel between press and release and still count as a click. */
+  clickSlop: number;
+  /** Where the orbit camera starts, and how close and far it may go. */
+  orbit: { x: number; y: number; z: number; fov: number; minDistance: number; maxDistance: number };
+}
+
 export interface Theme {
   id: string;
   name: string;
@@ -263,6 +293,8 @@ export interface Theme {
     dialog: string;
     popover: string; // menus, select lists, tooltips
   };
+
+  scene3d: Scene3dTokens;
 
   timeline: {
     rulerHeight: number;

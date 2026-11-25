@@ -258,6 +258,23 @@ export const studioTheme: Theme = {
     popover: "0 8px 24px rgba(0, 0, 0, 0.5)",
   },
 
+  // The 3D viewport is a stage like the viewer, so it sits on near black with a quiet
+  // grey grid: the objects are the only bright things in it. The axes keep the grade
+  // colours' red, green and blue because every 3D tool teaches X, Y and Z by those hues.
+  scene3d: {
+    background: ohm.panel,
+    surround: ohm.paper,
+    ambient: { sky: neutral[200], ground: neutral[700], intensity: 0.6 },
+    grid: { extent: 10, divisions: 20, line: neutral[800], centre: neutral[600] },
+    // The same three hues as `color.grade`, which a theme literal cannot point at.
+    axis: { x: "#f36a73", y: "#69d599", z: "#719fff" },
+    helper: neutral[400],
+    marker: { size: 0.5, pick: 0.3 },
+    gizmo: { size: 1 },
+    clickSlop: 4,
+    orbit: { x: 6, y: 5, z: 8, fov: 45, minDistance: 0.5, maxDistance: 200 },
+  },
+
   timeline: {
     rulerHeight: 28,
     // Tall enough for a name and a waveform, which is what the row is for. Resolve and

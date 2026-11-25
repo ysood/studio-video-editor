@@ -1,4 +1,4 @@
-export type { ColorRoles, FontFaceSpec, FontRole, SurfaceName, Theme, TypeRole, TypeRoleName } from "./types";
+export type { ColorRoles, FontFaceSpec, Scene3dTokens, FontRole, SurfaceName, Theme, TypeRole, TypeRoleName } from "./types";
 export { themes, defaultTheme } from "./themes";
 export {
   applyTheme,
