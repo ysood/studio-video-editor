@@ -101,6 +101,16 @@ export class BakeQueue {
     }, this.host.quietMs ?? BAKE_QUIET_MS);
   }
 
+  /**
+   * Look now, without waiting for the document to be quiet, and resolve when there is
+   * nothing left to draw or a bake failed. For a process that exists to bake and has
+   * no burst of edits to wait out.
+   */
+  kick(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    return this.run();
+  }
+
   /** Stop for good: the bake in hand is cancelled and no timer is left running. */
   dispose(): void {
     this.disposed = true;

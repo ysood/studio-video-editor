@@ -114,4 +114,14 @@ workspace opened, and the 3D page was empty when opened from the top bar.
 | --- | --- |
 | Run the script in a worker with an `OffscreenCanvas` | Loops are now stopped by a time budget (`frame/guard.ts`); a worker would also cover a call that never returns, such as a catastrophic regular expression |
 | Draw a 3D layer live in the edit workspace of the browser preview | The baked movie covers the native app |
+| Bake without a window, for `studio-mcp` | done: `studio-app --bake <project>` is a bake-only worker (no claim, no socket, no recents, a one point window under the menu bar) and an export from the stdio server starts it when a layer has no bake |
 | Parenting, imported models, materials beyond a colour | Each is a `NodeKind` or a field, and a schema version |
+
+The headless path was run against the debug bundle (2026-11-25): `studio-mcp` over stdio,
+an empty scene cache, and `export.render` of a sequence with a cube layer over a test
+movie baked the layer, rendered, and left a grey cube over the pattern at the middle of
+the movie, with `scriptState` `ok`; a throwing script was baked again and answered
+`error` with its message. A window that is hidden or beyond the screen stopped baking
+after about two seconds (WebKit suspends the page), which is why the worker's window is
+on the screen and one point square. `while (true) {}` was stopped by the loop guard and
+the bake still finished with the error recorded, and no process was left behind.

@@ -142,6 +142,17 @@ describe("BakeQueue", () => {
     expect(t.progress.some((p) => p?.key === "a" && p.fraction === 1)).toBe(true);
   });
 
+  it("bakes at once when kicked, without waiting for the document to be quiet", async () => {
+    const t = setup([request("a"), request("b", "s2")]);
+    // No timer is advanced: a process that exists to bake has no burst of edits to wait out.
+    await t.queue.kick();
+    expect(t.baked).toEqual(["a", "b"]);
+    expect(t.failures).toEqual([]);
+    // Nothing is left on a timer to fire after it.
+    await quiet();
+    expect(t.log.filter((l) => l.startsWith("begin"))).toEqual(["begin a", "begin b"]);
+  });
+
   it("does not draw the next frame until the shell has taken the last", async () => {
     const t = setup([request("a")]);
     let release: () => void = () => {};

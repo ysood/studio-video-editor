@@ -2,11 +2,12 @@
 //! export does with a layer that has or has not been baked.
 
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use studio_agent::{call, Area, Host, NoHost, Policy, Surface, ToolError, ToolErrorCode};
 use studio_core::export::render::RenderPlan;
 use studio_core::history::Editor;
+use studio_core::model::Project;
 use studio_core::scene::bake::{BakeKey, Baked};
 use studio_core::scene::script::{ScriptKey, ScriptReport};
 use studio_core::testing::sample_edit;
@@ -253,6 +254,91 @@ fn an_export_of_an_unbaked_layer_says_so_and_starts_nothing() {
         assert!(error.remedy.unwrap().contains("Studio"), "{name}");
     }
     assert!(host.renders.borrow().is_empty() && host.texts.borrow().is_empty());
+}
+
+/// A host that can bake: it has no bakes until it is asked, and then makes them, or
+/// does not, or cannot.
+struct CanBake {
+    baked: Cell<bool>,
+    asked: Cell<u32>,
+    /// What asking does: make the bakes, make none, or fail.
+    outcome: Result<bool, ToolError>,
+    renders: Cell<u32>,
+}
+
+impl CanBake {
+    fn new(outcome: Result<bool, ToolError>) -> Self {
+        Self {
+            baked: Cell::new(false),
+            asked: Cell::new(0),
+            outcome,
+            renders: Cell::new(0),
+        }
+    }
+}
+
+impl Host for CanBake {
+    fn baked_scene(&self, _: &BakeKey) -> Option<Baked> {
+        self.baked.get().then(|| Baked {
+            path: "/bakes/logo.mov".into(),
+        })
+    }
+    fn bake_scenes(&self, project: &Project) -> Result<(), ToolError> {
+        assert!(!project.scenes.is_empty(), "it is handed the project");
+        self.asked.set(self.asked.get() + 1);
+        self.outcome.clone().map(|made| self.baked.set(made))
+    }
+    fn exists(&self, _: &Path) -> bool {
+        false
+    }
+    fn start_render(&self, _: RenderPlan, _: &Path) -> Result<(), ToolError> {
+        self.renders.set(self.renders.get() + 1);
+        Ok(())
+    }
+}
+
+#[test]
+fn an_export_with_unbaked_layers_asks_the_host_to_bake_once_and_goes_on() {
+    let mut session = with_logo();
+    let host = CanBake::new(Ok(true));
+    ok_on(&mut session, &host, "export.render", render_args());
+    assert_eq!((host.asked.get(), host.renders.get()), (1, 1));
+}
+
+#[test]
+fn an_export_still_refuses_when_baking_did_not_make_the_movies() {
+    let mut session = with_logo();
+    let host = CanBake::new(Ok(false));
+    let error = refused_on(&mut session, &host, "export.render", render_args());
+    assert_eq!(host.asked.get(), 1, "asked once, not again and again");
+    assert!(error.message.contains("1 3D layer has not been baked"));
+    assert_eq!(host.renders.get(), 0);
+}
+
+#[test]
+fn an_export_says_what_the_host_said_when_it_could_not_bake() {
+    let mut session = with_logo();
+    let why = ToolError::host("the app is needed to bake 3D layers", 0)
+        .with_remedy("set STUDIO_APP to where it is");
+    let host = CanBake::new(Err(why.clone()));
+    let error = refused_on(&mut session, &host, "export.render", render_args());
+    assert_eq!(error.message, why.message);
+    assert_eq!(error.remedy, why.remedy);
+    assert_eq!(host.renders.get(), 0);
+}
+
+#[test]
+fn an_export_with_nothing_to_bake_never_asks() {
+    let mut session = Editor::opened(sample_edit());
+    let host = CanBake::new(Ok(true));
+    ok_on(&mut session, &host, "export.render", render_args());
+    assert_eq!(host.asked.get(), 0);
+    // Nor when every layer has its movie already.
+    let mut session = with_logo();
+    let host = CanBake::new(Ok(true));
+    host.baked.set(true);
+    ok_on(&mut session, &host, "export.render", render_args());
+    assert_eq!(host.asked.get(), 0);
 }
 
 #[test]

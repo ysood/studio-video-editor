@@ -3,6 +3,7 @@
 
 mod agent;
 mod attach;
+mod bake_mode;
 mod chat;
 mod commands;
 mod error;
@@ -25,18 +26,44 @@ mod viewer;
 use state::{Document, Jobs, ToolPolicy, Toolchain};
 
 pub fn run() {
+    // Decided before anything exists: a bake that was asked for badly says so on one
+    // line and ends, with no window ever made.
+    let bake = match bake_mode::from_args(std::env::args().skip(1)) {
+        Ok(bake) => bake,
+        Err(why) => {
+            eprintln!("studio-app: {why}");
+            std::process::exit(2);
+        }
+    };
+    let mut context = tauri::generate_context!();
+    if bake.is_some() {
+        bake_mode::shrink_windows(context.config_mut());
+    }
+    let document = Document::new();
+    let baking = bake.is_some();
+    let project = bake.map(|(_, project)| project);
+    if let Some(project) = &project {
+        bake_mode::adopt(&document, project.clone());
+    }
     tauri::Builder::default()
         // Scene scripts are untrusted: their page comes from here, with headers of ours.
         .register_uri_scheme_protocol(scene_protocol::SCHEME, scene_protocol::handler)
         .plugin(tauri_plugin_dialog::init())
-        .manage(Document::new())
+        .manage(document)
+        .manage(bake_mode::BakeMode::new(baking))
         .manage(Jobs::new())
         .manage(ToolPolicy::new())
         .manage(Toolchain::new())
         .manage(scenes::Bakes::new())
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             studio_core::export::managed::set_bundled_worker(&app.path().resource_dir()?);
+            if let Some(project) = &project {
+                // A guest: no menu, no socket, nothing a person would notice.
+                bake_mode::be_a_guest(app);
+                bake_mode::watch(app.handle(), project);
+                return Ok(());
+            }
             if menu::wanted() {
                 menu::install(app.handle())?;
             }
@@ -46,6 +73,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            bake_mode::bake_mode,
+            bake_mode::bake_done,
             commands::session_snapshot,
             commands::tools_status,
             commands::project_new,
@@ -109,6 +138,6 @@ pub fn run() {
             chat::chat_settings,
             chat::chat_set_settings,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Studio");
 }

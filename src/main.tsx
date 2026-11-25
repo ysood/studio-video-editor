@@ -2,6 +2,8 @@ import { StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Gallery } from "./gallery/Gallery";
+import { ipc } from "./ipc";
+import { bakeEverything } from "./scene3d/useBaker";
 import { installMockBackend } from "./preview/installMockBackend";
 import { isBrowserPreview } from "./preview/mode";
 import { applyTheme, initialTheme } from "./theme";
@@ -27,11 +29,25 @@ function Root() {
   return <TooltipProvider>{hash === "#gallery" ? <Gallery /> : <App />}</TooltipProvider>;
 }
 
-const root = document.getElementById("root");
-if (!root) throw new Error("index.html is missing #root");
+/**
+ * `studio-app --bake` is a worker with nothing to show: it mounts no workspace, only
+ * the baking queue, and its process ends when the queue has said how it went.
+ */
+async function bakeOnly(): Promise<boolean> {
+  if (isBrowserPreview || !(await ipc.bakeMode())) return false;
+  await ipc.bakeDone(await bakeEverything());
+  return true;
+}
 
-createRoot(root).render(
-  <StrictMode>
-    <Root />
-  </StrictMode>,
-);
+async function start() {
+  if (await bakeOnly()) return;
+  const root = document.getElementById("root");
+  if (!root) throw new Error("index.html is missing #root");
+  createRoot(root).render(
+    <StrictMode>
+      <Root />
+    </StrictMode>,
+  );
+}
+
+void start();

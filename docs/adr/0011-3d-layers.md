@@ -62,9 +62,19 @@ workspace viewport and the baker.
 - `ClipSource::media_id()` answers an `Option`. Code that reads the document handles a
   clip with no media; code below `scene::baked` skips one, which only happens when a
   bake is missing.
-- A caller with no window (`studio-mcp` on a file) can edit scenes but cannot bake one.
-  It renders with whatever bakes the app left in the cache, and says which layers it
-  had to leave out.
+- A caller with no window (`studio-mcp` on a file) bakes by starting the app as a worker.
+  An export that finds a layer of its sequence with no bake asks its host to bake once
+  (`Host::bake_scenes`); the stdio server hands the app a private copy of the project it
+  holds (`studio-app --bake <copy>`), waits, and looks again. `--bake` is a bake-only
+  mode: no claim on the project, no recents, no socket, no menu, no Dock icon, nothing
+  saved, and a window of one point in the corner under the menu bar. It cannot be
+  hidden: WebKit stops running the page of a window that is not visible (a hidden window
+  baked two seconds of frames and then stalled for good, and one placed beyond the screen
+  did the same), so the window is on the screen and as small as a window can be. It
+  stops itself after a time that scales with the frames it was asked for. The app's own
+  window keeps the old behaviour: it bakes by itself, and an export that arrives first
+  says the layers are not ready. With no app to be found, an export says where it looked
+  and that `STUDIO_APP` points at one.
 - A script's loops are guarded with a time budget. Before the script is compiled it is
   parsed and every loop body (`for`, `for-in`, `for-of`, `while`, `do-while`, at any
   depth) is made to call a guard that throws once the deadline set for the current entry

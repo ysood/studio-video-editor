@@ -5,6 +5,7 @@
 //! report progress to. A render runs on a thread and its status is kept for whoever
 //! asks, since there is nobody to send an event to.
 
+use crate::bake;
 use std::cell::RefCell;
 use std::io::Write;
 use std::io::{BufRead, BufReader};
@@ -20,6 +21,7 @@ use studio_core::export::package::{self, PackagePlan};
 use studio_core::export::render::{self, RenderPlan};
 use studio_core::ids::MediaId;
 use studio_core::model::{MediaAsset, Project};
+use studio_core::persist;
 use studio_core::probe;
 use studio_core::scene::bake::{BakeKey, Baked};
 
@@ -127,6 +129,11 @@ impl FileHost {
     /// going. Seconds so far is the measure: an analysis does not say how far along it
     /// is, and a count that keeps rising is what tells a waiting client it is alive.
     fn report(&self, seconds: u64) {
+        self.notify(seconds, &format!("FFmpeg has been working for {seconds} s"));
+    }
+
+    /// One progress notice, if the caller asked for them. `progress` only has to rise.
+    fn notify(&self, progress: u64, message: &str) {
         let Some(token) = self.progress.borrow().clone() else {
             return;
         };
@@ -135,8 +142,8 @@ impl FileHost {
             "method": "notifications/progress",
             "params": {
                 "progressToken": token,
-                "progress": seconds,
-                "message": format!("FFmpeg has been working for {seconds} s"),
+                "progress": progress,
+                "message": message,
             },
         });
         let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
@@ -214,9 +221,66 @@ impl FileHost {
     }
 }
 
+/// Why baking could not be done, in the caller's terms.
+fn bake_failed(why: String) -> ToolError {
+    ToolError::host(format!("the 3D layers could not be baked: {why}"), 0)
+        .with_remedy("open the project in Studio to see why, or fix the scene and try again")
+}
+
+impl FileHost {
+    /// The app that bakes, or the error that says how to point at it.
+    fn app(&self) -> Result<PathBuf, ToolError> {
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        bake::locate(
+            std::env::var_os("STUDIO_APP"),
+            beside.as_deref(),
+            &|path| path.is_file(),
+        )
+        .map_err(|why| {
+            ToolError::host(why, 0).with_remedy(
+                "install Studio in /Applications, or set STUDIO_APP to Studio.app or its studio-app",
+            )
+        })
+    }
+}
+
 impl Host for FileHost {
     fn baked_scene(&self, key: &BakeKey) -> Option<Baked> {
         studio_agent::host::find_baked_in_cache(key)
+    }
+
+    fn bake_scenes(&self, project: &Project) -> Result<(), ToolError> {
+        let app = self.app()?;
+        // The app reads a file, and the file on disk is only the session's after a call
+        // has saved it. A private copy of what the session holds is the one thing that
+        // is certainly current, needs no claim on the project (which this process
+        // holds, and the app must not take) and leaves the person's file alone.
+        let scratch = tempfile::Builder::new()
+            .prefix("studio-bake-")
+            .tempdir()
+            .map_err(|e| bake_failed(format!("no scratch folder: {e}")))?;
+        let copy = scratch.path().join("project.studio");
+        persist::save(project, &copy).map_err(|e| bake_failed(e.to_string()))?;
+        // The app stops itself at the allowance; waiting a little longer means it is
+        // normally the one to say so.
+        let limit = studio_agent::host::bake_allowance(studio_agent::host::frames_to_bake(project))
+            + bake::STARTUP_GRACE;
+        let mut lines = 0;
+        bake::run(
+            &app,
+            &copy,
+            limit,
+            || !self.cancelled(),
+            |line| {
+                lines += 1;
+                if let Some(progress) = line.strip_prefix("bake: ") {
+                    self.notify(lines, progress);
+                }
+            },
+        )
+        .map_err(bake_failed)
     }
 
     fn probe(&self, paths: &[String]) -> Result<(Vec<MediaAsset>, Vec<ImportFailure>), ToolError> {

@@ -11,6 +11,7 @@
 //! a bake by its key is finding a complete file and a crash leaves nothing a later run
 //! could mistake for one.
 
+use crate::bake_mode::BakeMode;
 use crate::error::{CommandError, CommandResult, ErrorCode};
 use crate::state::{Document, Toolchain};
 use serde::Serialize;
@@ -472,13 +473,13 @@ pub fn scene_bake_begin(
     document: State<'_, Document>,
     bakes: State<'_, Bakes>,
     toolchain: State<'_, Toolchain>,
+    mode: State<'_, BakeMode>,
 ) -> CommandResult<()> {
     {
         let slot = document.session();
-        validate(
-            slot.as_ref().ok_or_else(no_project)?.editor.project(),
-            &request,
-        )?;
+        let project = slot.as_ref().ok_or_else(no_project)?.editor.project();
+        validate(project, &request)?;
+        mode.begin(project, &request);
     }
     let dir = scene_cache_dir()
         .ok_or_else(|| CommandError::new(ErrorCode::Io, "there is no cache folder"))?;
@@ -498,6 +499,7 @@ pub fn scene_bake_begin(
 pub fn scene_bake_frame(
     request: tauri::ipc::Request<'_>,
     bakes: State<'_, Bakes>,
+    mode: State<'_, BakeMode>,
 ) -> CommandResult<()> {
     let tauri::ipc::InvokeBody::Raw(pixels) = request.body() else {
         return Err(CommandError::new(
@@ -506,19 +508,26 @@ pub fn scene_bake_frame(
         ));
     };
     let shared = bakes.shared()?;
-    write_frame(&shared, pixels)
+    write_frame(&shared, pixels)?;
+    mode.frame(*lock(&shared.frames_written), shared.frames);
+    Ok(())
 }
 
 /// Close the open bake and put its movie in the cache. Fails, leaving nothing, when
 /// FFmpeg failed or the frames sent were not all of them.
 #[tauri::command(async)]
-pub fn scene_bake_finish(app: AppHandle, bakes: State<'_, Bakes>) -> CommandResult<Baked> {
+pub fn scene_bake_finish(
+    app: AppHandle,
+    bakes: State<'_, Bakes>,
+    mode: State<'_, BakeMode>,
+) -> CommandResult<Baked> {
     let open = bakes
         .open()
         .take()
         .ok_or_else(|| CommandError::new(ErrorCode::NotFound, "no bake is open"))?;
     let key = open.key.clone();
     let baked = open.finish()?;
+    mode.finished();
     let _ = app.emit(EVENT_BAKED, SceneBaked { key });
     Ok(baked)
 }

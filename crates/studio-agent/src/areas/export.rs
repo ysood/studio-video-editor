@@ -227,13 +227,9 @@ pub(crate) fn tools() -> Vec<Tool> {
 /// Baking swaps clips and leaves every sequence where it was.
 const KEPT: &str = "baking keeps the sequences";
 
-/// The project as an export sees it: each 3D layer of the sequence swapped for its
-/// baked movie, so nothing below here learns what a scene is. Refused when the sequence
-/// plays a layer that has not been baked, rather than leaving it out of the file.
-fn baked(ctx: &Context<'_>, sequence: SequenceId) -> Result<Project, ToolError> {
-    let project = ctx.session.project();
-    let resolved = bake::baked(project, &|key| ctx.host.baked_scene(key));
-    let unbaked = resolved
+/// How many 3D layers of `sequence` have no bake in `resolved`.
+fn unbaked_in(project: &Project, resolved: &bake::Resolved, sequence: SequenceId) -> usize {
+    resolved
         .missing
         .iter()
         .filter(|id| {
@@ -241,7 +237,24 @@ fn baked(ctx: &Context<'_>, sequence: SequenceId) -> Result<Project, ToolError> 
                 .sequence_of_clip(**id)
                 .is_some_and(|s| s.id == sequence)
         })
-        .count();
+        .count()
+}
+
+/// The project as an export sees it: each 3D layer of the sequence swapped for its
+/// baked movie, so nothing below here learns what a scene is.
+///
+/// A layer with no bake is baked first when the host can, once for the whole project
+/// and not once per layer, and only then given up on: refused, rather than left out of
+/// the file.
+fn baked(ctx: &Context<'_>, sequence: SequenceId) -> Result<Project, ToolError> {
+    let project = ctx.session.project();
+    let find = |key: &bake::BakeKey| ctx.host.baked_scene(key);
+    let mut resolved = bake::baked(project, &find);
+    if unbaked_in(project, &resolved, sequence) > 0 {
+        ctx.host.bake_scenes(project)?;
+        resolved = bake::baked(project, &find);
+    }
+    let unbaked = unbaked_in(project, &resolved, sequence);
     if unbaked == 0 {
         return Ok(resolved.project);
     }
@@ -254,7 +267,9 @@ fn baked(ctx: &Context<'_>, sequence: SequenceId) -> Result<Project, ToolError> 
         format!("{layers} not been baked, so this sequence cannot be exported yet"),
         ctx.session.revision(),
     )
-    .with_remedy("opening the project in Studio bakes them; then try again"))
+    .with_remedy(
+        "Studio bakes them while the project is open in its window; try again in a moment",
+    ))
 }
 
 /// A destination a caller wrote, checked before anything is asked of the host.

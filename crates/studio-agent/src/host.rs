@@ -88,6 +88,18 @@ pub trait Host {
         None
     }
 
+    /// Draw the 3D layers of `project` that have no bake yet, and come back when they
+    /// are done. Asked at most once by an export that found some missing, before it
+    /// gives up on them.
+    ///
+    /// The default does nothing, which is right for a host whose window bakes by
+    /// itself: the export then says the layers are not ready, and they will be. A host
+    /// that returns `Ok` has not promised every layer now exists, only that it tried;
+    /// the export looks again with [`Host::baked_scene`] and says what is still missing.
+    fn bake_scenes(&self, _project: &Project) -> Result<(), ToolError> {
+        Ok(())
+    }
+
     /// What a window found when it ran this script, when one has. By default read from
     /// the folder every host shares, so a process with no window still hears what the
     /// app learned.
@@ -232,6 +244,30 @@ pub fn find_baked(dir: &Path, key: &BakeKey) -> Option<Baked> {
 /// [`find_baked`] in the folder every host shares.
 pub fn find_baked_in_cache(key: &BakeKey) -> Option<Baked> {
     find_baked(&scene_cache_dir()?, key)
+}
+
+/// How long a bake of `frames` frames may take before it is stopped: a base for the page
+/// to load and the scene frame to start, and an allowance per frame a long way above
+/// what a frame costs (drawing, reading the pixels back, ProRes 4444 at 1080p), so a slow
+/// machine or a heavy script is let finish and only a hung one is not. The app stops
+/// itself at this, and a caller waiting on the app waits a little longer.
+pub fn bake_allowance(frames: i64) -> Duration {
+    const BASE: Duration = Duration::from_secs(120);
+    const PER_FRAME: Duration = Duration::from_millis(1500);
+    BASE + PER_FRAME * u32::try_from(frames.max(0)).unwrap_or(u32::MAX)
+}
+
+/// The frames `project` still needs baked, which is what the allowance scales with.
+pub fn frames_to_bake(project: &Project) -> i64 {
+    let dir = scene_cache_dir();
+    studio_core::scene::bake::bake_requests(project)
+        .iter()
+        .filter(|r| {
+            !dir.as_deref()
+                .is_some_and(|dir| find_baked(dir, &r.key).is_some())
+        })
+        .map(|r| r.frames)
+        .sum()
 }
 
 /// The most of an error message that is kept. It is written by a script, which is
@@ -489,5 +525,21 @@ mod script_report_tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, vec![std::ffi::OsString::from("03.script.json")]);
+    }
+}
+
+#[cfg(test)]
+mod bake_allowance_tests {
+    use super::*;
+
+    #[test]
+    fn the_time_allowed_is_a_base_that_grows_with_the_frames() {
+        assert_eq!(bake_allowance(0), Duration::from_secs(120));
+        assert_eq!(bake_allowance(-4), bake_allowance(0));
+        assert!(bake_allowance(100) > bake_allowance(10));
+        assert_eq!(
+            bake_allowance(i64::MAX),
+            bake_allowance(i64::from(u32::MAX))
+        );
     }
 }

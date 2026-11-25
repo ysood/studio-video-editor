@@ -63,16 +63,18 @@ function hiddenRenderer(): BakeRenderer {
   };
 }
 
+const shell: BakeHost["shell"] = {
+  bakes: ipc.sceneBakes,
+  begin: ipc.sceneBakeBegin,
+  frame: ipc.sceneBakeFrame,
+  finish: ipc.sceneBakeFinish,
+  cancel: ipc.sceneBakeCancel,
+};
+
 function windowHost(): BakeHost {
   const bake = useBake.getState();
   return {
-    shell: {
-      bakes: ipc.sceneBakes,
-      begin: ipc.sceneBakeBegin,
-      frame: ipc.sceneBakeFrame,
-      finish: ipc.sceneBakeFinish,
-      cancel: ipc.sceneBakeCancel,
-    },
+    shell,
     createRenderer: hiddenRenderer,
     read,
     needed: bake.setNeeded,
@@ -102,4 +104,38 @@ export function useBaker(): void {
       void listening.then((unlisten) => unlisten());
     };
   }, []);
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Bake everything the loaded project needs and say how it went, for the process that
+ * `studio-app --bake` starts. The same queue as the window's, with nothing to show: the
+ * shell prints the progress, and a failure is kept and reported once at the end.
+ */
+export async function bakeEverything(): Promise<string | null> {
+  let failure: string | null = null;
+  const queue = new BakeQueue({
+    shell,
+    createRenderer: hiddenRenderer,
+    read,
+    needed: () => {},
+    progress: () => {},
+    baked: () => {},
+    failed: (error) => {
+      failure = message(error);
+    },
+  });
+  try {
+    await queue.kick();
+    if (failure) return failure;
+    // The queue stops quietly when the document would not hold still, so what it says
+    // is not enough: the shell is asked whether everything is there.
+    const left = (await ipc.sceneBakes()).filter((s) => !s.ready).length;
+    return left === 0 ? null : `${left} 3D layers were not baked`;
+  } catch (error) {
+    return message(error);
+  } finally {
+    queue.dispose();
+  }
 }

@@ -27,6 +27,7 @@
 //! Standard output carries the protocol and nothing else, one JSON message to a line.
 //! Anything said for a person goes to standard error.
 
+mod bake;
 mod host;
 mod link;
 

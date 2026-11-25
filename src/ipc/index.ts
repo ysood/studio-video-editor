@@ -85,6 +85,10 @@ export const ipc = {
   lutReveal: () => invoke<void>("lut_reveal"),
   /** Null until a project is made or opened. */
   snapshot: () => invoke<Snapshot | null>("session_snapshot"),
+  /** Whether this process is only baking 3D layers (`studio-app --bake`). Asked once. */
+  bakeMode: () => invoke<boolean>("bake_mode"),
+  /** The last word of a bake-only process, which exits on it. `error` is why it failed. */
+  bakeDone: (error: string | null) => invoke<void>("bake_done", { error }),
   toolsStatus: () => invoke<ToolsStatus>("tools_status"),
   newProject: (name: string, format: SequenceFormat) =>
     invoke<Snapshot>("project_new", { name, format }),

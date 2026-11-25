@@ -176,6 +176,15 @@ on the provider's side (`store: false`) and nothing is written to disk here.
     that project, and a layer with no bake yet is absent from them until `scenes://baked`
     tells the window to sync again. The render, the interchange files and the package are
     given `scenes::exportable`, which refuses while a layer of that sequence is unbaked.
+  - *Bake mode:* `studio-app --bake <project>` (`bake_mode.rs`) is the app as a worker
+    for a caller with no window. The project is loaded before any window exists, with no
+    path and no claim, so the app takes no claim, serves no socket, records no recents,
+    installs no menu, allows no media and saves nothing; the window is one point under
+    the menu bar (a hidden one is suspended by WebKit) and mounts only the bake queue,
+    which ends the process with `bake_done`. A watchdog stops it at
+    `studio_agent::host::bake_allowance`. `studio-mcp` finds the app by `STUDIO_APP`, then
+    the bundle or executable beside itself, then `/Applications`, and runs it from
+    `FileHost::bake_scenes` on a private copy of the project.
   - *Script reports:* the window tells the shell what a frame found when it ran a
     script (`scene_script_report`), under a key the shell gave it for the same document
     revision (`scene_script_keys`). Any host, the stdio server included, reads that file
@@ -223,6 +232,9 @@ copies used media next to both files plus a provenance manifest.
 
 ## Known limits (milestone 1)
 
+- WebKit stops running a page whose window is not on screen, so a layer does not bake
+  while the app is minimised or hidden: it bakes when the window is seen again. This is
+  also why the bake-only mode keeps a one point window on screen instead of none.
 - A 3D layer plays as a baked movie everywhere but the 3D workspace, so the edit
   workspace shows a layer a moment after an edit to it, once its bake has landed, and
   an export waits for the same thing. A script's loops are stopped after a time budget, but a

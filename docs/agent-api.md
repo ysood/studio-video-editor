@@ -281,7 +281,12 @@ Exports never see a scene. `export.render`, `export.still`, `export.interchange`
 swaps each scene clip for the baked movie `Host::baked_scene` finds for it, and plan from
 that. A sequence that plays a layer with no bake is refused, naming how many, and a layer
 in another sequence does not hold it up. The default `Host::baked_scene` finds nothing, so
-a host with no cache refuses every export of a layer until it has one.
+a host with no cache refuses every export of a layer until it has one. Before refusing,
+an export asks its host once to bake what is missing (`Host::bake_scenes`): the stdio
+server runs the app as a bake-only worker (`studio-app --bake`, found through
+`STUDIO_APP`, then beside the server, then `/Applications`), so a headless caller no
+longer waits for a person to open the project. The app's own window bakes by itself and
+keeps the default, which does nothing.
 
 ## Several edits as one
 
