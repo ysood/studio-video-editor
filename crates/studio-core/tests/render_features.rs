@@ -627,6 +627,42 @@ fn a_still_taken_inside_a_fade_is_the_frame_the_render_made() {
 }
 
 #[test]
+fn a_still_keeps_the_colour_the_render_has() {
+    require_ffmpeg!();
+    let dir = tempfile::tempdir().unwrap();
+    // A saturated red, encoded and tagged as Rec. 709: grey would pass whichever
+    // matrix read it, and a colour does not.
+    let mut args = vec![
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xC81E1E:s=640x360:r=24:d=2,format=rgb24",
+        "-vf",
+        "scale=out_color_matrix=bt709:out_range=tv",
+        "-colorspace",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+    ];
+    args.extend(H264);
+    let red = make(dir.path(), "red.mp4", &args);
+    let mut s = scene();
+    let media = s.import(&red);
+    s.picture(media, s.v1, 0, 24);
+
+    let png = dir.path().join("red.png");
+    let args = still_plan(s.project(), s.project().first_sequence(), 12, &png).unwrap();
+    run_args(&args);
+    let [r, g, b] = rgb_at(&png, 0.0, 160, 90);
+    assert!(
+        near(r, 200, 4) && near(g, 30, 4) && near(b, 30, 4),
+        "the still is {r}, {g}, {b}"
+    );
+}
+
+#[test]
 fn a_still_inside_a_fade_out_is_part_way_down_not_fully_opaque() {
     require_ffmpeg!();
     let dir = tempfile::tempdir().unwrap();

@@ -365,7 +365,16 @@ pub fn still_render_plan(
     } else {
         "rgb24"
     };
-    let _ = write!(filters, "[{video}]format={precision}[vout]");
+    // The graph's picture is Rec. 709 video, which is what a render tags its movie as.
+    // Nothing on the frames says so by this point (the black canvas they were laid on
+    // has no tags), and left to guess, the conversion to RGB reads them as 601 and
+    // every saturated colour shifts. The managed renderer's frames are its own.
+    let to_rgb = if managed.is_none() {
+        "scale=in_color_matrix=bt709,"
+    } else {
+        ""
+    };
+    let _ = write!(filters, "[{video}]{to_rgb}format={precision}[vout]");
 
     let mut args = common_args();
     args.extend(inputs);

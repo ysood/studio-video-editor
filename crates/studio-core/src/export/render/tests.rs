@@ -1495,7 +1495,10 @@ fn a_still_is_one_frame_of_the_same_graph_with_no_sound() {
     assert!(!joined.contains("amix"), "{joined}");
     assert!(!joined.contains(":a]"), "no sound clip: {joined}");
     assert!(joined.contains("-map [vout]"), "{joined}");
-    assert!(joined.contains("format=rgb24[vout]"), "{joined}");
+    assert!(
+        joined.contains("scale=in_color_matrix=bt709,format=rgb24[vout]"),
+        "{joined}"
+    );
     // The black canvas and the one picture clip under the frame.
     assert_eq!(args.iter().filter(|a| *a == "-i").count(), 2);
     // Media frame 14 is 0.583333 s, and one frame lasts 0.041667 s.
@@ -1515,7 +1518,9 @@ fn a_still_in_a_gap_has_only_the_black_canvas() {
     let project = sample_edit();
     let args = still_of(&project, 70, "/out/gap.png").unwrap();
     assert_eq!(args.iter().filter(|a| *a == "-i").count(), 1);
-    assert!(args.join(" ").contains("[0:v]format=rgb24[vout]"));
+    assert!(args
+        .join(" ")
+        .contains("[0:v]scale=in_color_matrix=bt709,format=rgb24[vout]"));
 }
 
 #[test]
