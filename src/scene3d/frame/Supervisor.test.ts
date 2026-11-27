@@ -30,7 +30,7 @@ class FakeWorker implements WorkerLike {
   }
 }
 
-const scene = (script: string): Scene => ({ id: "s", name: "S", nodes: [], script });
+const scene = (script: string): Scene => ({ id: "s", name: "S", nodes: [], script, background: null });
 
 const load = (script: string): HostMessage => ({
   type: "load",

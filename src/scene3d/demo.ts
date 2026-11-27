@@ -84,7 +84,7 @@ const nodes: SceneNode[] = [
   },
 ];
 
-let scene: Scene = { id: "scene-demo", name: "Demo", nodes, script: SCRIPT };
+let scene: Scene = { id: "scene-demo", name: "Demo", nodes, script: SCRIPT, background: null };
 
 function el<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);

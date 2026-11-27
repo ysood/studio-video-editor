@@ -174,6 +174,31 @@ fn nodes_and_script_replace_whole_and_a_new_node_needs_no_id() {
 }
 
 #[test]
+fn a_background_is_set_read_and_cleared() {
+    let mut session = with_logo();
+    let read = ok(&mut session, "query.scene", json!({ "scene": "Logo" }));
+    assert_eq!(read["background"], Value::Null);
+
+    let grey = json!({ "r": 64, "g": 64, "b": 64 });
+    let done = ok(
+        &mut session,
+        "scene.set_background",
+        json!({ "sceneId": "Logo", "color": grey }),
+    );
+    assert_eq!(done["changed"], json!(["scene Logo background"]));
+    let read = ok(&mut session, "query.scene", json!({ "scene": "Logo" }));
+    assert_eq!(read["background"], grey);
+
+    ok(
+        &mut session,
+        "scene.set_background",
+        json!({ "sceneId": "Logo", "color": null }),
+    );
+    let read = ok(&mut session, "query.scene", json!({ "scene": "Logo" }));
+    assert_eq!(read["background"], Value::Null);
+}
+
+#[test]
 fn a_scene_in_use_cannot_be_removed_and_a_renamed_one_still_answers() {
     let mut session = with_logo();
     let error = refused_on(

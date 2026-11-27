@@ -191,6 +191,15 @@ pub fn to_json(project: &Project) -> Result<String, PersistError> {
 fn migrate(value: &mut Value, from: u32) {
     let mut version = from;
     while version < SCHEMA_VERSION {
+        if version == 27 {
+            // v28 lets a scene have a background colour. Every scene before it was
+            // drawn over nothing, which is what having none still means.
+            for scene in value["scenes"].as_array_mut().into_iter().flatten() {
+                if let Some(scene) = scene.as_object_mut() {
+                    scene.insert("background".into(), Value::Null);
+                }
+            }
+        }
         if version == 26 {
             // v27 adds the project's 3D scenes (ADR-0011). Every project before it
             // had none, and a clip of one is a new `source` that nothing old holds.
@@ -1056,6 +1065,21 @@ mod tests {
         let project = from_json(&value.to_string()).expect("a v26 document should migrate");
         assert!(project.scenes.is_empty());
         assert_eq!(project.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn migrates_a_v27_document_by_giving_its_scenes_no_background() {
+        let mut project = edited_project();
+        project.scenes.push(crate::scene::Scene::new("Scene 1"));
+        let mut value: Value = serde_json::from_str(&to_json(&project).unwrap()).unwrap();
+        value["scenes"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("background");
+        value["schemaVersion"] = Value::from(27);
+        let migrated = from_json(&value.to_string()).expect("a v27 document should migrate");
+        assert_eq!(migrated.scenes[0].background, None);
+        assert_eq!(migrated.schema_version, SCHEMA_VERSION);
     }
 
     #[test]

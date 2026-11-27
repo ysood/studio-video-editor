@@ -130,7 +130,10 @@ export function scene(value: unknown): Scene | null {
     seen.add(node.id);
     nodes.push(node);
   }
-  return { id: value.id, name: value.name, nodes, script: value.script };
+  // Null is a scene with no background, which is not the same as a colour that failed.
+  const background = value.background === null ? null : colour(value.background);
+  if (value.background !== null && !background) return null;
+  return { id: value.id, name: value.name, nodes, script: value.script, background };
 }
 
 export function frameNumber(value: unknown): number | null {

@@ -11,6 +11,7 @@ import type { InputProfile } from "./InputProfile";
 import type { MediaAsset } from "./MediaAsset";
 import type { MediaId } from "./MediaId";
 import type { Offset } from "./Offset";
+import type { Rgb } from "./Rgb";
 import type { Scale } from "./Scale";
 import type { SceneId } from "./SceneId";
 import type { SceneNode } from "./SceneNode";
@@ -148,7 +149,15 @@ sceneId: SceneId,
  * clocks, no unseeded randomness): it is baked to a movie. No network. Empty
  * for none.
  */
-script: string, } | { "type": "InsertScene", 
+script: string, } | { "type": "SetSceneBackground", 
+/**
+ * The scene to change.
+ */
+sceneId: SceneId, 
+/**
+ * Null for none.
+ */
+color: Rgb | null, } | { "type": "InsertScene", 
 /**
  * The sequence to place it in.
  */

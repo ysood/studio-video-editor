@@ -27,7 +27,7 @@ Status: `todo`, `doing`, `review`, `done`.
 
 | Task | Status |
 | --- | --- |
-| `areas/scene.rs`: six command tools, `Names::Scene` | done |
+| `areas/scene.rs`: seven command tools, `Names::Scene` | done |
 | Scenes in `query.overview`, a scene clip in `query.timeline`, `query.scene` | done |
 | Catalogue version and snapshot, `docs/agent-api.md` | done |
 

@@ -2,6 +2,7 @@
 
 use super::guards::checked_name;
 use super::{not_found, EditError};
+use crate::effect::Rgb;
 use crate::ids::SceneId;
 use crate::model::Project;
 use crate::scene::{Scene, SceneNode};
@@ -56,6 +57,15 @@ pub(super) fn set_script(
     script: &str,
 ) -> Result<(), EditError> {
     scene_mut(p, scene_id)?.script = script.to_string();
+    Ok(())
+}
+
+pub(super) fn set_background(
+    p: &mut Project,
+    scene_id: SceneId,
+    color: Option<Rgb>,
+) -> Result<(), EditError> {
+    scene_mut(p, scene_id)?.background = color;
     Ok(())
 }
 

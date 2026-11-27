@@ -4503,6 +4503,94 @@
     },
     {
       "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "openWorld": false,
+        "readOnly": false
+      },
+      "default": false,
+      "description": "Sets the colour behind a scene. With none, the layer is transparent over what is\nunder its clip.",
+      "inputSchema": {
+        "$defs": {
+          "Rgb": {
+            "additionalProperties": false,
+            "description": "A colour, as a keyer needs one.",
+            "properties": {
+              "b": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "g": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "r": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sets the colour behind a scene. With none, the layer is transparent over what is\nunder its clip.",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for none."
+          },
+          "detail": {
+            "description": "Answer detail. `full` adds ids.",
+            "enum": [
+              "concise",
+              "full"
+            ],
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "The revision you last read. The edit is refused if the project has moved since.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sceneId": {
+            "description": "The scene to change. A 3D scene, by name or id.",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sceneId"
+        ],
+        "type": "object"
+      },
+      "name": "scene.set_background",
+      "surfaces": [
+        "inApp",
+        "external"
+      ],
+      "title": "Set a scene's background"
+    },
+    {
+      "annotations": {
         "destructive": true,
         "idempotent": true,
         "openWorld": false,
@@ -5929,5 +6017,5 @@
       "title": "Enable or lock a track"
     }
   ],
-  "version": "5.3.0"
+  "version": "5.4.0"
 }

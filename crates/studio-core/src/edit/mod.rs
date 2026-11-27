@@ -36,7 +36,7 @@ mod transition;
 
 use normalize::{normalize_fades, normalize_links};
 
-use crate::effect::{Effect, EffectKind};
+use crate::effect::{Effect, EffectKind, Rgb};
 use crate::ids::{ClipId, MediaId, SceneId, SequenceId, TrackId};
 use crate::model::{
     BlendMode, Ease, MediaAsset, Milli, Offset, Project, Scale, SequenceFormat, TrackKind,
@@ -221,6 +221,14 @@ pub enum EditCommand {
         /// clocks, no unseeded randomness): it is baked to a movie. No network. Empty
         /// for none.
         script: String,
+    },
+    /// Sets the colour behind a scene. With none, the layer is transparent over what is
+    /// under its clip.
+    SetSceneBackground {
+        /// The scene to change.
+        scene_id: SceneId,
+        /// Null for none.
+        color: Option<Rgb>,
     },
     /// Places a 3D scene on a video track as a clip, overwriting what is under it as
     /// timeline.insert_media does. The clip can be any length.
@@ -542,6 +550,7 @@ impl EditCommand {
             EditCommand::RenameScene { .. } => "RenameScene",
             EditCommand::SetSceneNodes { .. } => "SetSceneNodes",
             EditCommand::SetSceneScript { .. } => "SetSceneScript",
+            EditCommand::SetSceneBackground { .. } => "SetSceneBackground",
             EditCommand::InsertScene { .. } => "InsertScene",
             EditCommand::InsertMedia { .. } => "InsertMedia",
             EditCommand::MoveClip { .. } => "MoveClip",
@@ -588,6 +597,7 @@ impl EditCommand {
             EditCommand::RenameScene { .. } => "Rename 3D layer",
             EditCommand::SetSceneNodes { .. } => "Edit 3D layer",
             EditCommand::SetSceneScript { .. } => "Edit 3D script",
+            EditCommand::SetSceneBackground { .. } => "Change 3D background",
             EditCommand::InsertScene { .. } => "Insert 3D layer",
             EditCommand::InsertMedia { .. } => "Insert clip",
             EditCommand::MoveClip { .. } => "Move clip",
@@ -734,6 +744,9 @@ fn apply_in_place(p: &mut Project, command: &EditCommand) -> Result<EditReport, 
         EditCommand::SetSceneNodes { scene_id, nodes } => scene::set_nodes(p, *scene_id, nodes)?,
         EditCommand::SetSceneScript { scene_id, script } => {
             scene::set_script(p, *scene_id, script)?
+        }
+        EditCommand::SetSceneBackground { scene_id, color } => {
+            scene::set_background(p, *scene_id, *color)?
         }
         EditCommand::InsertScene {
             sequence_id,

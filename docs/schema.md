@@ -6,7 +6,7 @@ edited by hand. This page explains the shape and the invariants that
 `Project::validate` enforces. When the code and this page disagree, the code is right and
 this page is a bug.
 
-Current `SCHEMA_VERSION`: **27**
+Current `SCHEMA_VERSION`: **28**
 
 ## Shape
 
@@ -333,6 +333,10 @@ split leaves two clips of one scene as it leaves two clips of one file.
   lights, which is what the workspace's panels edit. The script is three.js code that
   runs after the nodes are built. Together they are a pure function of the frame number,
   which is what lets a scene be baked to a movie.
+- `background` is a colour or nothing (version 28). With nothing, which is what a new
+  scene and every scene from before version 28 has, the layer is drawn over nothing and
+  what is under its clip shows through. With a colour the layer is opaque. A script that
+  sets `ctx.scene.background` itself still has the last word, as it runs after.
 - Every number is an integer in thousandths, as everywhere else. `position` is
   thousandths of a unit, `rotation` thousandths of a degree as XYZ Euler angles (three.js's
   convention), `scale` thousandths of a factor, a camera's `fov` thousandths of a degree,
@@ -347,14 +351,16 @@ split leaves two clips of one scene as it leaves two clips of one file.
 - Bounds: 512 nodes, a script of 64 KiB, 1024 keyframes on a node, a field of view of 1
   to 179 degrees, an intensity of 0 to 100, and no scale component of zero.
 - Scenes are edited by `AddScene`, `RemoveScene` (refused while a clip plays the scene),
-  `RenameScene`, `SetSceneNodes` and `SetSceneScript`, which replace a half whole, and
+  `RenameScene`, `SetSceneNodes` and `SetSceneScript`, which replace a half whole,
+  `SetSceneBackground`, which sets or clears the colour, and
   `InsertScene`, which places a clip of one over what is under it as `InsertMedia` does
   (five seconds unless told, video tracks only). A node sent without an `id` is given one;
   the list is checked as a whole afterwards, so a bad list changes nothing.
 - `scene::bake` is the seam below the document. `bake_requests` says which movies a
   project needs, one per scene and sequence, as long as the most any clip of the scene
-  reads; `BakeKey` names one by a hash of the nodes, the script, the sequence's size and
-  rate and the frame count (not the scene's name or id); `baked` swaps each scene clip
+  reads; `BakeKey` names one by a hash of the nodes, the script, the background when
+  there is one, the sequence's size and rate and the frame count (not the scene's name
+  or id); `baked` swaps each scene clip
   for a clip of its movie, keeping the rest of the clip, and removes and lists the clips
   that have no movie yet.
 - Backends below the document never see a scene. A clip with no media is skipped by

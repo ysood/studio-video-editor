@@ -134,6 +134,7 @@ const logo: Scene = {
     node("Camera", { type: "camera", fov: 50_000 }, { x: 4000, y: 3000, z: 6000 }, { r: 204, g: 204, b: 204 }),
   ],
   script: "return (frame) => { ctx.nodes.Cube.rotation.y = frame * 0.06; };\n",
+  background: null,
 };
 
 function sceneClip(s: Scene, start: number, duration: number): Clip {

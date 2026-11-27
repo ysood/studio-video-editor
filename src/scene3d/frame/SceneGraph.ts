@@ -8,7 +8,7 @@ import type { Scene } from "../../bindings/Scene";
 import type { SceneNode } from "../../bindings/SceneNode";
 import { transformAt } from "../keyframes";
 import type { FrameTheme } from "../protocol";
-import { degreesMilliToRadians, fromMilli } from "../units";
+import { degreesMilliToRadians, fromMilli, rgbToColor } from "../units";
 import { NEAR, FAR, Resources, disposeTree, factoryFor, objectKey, releaseNode } from "./nodes";
 
 /**
@@ -51,6 +51,10 @@ export class SceneGraph {
       if (!wanted.has(id)) this.remove(id, entry);
     }
     for (const node of doc.nodes) this.place(node);
+    // three.js clears to a scene's background at full alpha, so one colour here is the
+    // viewport's backdrop and an opaque bake both. With none, each renderer's own clear
+    // stands: the theme's in the viewport, nothing at all in a bake.
+    this.scene.background = doc.background ? rgbToColor(doc.background) : null;
     this.arrange(doc.nodes.map((node) => node.id));
   }
 

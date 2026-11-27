@@ -229,13 +229,14 @@ is the list itself: a client reads all of it before it calls anything. Measured 
 | | bytes | about |
 |---|---:|---|
 | `tools/list`, the 22 default tools | 54,399 | 13k tokens, paid once per conversation |
-| `tools/list`, all 63 | 138,484 | 35k tokens |
+| `tools/list`, all 64 | 139,928 | 35k tokens |
 | `query.timeline` | 5,921 | the usual read before an edit |
 | an edit, concise | 76 | the usual answer |
 | an edit, full | 495 | with ids and counts |
 
 The whole-list budget went from 127 KiB to 136 KiB for the 3D layer tools; `scene.set_nodes` alone
-is 5.4 KB, nearly all of it the schema of a node. `tests/contract.rs` holds the first two to a budget and fails when they grow, because
+is 5.4 KB, nearly all of it the schema of a node. It went to 137 KiB for `scene.set_background`
+(1.4 KB, most of it the schema of a colour). `tests/contract.rs` holds the first two to a budget and fails when they grow, because
 they grow a sentence at a time and nobody notices. Raising a budget is a decision: the
 cheaper answers are to say a thing once in the server's instructions rather than in
 every tool's schema, or to leave a tool out of the default set.
@@ -248,9 +249,11 @@ client known to read it, and brings the same answer back to 5,972.
 
 ## 3D layers
 
-A 3D layer is a scene in the bin (ADR-0011), and an agent builds one with six command
+A 3D layer is a scene in the bin (ADR-0011), and an agent builds one with seven command
 tools and one read, none of them default: `scene.add`, `scene.remove`, `scene.rename`,
-`scene.set_nodes`, `scene.set_script`, `timeline.insert_scene` and `query.scene`. A
+`scene.set_nodes`, `scene.set_script`, `scene.set_background`, `timeline.insert_scene`
+and `query.scene`. A layer is transparent over what is under its clip unless
+`scene.set_background` gives it a colour; `color: null` takes it away again. A
 scene is named by the name it has in the bin, as a sequence is. `query.overview` lists
 the scenes with their node and clip counts, a scene clip in `query.timeline` carries a
 `scene` field where a file clip has `mediaName`, and `query.scene` answers one scene's

@@ -35,6 +35,7 @@ export function newScene(script = ""): Scene {
       node("sun", "Sun", { type: "light", light: "sun", intensity: 3000 }, at(3000, 5000, 4000)),
     ],
     script,
+    background: null,
   };
 }
 

@@ -277,6 +277,10 @@ pub struct Scene {
     /// three.js code that runs after the nodes are built and may return a function
     /// called once per frame. Empty for a scene that is only its nodes.
     pub script: String,
+    /// The colour drawn behind everything, which makes the layer opaque. `None` is the
+    /// usual case: nothing is drawn there, and what is under the clip on the timeline
+    /// shows through.
+    pub background: Option<Rgb>,
 }
 
 /// Where a new scene's camera stands, in thousandths of a unit.
@@ -333,6 +337,7 @@ impl Scene {
                 ),
             ],
             script: String::new(),
+            background: None,
         }
     }
 

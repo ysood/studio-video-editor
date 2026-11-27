@@ -328,6 +328,7 @@ fn scenes_between(before: &Project, after: &Project, out: &mut Delta) {
             (old.name != scene.name, "renamed"),
             (old.nodes != scene.nodes, "nodes"),
             (old.script != scene.script, "script"),
+            (old.background != scene.background, "background"),
         ]
         .into_iter()
         .filter_map(|(differs, word)| differs.then_some(word))

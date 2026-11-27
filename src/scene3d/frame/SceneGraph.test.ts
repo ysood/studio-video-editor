@@ -1,6 +1,6 @@
 // three.js's scene graph needs no WebGL, so the graph is tested for real in node.
 
-import { DirectionalLight, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PointLight, Vector3 } from "three";
+import { Color, DirectionalLight, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PointLight, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { Scene } from "../../bindings/Scene";
 import { IDENTITY, at, newScene, node, theme } from "../fixtures";
@@ -152,6 +152,18 @@ describe("pose", () => {
     expect(graph.object("cube")?.position.toArray()).toEqual([9, 9, 9]);
     graph.pose(0);
     expect(graph.object("cube")?.position.toArray()).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the background", () => {
+  it("is the document's colour, and nothing when the document has none", () => {
+    const doc = newScene();
+    const graph = built(doc);
+    expect(graph.scene.background).toBeNull();
+    graph.update({ ...doc, background: { r: 255, g: 0, b: 0 } });
+    expect((graph.scene.background as Color).getHexString()).toBe("ff0000");
+    graph.update(doc);
+    expect(graph.scene.background).toBeNull();
   });
 });
 

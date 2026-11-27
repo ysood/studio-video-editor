@@ -55,4 +55,13 @@ pub(crate) const SPECS: &[Spec] = &[
         default: false,
         names: &[("sceneId", Names::Scene)],
     },
+    Spec {
+        variant: "SetSceneBackground",
+        name: "scene.set_background",
+        area: Area::Scene,
+        title: "Set a scene's background",
+        annotations: Annotations::SETS,
+        default: false,
+        names: &[("sceneId", Names::Scene)],
+    },
 ];

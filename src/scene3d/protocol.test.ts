@@ -17,6 +17,7 @@ describe("host to frame", () => {
     const valid = [
       load(),
       { type: "scene", scene: newScene("// hi") },
+      { type: "scene", scene: { ...newScene(), background: { r: 61, g: 61, b: 61 } } },
       { type: "seek", frame: 12 },
       { type: "select", nodeId: "cube" },
       { type: "select", nodeId: null },
@@ -66,6 +67,12 @@ describe("host to frame", () => {
       withField({ theme: { ...theme, orbit: undefined } }),
     ];
     for (const message of bad) expect(parseHostMessage(message)).toBeNull();
+  });
+
+  it("rejects a scene whose background is neither a colour nor null", () => {
+    for (const background of [undefined, "#3d3d3d", { r: 256, g: 0, b: 0 }, { r: 1, g: 2 }]) {
+      expect(parseHostMessage({ type: "scene", scene: { ...newScene(), background } })).toBeNull();
+    }
   });
 
   it("rejects a scene that breaks the document's rules", () => {

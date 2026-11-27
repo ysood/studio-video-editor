@@ -32,6 +32,7 @@ export type Post = (message: FrameMessage, transfer?: Transferable[]) => void;
 function setupState(doc: Scene): string {
   return JSON.stringify([
     doc.script,
+    doc.background,
     doc.nodes.map((n) => [n.id, n.name, n.kind, n.visible, n.color, transformAt(n, 0)]),
   ]);
 }

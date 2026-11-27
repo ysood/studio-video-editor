@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use ts_rs::TS;
 use uuid::Uuid;
 
-/// Names one bake: what the scene is, how big and how fast it is drawn, and how many
-/// frames. An edit that changes any of those misses the cache, and nothing has to
+/// Names one bake: what the scene is (its background included), how big and how fast
+/// it is drawn, and how many frames. An edit that changes any of those misses the cache, and nothing has to
 /// invalidate anything. The scene's name and id are left out on purpose: renaming must
 /// not bake again, and two scenes that are the same picture are one movie.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -48,6 +48,11 @@ impl BakeKey {
         ];
         for number in numbers {
             bytes.extend(number.to_le_bytes());
+        }
+        // Appended only when there is one, so a scene without a background keeps the
+        // key, and the movie, it had before scenes could have one.
+        if let Some(color) = scene.background {
+            bytes.extend([1, color.r, color.g, color.b]);
         }
         Self(format!("{:016x}", fnv1a(&bytes)))
     }
@@ -285,6 +290,9 @@ mod tests {
         ));
         let mut script = p.clone();
         script.scene_mut(id).unwrap().script = "ctx.scene.fog = null;".into();
+        let mut backed = p.clone();
+        backed.scene_mut(id).unwrap().background = Some(crate::effect::Rgb { r: 0, g: 0, b: 0 });
+        assert_ne!(key(&backed), base, "a background is part of the picture");
         let mut size = p.clone();
         size.first_sequence_mut().format.width = 1280;
         let mut rate = p.clone();

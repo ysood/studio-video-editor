@@ -15,7 +15,7 @@ const request = (key: string, sceneId = "s1", frames = 3): BakeRequest => ({
   frames,
 });
 
-const scene = (id: string): Scene => ({ id, name: id, nodes: [], script: "" });
+const scene = (id: string): Scene => ({ id, name: id, nodes: [], script: "", background: null });
 
 /**
  * A shell, a renderer and a document that are all in the test's hands: what the project
